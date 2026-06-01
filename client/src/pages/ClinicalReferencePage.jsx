@@ -161,7 +161,7 @@ const ClinicalReferencePage = () => {
                         {medicalExamples.map((eq, i) => (
                             <button
                                 key={i}
-                                onClick={() => { setQuestion(eq); inputRef.current?.focus(); }}
+                                onClick={() => handleAsk(eq)}
                                 style={S.exampleBtn}
                             >
                                 <Search size={13} style={{ flexShrink: 0, opacity: 0.5 }} />
