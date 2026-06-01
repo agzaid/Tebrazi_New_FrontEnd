@@ -95,7 +95,7 @@ const ClinicalReferencePage = () => {
                         disabled={loading}
                     />
                     <button
-                        onClick={handleAsk}
+                        onClick={() => handleAsk()}
                         disabled={loading || question.trim().length < 5}
                         style={{ ...S.sendBtn, opacity: loading || question.trim().length < 5 ? 0.4 : 1 }}
                     >
