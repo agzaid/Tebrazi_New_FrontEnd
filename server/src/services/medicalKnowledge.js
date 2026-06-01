@@ -1,0 +1,721 @@
+/**
+ * Medical Knowledge Service — Agent #9
+ *
+ * Connects to free medical databases to retrieve evidence-based
+ * clinical information for the Clinical Reference agent.
+ *
+ * Sources:
+ *  - PubMed (NIH E-utilities) — peer-reviewed articles & guidelines
+ *  - OpenFDA — drug labeling, adverse events, recalls
+ *  - RxNorm (NLM) — drug interactions, brand↔generic mapping
+ *  - ClinicalTrials.gov — active clinical trials
+ *
+ * All functions return normalized { source, title, content, url, citation } objects.
+ */
+
+const TIMEOUT_MS = 8000;
+
+// ── In-memory cache (24h TTL) ──
+const knowledgeCache = new Map();
+const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
+function getCached(key) {
+    const entry = knowledgeCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.ts > CACHE_TTL) { knowledgeCache.delete(key); return null; }
+    return entry.data;
+}
+
+function setCache(key, data) {
+    knowledgeCache.set(key, { data, ts: Date.now() });
+    if (knowledgeCache.size > 200) {
+        const oldest = knowledgeCache.keys().next().value;
+        knowledgeCache.delete(oldest);
+    }
+}
+
+// ── Fetch with timeout ──
+async function fetchWithTimeout(url, options = {}, timeout = TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+        const res = await fetch(url, { ...options, signal: controller.signal });
+        return res;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// PUBMED — NIH E-utilities (ESearch + EFetch)
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search PubMed for articles/guidelines matching a clinical query.
+ *
+ * @param {string} query - Clinical search query
+ * @param {number} maxResults - Max results to return (default 5)
+ * @returns {Array<{ source, title, content, url, citation, pmid }>}
+ */
+async function searchPubMed(query, maxResults = 5) {
+    const cacheKey = `pubmed:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        // Step 1: ESearch — get PMIDs
+        const searchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(query)}&retmax=${maxResults}&sort=relevance&retmode=json`;
+        const searchRes = await fetchWithTimeout(searchUrl);
+        if (!searchRes.ok) return [];
+
+        const searchData = await searchRes.json();
+        const pmids = searchData?.esearchresult?.idlist || [];
+        if (pmids.length === 0) return [];
+
+        // Step 2: EFetch — get article details
+        const fetchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=${pmids.join(',')}&rettype=abstract&retmode=xml`;
+        const fetchRes = await fetchWithTimeout(fetchUrl);
+        if (!fetchRes.ok) return [];
+
+        const xml = await fetchRes.text();
+
+        // Parse XML manually (lightweight — no dependency needed)
+        const articles = [];
+        const articleBlocks = xml.split('<PubmedArticle>').slice(1);
+
+        for (const block of articleBlocks) {
+            const pmid = extractXml(block, 'PMID');
+            const title = extractXml(block, 'ArticleTitle');
+            const abstractText = extractAllXml(block, 'AbstractText');
+            const journal = extractXml(block, 'Title'); // Journal title
+            const year = extractXml(block, 'Year');
+            const authorLast = extractXml(block, 'LastName');
+
+            articles.push({
+                source: 'PubMed',
+                pmid,
+                title: cleanHtml(title),
+                content: cleanHtml(abstractText),
+                url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+                citation: `${authorLast || 'Unknown'} et al. ${cleanHtml(journal)}. ${year || ''}. PMID: ${pmid}`,
+            });
+        }
+
+        setCache(cacheKey, articles);
+        return articles;
+    } catch (err) {
+        console.error('[MedKnowledge] PubMed search error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// OPENFDA — Drug Labeling (Prescribing Information)
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Get FDA-approved drug labeling data (indications, warnings, dosage).
+ *
+ * @param {string} drugName - Drug name (generic or brand)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function getDrugLabel(drugName) {
+    const cacheKey = `fda_label:${drugName.toLowerCase()}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        const url = `https://api.fda.gov/drug/label.json?search=openfda.generic_name:"${encodeURIComponent(drugName)}"+OR+openfda.brand_name:"${encodeURIComponent(drugName)}"&limit=1`;
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) return [];
+
+        const data = await res.json();
+        const label = data.results?.[0];
+        if (!label) return [];
+
+        const genericName = label.openfda?.generic_name?.[0] || drugName;
+        const brandName = label.openfda?.brand_name?.[0] || '';
+
+        const sections = [];
+
+        if (label.indications_and_usage) {
+            sections.push(`**Indications:** ${truncate(label.indications_and_usage[0], 500)}`);
+        }
+        if (label.dosage_and_administration) {
+            sections.push(`**Dosage:** ${truncate(label.dosage_and_administration[0], 500)}`);
+        }
+        if (label.warnings) {
+            sections.push(`**Warnings:** ${truncate(label.warnings[0], 500)}`);
+        }
+        if (label.adverse_reactions) {
+            sections.push(`**Adverse Reactions:** ${truncate(label.adverse_reactions[0], 500)}`);
+        }
+        if (label.contraindications) {
+            sections.push(`**Contraindications:** ${truncate(label.contraindications[0], 500)}`);
+        }
+        if (label.drug_interactions) {
+            sections.push(`**Drug Interactions:** ${truncate(label.drug_interactions[0], 500)}`);
+        }
+
+        const result = [{
+            source: 'OpenFDA',
+            title: `${genericName} (${brandName}) — FDA Drug Label`,
+            content: sections.join('\n\n'),
+            url: `https://www.accessdata.fda.gov/scripts/cder/daf/`,
+            citation: `FDA Drug Label: ${genericName}. U.S. Food and Drug Administration.`,
+        }];
+
+        setCache(cacheKey, result);
+        return result;
+    } catch (err) {
+        console.error('[MedKnowledge] OpenFDA label error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// RXNORM — Drug Interaction Checking (NLM)
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Look up drug interactions via the RxNorm REST API.
+ *
+ * @param {string} drugName - Drug name to check
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function getRxNormInteractions(drugName) {
+    const cacheKey = `rxnorm:${drugName.toLowerCase()}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        // Step 1: Get RxCUI (concept unique identifier)
+        const idUrl = `https://rxnav.nlm.nih.gov/REST/rxcui.json?name=${encodeURIComponent(drugName)}&search=1`;
+        const idRes = await fetchWithTimeout(idUrl);
+        if (!idRes.ok) return [];
+
+        const idData = await idRes.json();
+        const rxcui = idData?.idGroup?.rxnormId?.[0];
+        if (!rxcui) return [];
+
+        // Step 2: Get interactions for this RxCUI
+        const intUrl = `https://rxnav.nlm.nih.gov/REST/interaction/interaction.json?rxcui=${rxcui}&sources=DrugBank`;
+        const intRes = await fetchWithTimeout(intUrl);
+        if (!intRes.ok) return [];
+
+        const intData = await intRes.json();
+        const groups = intData?.interactionTypeGroup || [];
+
+        const interactions = [];
+        for (const group of groups) {
+            for (const type of (group.interactionType || [])) {
+                for (const pair of (type.interactionPair || []).slice(0, 8)) {
+                    interactions.push(pair.description || '');
+                }
+            }
+        }
+
+        if (interactions.length === 0) return [];
+
+        const result = [{
+            source: 'RxNorm',
+            title: `${drugName} — Known Drug Interactions`,
+            content: interactions.map((d, i) => `${i + 1}. ${d}`).join('\n'),
+            url: `https://rxnav.nlm.nih.gov/REST/interaction/interaction.json?rxcui=${rxcui}`,
+            citation: `RxNorm Interaction Data. National Library of Medicine. RxCUI: ${rxcui}`,
+        }];
+
+        setCache(cacheKey, result);
+        return result;
+    } catch (err) {
+        console.error('[MedKnowledge] RxNorm error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// CLINICALTRIALS.GOV — Active Clinical Trials
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search for active clinical trials related to a condition or drug.
+ *
+ * @param {string} query - Condition or drug name
+ * @param {number} maxResults - Max results (default 3)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchClinicalTrials(query, maxResults = 3) {
+    const cacheKey = `trials:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        const url = `https://clinicaltrials.gov/api/v2/studies?query.term=${encodeURIComponent(query)}&filter.overallStatus=RECRUITING&pageSize=${maxResults}&format=json`;
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) return [];
+
+        const data = await res.json();
+        const studies = data?.studies || [];
+
+        const results = studies.map(study => {
+            const proto = study.protocolSection || {};
+            const id = proto.identificationModule || {};
+            const status = proto.statusModule || {};
+            const desc = proto.descriptionModule || {};
+
+            return {
+                source: 'ClinicalTrials.gov',
+                title: id.officialTitle || id.briefTitle || 'Untitled Study',
+                content: truncate(desc.briefSummary || '', 600),
+                url: `https://clinicaltrials.gov/study/${id.nctId}`,
+                citation: `${id.nctId}. ClinicalTrials.gov. Status: ${status.overallStatus || 'Unknown'}`,
+            };
+        });
+
+        setCache(cacheKey, results);
+        return results;
+    } catch (err) {
+        console.error('[MedKnowledge] ClinicalTrials error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// EUROPE PMC — Broader Research Papers
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search Europe PMC for research papers (covers PubMed + PMC + preprints + patents).
+ * Provides broader coverage than PubMed alone, including European research.
+ *
+ * @param {string} query - Clinical search query
+ * @param {number} maxResults - Max results to return (default 4)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchEuropePMC(query, maxResults = 4) {
+    const cacheKey = `europepmc:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        const url = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(query)}&resultType=core&pageSize=${maxResults}&format=json&sort=RELEVANCE`;
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) return [];
+
+        const data = await res.json();
+        const results = data?.resultList?.result || [];
+
+        const articles = results.map(r => ({
+            source: 'Europe PMC',
+            title: cleanHtml(r.title || 'Untitled'),
+            content: truncate(cleanHtml(r.abstractText || ''), 600),
+            url: r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/${r.source}/${r.id}`,
+            citation: `${r.authorString || 'Unknown'}. ${r.journalTitle || ''}. ${r.pubYear || ''}. ${r.doi ? 'DOI: ' + r.doi : (r.pmid ? 'PMID: ' + r.pmid : '')}`,
+            pmid: r.pmid || null,
+        }));
+
+        setCache(cacheKey, articles);
+        return articles;
+    } catch (err) {
+        console.error('[MedKnowledge] Europe PMC error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// MEDLINEPLUS — NLM Health Topic Summaries
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search MedlinePlus for health topic summaries. Provides authoritative
+ * patient-friendly and clinician-useful overviews from the National Library of Medicine.
+ *
+ * @param {string} query - Health topic or condition
+ * @param {number} maxResults - Max results (default 3)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchMedlinePlus(query, maxResults = 3) {
+    const cacheKey = `medlineplus:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        const url = `https://wsearch.nlm.nih.gov/ws/query?db=healthTopics&term=${encodeURIComponent(query)}&retmax=${maxResults}`;
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) return [];
+
+        const xml = await res.text();
+        const documents = xml.split('<document').slice(1);
+
+        const results = documents.map(doc => {
+            const title = extractXmlAttr(doc, 'content', 'name="title"');
+            const snippet = extractXmlAttr(doc, 'content', 'name="FullSummary"');
+            const docUrl = extractXmlAttr(doc, 'content', 'name="altTitle"') || '';
+            // Extract URL from the document tag
+            const urlMatch = doc.match(/url="([^"]+)"/);
+            const topicUrl = urlMatch ? urlMatch[1] : 'https://medlineplus.gov/';
+
+            return {
+                source: 'MedlinePlus',
+                title: cleanHtml(title || 'Health Topic'),
+                content: truncate(cleanHtml(snippet || ''), 600),
+                url: topicUrl,
+                citation: `MedlinePlus Health Topic: ${cleanHtml(title)}. National Library of Medicine.`,
+            };
+        }).filter(r => r.content.length > 20);
+
+        setCache(cacheKey, results);
+        return results;
+    } catch (err) {
+        console.error('[MedKnowledge] MedlinePlus error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// NCBI BOOKSHELF — StatPearls & Medical Textbooks
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search NCBI Bookshelf for free medical reference content, including StatPearls
+ * (continuously updated peer-reviewed medical resource).
+ *
+ * @param {string} query - Medical topic
+ * @param {number} maxResults - Max results (default 3)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchBookshelf(query, maxResults = 3) {
+    const cacheKey = `bookshelf:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        // Search NCBI Bookshelf via E-utilities
+        const searchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=books&term=${encodeURIComponent(query)}&retmax=${maxResults}&retmode=json`;
+        const searchRes = await fetchWithTimeout(searchUrl);
+        if (!searchRes.ok) return [];
+
+        const searchData = await searchRes.json();
+        const ids = searchData?.esearchresult?.idlist || [];
+        if (ids.length === 0) return [];
+
+        // Fetch summaries
+        const fetchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=books&id=${ids.join(',')}&retmode=json`;
+        const fetchRes = await fetchWithTimeout(fetchUrl);
+        if (!fetchRes.ok) return [];
+
+        const fetchData = await fetchRes.json();
+        const bookResults = fetchData?.result || {};
+
+        const results = ids.map(id => {
+            const item = bookResults[id];
+            if (!item) return null;
+
+            const title = item.title || 'Medical Reference';
+            const bookTitle = item.booktitle || '';
+            const authors = item.authors?.map(a => a.name).join(', ') || 'Unknown';
+            const rid = item.rid || id;
+
+            return {
+                source: 'NCBI Bookshelf',
+                title: cleanHtml(title),
+                content: `${cleanHtml(bookTitle)}. ${authors}. Available from NCBI Bookshelf.`,
+                url: `https://www.ncbi.nlm.nih.gov/books/${rid}/`,
+                citation: `${authors}. ${cleanHtml(title)}. In: ${cleanHtml(bookTitle)}. NCBI Bookshelf ID: ${rid}`,
+            };
+        }).filter(Boolean);
+
+        setCache(cacheKey, results);
+        return results;
+    } catch (err) {
+        console.error('[MedKnowledge] Bookshelf error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// DAILYMED — NLM Structured Drug Labels (SPL)
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search DailyMed for structured drug label data from NLM.
+ * More detailed than OpenFDA — includes structured SPL sections,
+ * pill images, and packaging info.
+ *
+ * @param {string} drugName - Drug name (generic or brand)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchDailyMed(drugName) {
+    const cacheKey = `dailymed:${drugName.toLowerCase()}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        // Search for the drug
+        const searchUrl = `https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?drug_name=${encodeURIComponent(drugName)}&page=1&pagesize=1`;
+        const searchRes = await fetchWithTimeout(searchUrl);
+        if (!searchRes.ok) return [];
+
+        const searchData = await searchRes.json();
+        const spl = searchData?.data?.[0];
+        if (!spl) return [];
+
+        const setId = spl.setid;
+        const splTitle = spl.title || drugName;
+
+        // Fetch full label sections
+        const detailUrl = `https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/${setId}.json`;
+        const detailRes = await fetchWithTimeout(detailUrl);
+
+        let sections = [];
+        if (detailRes.ok) {
+            const detail = await detailRes.json();
+            const metadata = detail?.data || {};
+
+            // Build content from available metadata
+            if (metadata.published_date) sections.push(`**Published:** ${metadata.published_date}`);
+            if (metadata.active_ingredients) {
+                const ingredients = metadata.active_ingredients.map(
+                    ai => `${ai.name} (${ai.strength})`
+                ).join(', ');
+                sections.push(`**Active Ingredients:** ${ingredients}`);
+            }
+            if (metadata.dosage_form) sections.push(`**Dosage Form:** ${metadata.dosage_form}`);
+            if (metadata.route) sections.push(`**Route:** ${metadata.route}`);
+            if (metadata.product_type) sections.push(`**Product Type:** ${metadata.product_type}`);
+        }
+
+        const result = [{
+            source: 'DailyMed',
+            title: cleanHtml(splTitle),
+            content: sections.length > 0
+                ? sections.join('\n')
+                : `Structured product label for ${drugName}. See DailyMed for full prescribing information.`,
+            url: `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${setId}`,
+            citation: `DailyMed Drug Label: ${cleanHtml(splTitle)}. National Library of Medicine. SetID: ${setId}`,
+        }];
+
+        setCache(cacheKey, result);
+        return result;
+    } catch (err) {
+        console.error('[MedKnowledge] DailyMed error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// OPENAL EX — High-Impact Scholarly Papers
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search OpenAlex for the most-cited, highest-impact research papers.
+ * Unlike PubMed which sorts by relevance, OpenAlex can sort by citation count
+ * to surface landmark studies and seminal papers.
+ *
+ * @param {string} query - Clinical search query
+ * @param {number} maxResults - Max results (default 3)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchOpenAlex(query, maxResults = 3) {
+    const cacheKey = `openalex:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=type:article,is_oa:true&sort=cited_by_count:desc&per_page=${maxResults}&mailto=tebrazi@app.local`;
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) return [];
+
+        const data = await res.json();
+        const works = data?.results || [];
+
+        const articles = works.map(w => {
+            const authors = w.authorships?.slice(0, 3).map(a => a.author?.display_name).filter(Boolean).join(', ') || 'Unknown';
+            const year = w.publication_year || '';
+            const journal = w.primary_location?.source?.display_name || '';
+            const citations = w.cited_by_count || 0;
+            const doi = w.doi?.replace('https://doi.org/', '') || '';
+
+            return {
+                source: 'OpenAlex',
+                title: cleanHtml(w.title || 'Untitled'),
+                content: truncate(cleanHtml(
+                    w.abstract_inverted_index
+                        ? reconstructAbstract(w.abstract_inverted_index)
+                        : `Cited by ${citations} papers. ${journal}. ${year}.`
+                ), 600),
+                url: w.doi || w.id || '',
+                citation: `${authors}. ${journal}. ${year}. Cited by: ${citations}. ${doi ? 'DOI: ' + doi : ''}`,
+                pmid: w.ids?.pmid?.replace('https://pubmed.ncbi.nlm.nih.gov/', '') || null,
+            };
+        });
+
+        setCache(cacheKey, articles);
+        return articles;
+    } catch (err) {
+        console.error('[MedKnowledge] OpenAlex error:', err.message);
+        return [];
+    }
+}
+
+/**
+ * Reconstruct abstract from OpenAlex's inverted index format.
+ * OpenAlex stores abstracts as { word: [position1, position2, ...] }
+ */
+function reconstructAbstract(invertedIndex) {
+    if (!invertedIndex || typeof invertedIndex !== 'object') return '';
+    const words = [];
+    for (const [word, positions] of Object.entries(invertedIndex)) {
+        for (const pos of positions) {
+            words[pos] = word;
+        }
+    }
+    return words.filter(Boolean).join(' ');
+}
+
+// ══════════════════════════════════════════════════════════════
+// SMART QUERY ROUTER
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Intelligently routes a clinical question to the right data sources.
+ *
+ * @param {string} question - The clinical question
+ * @returns {{ pubmed, fda, rxnorm, trials, europepmc, medlineplus, bookshelf, dailymed, openalex }}
+ */
+async function gatherEvidence(question) {
+    const q = question.toLowerCase();
+
+    // Determine which sources to query based on question content
+    const isDrugRelated = /drug|medication|dose|dosage|dosing|prescri|side effect|adverse|interaction|contraindic|warning|metformin|insulin|statin|aspirin|warfarin/i.test(q);
+    const isGuidelineRelated = /guideline|recommend|protocol|screening|prevention|management|treatment|therapy|standard of care|ada |aha |acc |nice |who |esc |acog |uspstf/i.test(q);
+    const isTrialRelated = /trial|study|research|experimental|recruiting|clinical trial/i.test(q);
+    const isConditionRelated = /disease|disorder|syndrome|condition|diagnosis|symptom|sign|pathol|prognosis|epidemiol|etiology|complication|diabetes|hypertension|asthma|cancer|heart failure|copd|stroke|obesity/i.test(q);
+
+    // Extract drug names if drug-related (multi-pattern approach)
+    let drugName = null;
+    if (isDrugRelated) {
+        // Pattern 1: "about/for/of/with/between X" (original)
+        const prepPattern = /(?:about|for|of|with|between)\s+([\w-]+(?:\s+(?:and|&)\s+[\w-]+)?(?:\s+[\w-]+)?)/i;
+        const prepMatch = q.match(prepPattern);
+        if (prepMatch) drugName = prepMatch[1];
+
+        // Pattern 2: Leading drug name — "aspirin side effects", "metformin dosage"
+        if (!drugName) {
+            const leadPattern = /^([\w-]+)\s+(?:side effect|adverse|interact|contraindic|warning|dosage|dosing|dose|indication|mechanism|pharmacol|overdose|toxicity|half.?life)/i;
+            const leadMatch = q.match(leadPattern);
+            if (leadMatch) drugName = leadMatch[1];
+        }
+
+        // Pattern 3: Fallback — scan for known drug names in the question
+        if (!drugName) {
+            const commonDrugs = [
+                'metformin','insulin','aspirin','warfarin','clopidogrel','atorvastatin','rosuvastatin',
+                'simvastatin','lisinopril','losartan','valsartan','amlodipine','metoprolol','atenolol',
+                'propranolol','carvedilol','furosemide','hydrochlorothiazide','spironolactone',
+                'omeprazole','pantoprazole','esomeprazole','amoxicillin','azithromycin','ciprofloxacin',
+                'doxycycline','ceftriaxone','vancomycin','fluconazole','ibuprofen','naproxen','diclofenac',
+                'acetaminophen','paracetamol','tramadol','morphine','gabapentin','pregabalin',
+                'sertraline','fluoxetine','escitalopram','venlafaxine','duloxetine','lithium',
+                'levothyroxine','prednisone','dexamethasone','heparin','enoxaparin','rivaroxaban',
+                'apixaban','digoxin','amiodarone','albuterol','salbutamol','montelukast',
+            ];
+            const found = commonDrugs.find(d => q.includes(d));
+            if (found) drugName = found;
+        }
+    }
+
+    // For guideline queries, run TWO PubMed searches: filtered + plain (the filter can be too restrictive)
+    const pubmedPromises = isGuidelineRelated
+        ? [
+            searchPubMed(`${question} AND ("Practice Guideline"[Publication Type] OR "Guideline"[Publication Type] OR "Review"[Publication Type])`, 3),
+            searchPubMed(question, 3),
+        ]
+        : [searchPubMed(question, 5)];
+
+    // Run all queries in parallel
+    const [pubmedResults, fda, rxnorm, trials, europepmc, medlineplus, bookshelf, dailymed, openalex] = await Promise.all([
+        // PubMed — merge dual searches for guidelines
+        Promise.all(pubmedPromises).then(results => {
+            const merged = results.flat();
+            // Deduplicate by PMID or title
+            const seen = new Set();
+            return merged.filter(r => {
+                const key = r.pmid || r.title;
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            }).slice(0, 5);
+        }),
+        // OpenFDA — drug-related only
+        isDrugRelated && drugName ? getDrugLabel(drugName) : Promise.resolve([]),
+        // RxNorm — drug-related only
+        isDrugRelated && drugName ? getRxNormInteractions(drugName) : Promise.resolve([]),
+        // ClinicalTrials.gov — trial-related only
+        isTrialRelated ? searchClinicalTrials(question, 3) : Promise.resolve([]),
+        // Europe PMC — always query for broader coverage
+        searchEuropePMC(question, 4),
+        // MedlinePlus — condition/disease/general queries
+        isConditionRelated || isGuidelineRelated ? searchMedlinePlus(question, 3) : Promise.resolve([]),
+        // NCBI Bookshelf — guideline/treatment/pathophysiology queries
+        isGuidelineRelated || isConditionRelated ? searchBookshelf(question, 3) : Promise.resolve([]),
+        // DailyMed — drug-related only (complements OpenFDA)
+        isDrugRelated && drugName ? searchDailyMed(drugName) : Promise.resolve([]),
+        // OpenAlex — always query for high-impact landmark papers
+        searchOpenAlex(question, 3),
+    ]);
+
+    return { pubmed: pubmedResults, fda, rxnorm, trials, europepmc, medlineplus, bookshelf, dailymed, openalex };
+}
+
+// ══════════════════════════════════════════════════════════════
+// UTILITIES
+// ══════════════════════════════════════════════════════════════
+
+function extractXml(xml, tag) {
+    const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i');
+    const match = xml.match(regex);
+    return match ? match[1].trim() : '';
+}
+
+function extractAllXml(xml, tag) {
+    const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'gi');
+    const matches = [];
+    let m;
+    while ((m = regex.exec(xml)) !== null) {
+        matches.push(m[1].trim());
+    }
+    return matches.join(' ');
+}
+
+function extractXmlAttr(xml, tag, attr) {
+    const regex = new RegExp(`<${tag}\\s+${attr}[^>]*>([\\s\\S]*?)</${tag}>`, 'i');
+    const match = xml.match(regex);
+    return match ? match[1].trim() : '';
+}
+
+function cleanHtml(text) {
+    return (text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function truncate(text, maxLen) {
+    if (!text) return '';
+    return text.length > maxLen ? text.substring(0, maxLen) + '...' : text;
+}
+
+// ══════════════════════════════════════════════════════════════
+// EXPORTS
+// ══════════════════════════════════════════════════════════════
+
+module.exports = {
+    searchPubMed,
+    getDrugLabel,
+    getRxNormInteractions,
+    searchClinicalTrials,
+    searchEuropePMC,
+    searchMedlinePlus,
+    searchBookshelf,
+    searchDailyMed,
+    searchOpenAlex,
+    gatherEvidence,
+};

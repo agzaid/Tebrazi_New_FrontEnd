@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Complete Blood Count (CBC)",
+    "type": "LAB",
+    "items": [
+      { "name": "CBC with Differential", "type": "BLOOD_WORK", "instructions": "Fasting not required" }
+    ]
+  },
+  {
+    "name": "Basic Metabolic Panel (BMP)",
+    "type": "LAB",
+    "items": [
+      { "name": "Glucose", "type": "BLOOD_WORK", "instructions": "Fasting 8-12 hours" },
+      { "name": "BUN", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Creatinine", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Sodium", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Potassium", "type": "BLOOD_WORK", "instructions": "" }
+    ]
+  },
+  {
+    "name": "Lipid Profile",
+    "type": "LAB",
+    "items": [
+      { "name": "Total Cholesterol", "type": "BLOOD_WORK", "instructions": "Fasting 12 hours" },
+      { "name": "LDL Cholesterol", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "HDL Cholesterol", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Triglycerides", "type": "BLOOD_WORK", "instructions": "" }
+    ]
+  },
+  {
+    "name": "Thyroid Function",
+    "type": "LAB",
+    "items": [
+      { "name": "TSH", "type": "BLOOD_WORK", "instructions": "No fasting required" },
+      { "name": "Free T4", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Free T3", "type": "BLOOD_WORK", "instructions": "" }
+    ]
+  },
+  {
+    "name": "Diabetes Panel",
+    "type": "PANEL",
+    "items": [
+      { "name": "HbA1c", "type": "BLOOD_WORK", "instructions": "No fasting required" },
+      { "name": "Fasting Blood Glucose", "type": "BLOOD_WORK", "instructions": "Fasting 8-12 hours" },
+      { "name": "Kidney Function (eGFR)", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Urine Albumin/Creatinine Ratio", "type": "URINE", "instructions": "First morning sample preferred" }
+    ]
+  },
+  {
+    "name": "Liver Function Tests",
+    "type": "LAB",
+    "items": [
+      { "name": "ALT", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "AST", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Alkaline Phosphatase", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Total Bilirubin", "type": "BLOOD_WORK", "instructions": "" },
+      { "name": "Albumin", "type": "BLOOD_WORK", "instructions": "" }
+    ]
+  },
+  {
+    "name": "Chest X-Ray",
+    "type": "IMAGING",
+    "items": [
+      { "name": "Chest X-Ray PA", "type": "X_RAY", "instructions": "Remove jewelry, stand upright" }
+    ]
+  },
+  {
+    "name": "Abdominal Ultrasound",
+    "type": "IMAGING",
+    "items": [
+      { "name": "Abdominal Ultrasound (Complete)", "type": "ULTRASOUND", "instructions": "Fasting 6-8 hours, full bladder" }
+    ]
+  }
+]

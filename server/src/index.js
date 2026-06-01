@@ -1,0 +1,227 @@
+const express = require('express');
+const cors = require('cors');
+const dotenv = require('dotenv');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// ── Security Middleware ──────────────────────────────────────
+
+// Helmet — sets 15+ security HTTP headers (X-Frame-Options, CSP, HSTS, etc.)
+app.use(helmet());
+
+// CORS — restrict to configured frontend origin(s)
+const corsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+    .split(',')
+    .map(o => o.trim());
+app.use(cors({
+    origin: corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Clinic-Id']
+}));
+
+// Body parsing with size limit (prevents payload abuse)
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// XSS protection — strip dangerous HTML from string inputs
+function sanitizeValue(val) {
+    if (typeof val === 'string') {
+        return val.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+                  .replace(/on\w+\s*=\s*["'][^"']*["']/gi, '')
+                  .replace(/javascript\s*:/gi, '');
+    }
+    if (Array.isArray(val)) return val.map(sanitizeValue);
+    if (val && typeof val === 'object') {
+        const clean = {};
+        for (const [k, v] of Object.entries(val)) clean[k] = sanitizeValue(v);
+        return clean;
+    }
+    return val;
+}
+app.use((req, res, next) => {
+    if (req.body && typeof req.body === 'object') req.body = sanitizeValue(req.body);
+    next();
+});
+
+// Serve uploaded files (health vault documents, etc.)
+const path = require('path');
+app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+
+// Global rate limiter — 100 requests per minute per IP
+const globalLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, please try again later' }
+});
+app.use('/api', globalLimiter);
+
+// Auth rate limiter — 10 attempts per 15 minutes (brute-force protection)
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many login attempts, try again in 15 minutes' }
+});
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+
+// Request logging middleware
+app.use((req, res, next) => {
+    console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
+    next();
+});
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+    res.json({
+        status: 'ok',
+        timestamp: new Date().toISOString(),
+        service: 'Tebrazi API',
+        version: '1.0.0'
+    });
+});
+
+// API Routes
+const authRoutes = require('./routes/auth');
+const managerRoutes = require('./routes/manager');
+const organizationRoutes = require('./routes/organization');
+const clinicRoutes = require('./routes/clinics');
+const patientRoutes = require('./routes/patients');
+const connectionRoutes = require('./routes/connections');
+const visitRoutes = require('./routes/visits');
+const prescriptionRoutes = require('./routes/prescriptions');
+const healthVaultRoutes = require('./routes/healthVault');
+const analyticsRoutes = require('./routes/analytics');
+const appointmentRoutes = require('./routes/appointments');
+const telemedicineRoutes = require('./routes/telemedicine');
+const paymentRoutes = require('./routes/payments');
+const womensHealthRoutes = require('./routes/womensHealth');
+const newsfeedRoutes = require('./routes/newsfeed');
+const reminderRoutes = require('./routes/reminders');
+app.use('/api/auth', authRoutes);
+app.use('/api/manager', managerRoutes);
+app.use('/api/organization', organizationRoutes);
+app.use('/api/clinics', clinicRoutes);
+app.use('/api/patients', patientRoutes);
+app.use('/api/connections', connectionRoutes);
+app.use('/api/visits', visitRoutes);
+app.use('/api/prescriptions', prescriptionRoutes);
+app.use('/api/health-vault', healthVaultRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/appointments', appointmentRoutes);
+app.use('/api/telemedicine', telemedicineRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/womens-health', womensHealthRoutes);
+app.use('/api/newsfeed', newsfeedRoutes);
+app.use('/api/reminders', reminderRoutes);
+const waitingRoomRoutes = require('./routes/waitingRoom');
+app.use('/api/waiting-room', waitingRoomRoutes);
+
+// Phase V1 — Physician Enhancement Routes
+const notificationRoutes = require('./routes/notifications');
+const messageRoutes = require('./routes/messages');
+const patientNoteRoutes = require('./routes/patientNotes');
+const templateRoutes = require('./routes/templates');
+const researchRoutes = require('./routes/research');
+const clubRoutes = require('./routes/clubs');
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/messages', messageRoutes);
+app.use('/api/patient-notes', patientNoteRoutes);
+app.use('/api/templates', templateRoutes);
+app.use('/api/research', researchRoutes);
+app.use('/api/clubs', clubRoutes);
+
+// Phase V2 — Inventory & CRM
+const inventoryRoutes = require('./routes/inventory');
+app.use('/api/inventory', inventoryRoutes);
+const crmRoutes = require('./routes/crm');
+app.use('/api/crm', crmRoutes);
+
+const dashboardRoutes = require('./routes/dashboards');
+app.use('/api/dashboards', dashboardRoutes);
+const aiRoutes = require('./routes/ai');
+app.use('/api/v1/ai', aiRoutes);
+const clinicalSupportRoutes = require('./routes/clinicalSupport');
+app.use('/api/clinical-support', clinicalSupportRoutes);
+const clinicalReferenceRoutes = require('./routes/clinicalReference');
+app.use('/api/clinical-reference', clinicalReferenceRoutes);
+const clinicAiRoutes = require('./routes/clinicAi');
+app.use('/api/clinic-ai', clinicAiRoutes);
+
+// AI Usage Metering
+const jwt = require('jsonwebtoken');
+const { getMyUsage } = require('./services/aiUsageLimiter');
+app.get('/api/ai-usage/my-usage', (req, res, next) => {
+    try {
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
+        req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
+        next();
+    } catch { return res.status(401).json({ error: 'Invalid token' }); }
+}, getMyUsage);
+
+// Twilio Webhooks (public, no auth — Twilio POSTs here)
+const webhookRoutes = require('./routes/webhooks');
+app.use('/api/webhooks/twilio', webhookRoutes);
+
+// Placeholder routes
+app.get('/api', (req, res) => {
+    res.json({
+        message: 'Tebrazi API',
+        version: '1.0.0',
+        endpoints: {
+            health: '/api/health',
+            auth: '/api/auth/*',
+            dashboards: '/api/dashboards/*',
+            reports: '/api/reports/*',
+            documents: '/api/documents/*'
+        }
+    });
+});
+
+// ── Production: Serve built client ────────────────────────
+if (process.env.NODE_ENV === 'production') {
+    const path = require('path');
+    app.use(express.static(path.join(__dirname, '../public')));
+    app.get('*', (req, res) => {
+        res.sendFile(path.join(__dirname, '../public', 'index.html'));
+    });
+}
+
+// 404 handler (API routes only in production)
+app.use((req, res) => {
+    res.status(404).json({
+        error: 'Not Found',
+        message: `Route ${req.method} ${req.path} not found`
+    });
+});
+
+// Error handler
+app.use((err, req, res, next) => {
+    console.error('Error:', err);
+    res.status(err.status || 500).json({
+        error: err.message || 'Internal Server Error',
+        ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+    });
+});
+
+// Start server
+app.listen(PORT, () => {
+    console.log('');
+    console.log('🚀 Tebrazi Server');
+    console.log(`📡 Server running on port ${PORT}`);
+    console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
+    console.log(`✅ Health check: http://localhost:${PORT}/api/health`);
+    console.log('');
+});
+
+module.exports = app;

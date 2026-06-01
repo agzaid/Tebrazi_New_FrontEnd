@@ -1,0 +1,399 @@
+/* TopHeader — Global Actions Bar */
+
+.top-header {
+    position: fixed;
+    top: 0;
+    left: 240px;
+    right: 0;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    background: var(--header-bg, rgba(15, 15, 15, 0.82));
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border-subtle);
+    z-index: 1050;
+    transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                background-color 250ms cubic-bezier(0.4, 0, 0.2, 1),
+                border-color 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ─── Left Section ─── */
+
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.header-hamburger {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: none;
+    color: #E0AA3E;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.header-hamburger:hover {
+    background-color: var(--bg-component);
+}
+
+/* ─── Search Bar ─── */
+
+.header-search {
+    position: relative;
+    width: 320px;
+}
+
+.header-search-input {
+    width: 100%;
+    padding: 8px 12px 8px 36px;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    outline: none;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.header-search-input::placeholder {
+    color: var(--text-muted);
+}
+
+.header-search-input:focus {
+    border-color: #E0AA3E;
+    box-shadow: 0 0 0 2px rgba(224, 170, 62, 0.15);
+}
+
+.header-search-icon {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    pointer-events: none;
+    transition: color 0.2s;
+}
+
+.header-search-input:focus ~ .header-search-icon,
+.header-search:focus-within .header-search-icon {
+    color: #E0AA3E;
+}
+
+.header-search-kbd {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.62rem;
+    color: var(--text-muted);
+    background: var(--bg-component);
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border-subtle);
+    font-weight: 600;
+    pointer-events: none;
+}
+
+.header-search-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    background-color: var(--bg-surface, var(--bg-component));
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+    max-height: 320px;
+    overflow-y: auto;
+    z-index: 1100;
+    animation: headerDropIn 150ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+@keyframes headerDropIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.header-search-result {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 14px;
+    background: none;
+    border: none;
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    text-align: left;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border-subtle);
+    transition: background-color 150ms;
+}
+
+.header-search-result:last-child {
+    border-bottom: none;
+}
+
+.header-search-result:hover {
+    background-color: rgba(224, 170, 62, 0.08);
+}
+
+.header-search-result svg {
+    color: #E0AA3E;
+    flex-shrink: 0;
+}
+
+/* ─── Right Section ─── */
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Action buttons (messages, notifications) */
+.header-action-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.header-action-btn:hover {
+    background-color: rgba(224, 170, 62, 0.08);
+    color: var(--text-primary);
+}
+
+.header-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    background-color: #ef4444;
+    color: #fff;
+    font-size: 0.55rem;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    border: 2px solid var(--header-bg, rgba(15, 15, 15, 0.82));
+    line-height: 1;
+}
+
+/* ─── User Menu ─── */
+
+.header-user-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 4px;
+    border-radius: 10px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    margin-left: 4px;
+}
+
+.header-user-btn:hover {
+    background-color: rgba(224, 170, 62, 0.08);
+}
+
+.header-user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background-color: var(--bg-component);
+    border: 1.5px solid #E0AA3E;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 0.75rem;
+    color: #E0AA3E;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.header-user-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.header-user-name {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    max-width: 120px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.header-user-chevron {
+    color: var(--text-muted);
+    transition: transform 0.2s;
+}
+
+.header-user-btn[aria-expanded="true"] .header-user-chevron {
+    transform: rotate(180deg);
+}
+
+/* User dropdown */
+.header-user-dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 220px;
+    background-color: var(--bg-surface, var(--bg-component));
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+    z-index: 1100;
+    padding: 6px;
+    animation: headerDropIn 150ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.header-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.header-dropdown-item:hover {
+    background-color: rgba(224, 170, 62, 0.08);
+    color: var(--text-primary);
+}
+
+.header-dropdown-item svg {
+    flex-shrink: 0;
+}
+
+.header-dropdown-item.danger:hover {
+    background-color: rgba(239, 68, 68, 0.08);
+    color: #ef4444;
+}
+
+.header-dropdown-divider {
+    height: 1px;
+    background: var(--border-subtle);
+    margin: 4px 0;
+}
+
+/* Separator line between action buttons */
+.header-separator {
+    width: 1px;
+    height: 24px;
+    background-color: var(--border-subtle);
+    margin: 0 6px;
+}
+
+/* ─── Theme Overrides ─── */
+
+[data-theme="light"] .top-header {
+    --header-bg: rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="dark"] .top-header {
+    --header-bg: rgba(15, 15, 15, 0.82);
+}
+
+[data-theme="light"] .header-badge {
+    border-color: rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="light"] .header-search-dropdown,
+[data-theme="light"] .header-user-dropdown {
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.1);
+}
+
+/* ─── RTL Support ─── */
+
+[dir="rtl"] .top-header {
+    left: 0;
+    right: 240px;
+}
+
+[dir="rtl"] .header-search-input {
+    padding: 8px 36px 8px 12px;
+}
+
+[dir="rtl"] .header-search-icon {
+    left: auto;
+    right: 11px;
+}
+
+[dir="rtl"] .header-search-kbd {
+    right: auto;
+    left: 10px;
+}
+
+[dir="rtl"] .header-user-dropdown {
+    right: auto;
+    left: 0;
+}
+
+[dir="rtl"] .header-user-btn {
+    margin-left: 0;
+    margin-right: 4px;
+}
+
+/* ─── Mobile Responsive ─── */
+
+@media (max-width: 768px) {
+    .top-header {
+        left: 0;
+        padding: 0 14px;
+    }
+
+    .header-hamburger {
+        display: flex;
+    }
+
+    .header-search {
+        display: none;
+    }
+
+    .header-user-name {
+        display: none;
+    }
+}
+
+/* Research mode — hide header */
+.top-header.research-hidden {
+    display: none;
+}

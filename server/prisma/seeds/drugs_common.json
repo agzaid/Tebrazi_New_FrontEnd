@@ -1,0 +1,17 @@
+[
+  { "name": "Metformin", "forms": ["500mg tablet", "850mg tablet", "1000mg tablet"], "category": "Antidiabetic" },
+  { "name": "Amlodipine", "forms": ["5mg tablet", "10mg tablet"], "category": "Antihypertensive" },
+  { "name": "Omeprazole", "forms": ["20mg capsule", "40mg capsule"], "category": "PPI" },
+  { "name": "Amoxicillin", "forms": ["250mg capsule", "500mg capsule", "125mg/5ml suspension"], "category": "Antibiotic" },
+  { "name": "Paracetamol", "forms": ["500mg tablet", "250mg/5ml syrup", "120mg/5ml suspension"], "category": "Analgesic" },
+  { "name": "Ibuprofen", "forms": ["200mg tablet", "400mg tablet", "600mg tablet"], "category": "NSAID" },
+  { "name": "Azithromycin", "forms": ["250mg tablet", "500mg tablet", "200mg/5ml suspension"], "category": "Antibiotic" },
+  { "name": "Losartan", "forms": ["25mg tablet", "50mg tablet", "100mg tablet"], "category": "ARB" },
+  { "name": "Atorvastatin", "forms": ["10mg tablet", "20mg tablet", "40mg tablet", "80mg tablet"], "category": "Statin" },
+  { "name": "Pantoprazole", "forms": ["20mg tablet", "40mg tablet"], "category": "PPI" },
+  { "name": "Ciprofloxacin", "forms": ["250mg tablet", "500mg tablet"], "category": "Antibiotic" },
+  { "name": "Metoprolol", "forms": ["25mg tablet", "50mg tablet", "100mg tablet"], "category": "Beta Blocker" },
+  { "name": "Levothyroxine", "forms": ["25mcg tablet", "50mcg tablet", "75mcg tablet", "100mcg tablet"], "category": "Thyroid" },
+  { "name": "Sertraline", "forms": ["25mg tablet", "50mg tablet", "100mg tablet"], "category": "SSRI" },
+  { "name": "Salbutamol", "forms": ["100mcg inhaler", "2mg/5ml syrup", "4mg tablet"], "category": "Bronchodilator" }
+]

@@ -1,0 +1,1045 @@
+/**
+ * Clinical Visits & SOAP Notes
+ *
+ * Physician creates a visit for a connected patient, documents it via
+ * raw notes or (future) voice, then structures the documentation into
+ * SOAP notes. Completed visits become visible to the patient.
+ */
+
+const express = require('express');
+const router = express.Router();
+const { aiUsageCheck } = require('../services/aiUsageLimiter');
+const jwt = require('jsonwebtoken');
+const { PrismaClient } = require('@prisma/client');
+
+const prisma = new PrismaClient();
+
+// ============================================================================
+// AUTH MIDDLEWARE
+// ============================================================================
+
+const authCheck = (req, res, next) => {
+    try {
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return res.status(401).json({ error: 'No token provided' });
+        }
+        const token = authHeader.substring(7);
+        req.user = jwt.verify(token, process.env.JWT_SECRET);
+        next();
+    } catch (error) {
+        return res.status(401).json({ error: 'Invalid token' });
+    }
+};
+
+router.use(authCheck);
+
+// ============================================================================
+// PHYSICIAN — LIST VISITS
+// ============================================================================
+
+/**
+ * GET /api/visits
+ * For physicians: lists their visits (filterable by clinicId, status).
+ * For patients: lists visits where they are the patient (completed only).
+ */
+router.get('/', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const userType = req.user.userType;
+        const { clinicId, status, limit } = req.query;
+
+        let where = {};
+
+        if (userType === 'PHYSICIAN') {
+            // Get physician profile
+            const physician = await prisma.physicianProfile.findUnique({
+                where: { userId }
+            });
+            if (!physician) return res.json([]);
+            where.physicianId = physician.id;
+            if (clinicId) where.clinicId = clinicId;
+            if (status) where.status = status;
+        } else {
+            // Patient sees only completed visits
+            where.patientUserId = userId;
+            where.status = status || 'COMPLETED';
+        }
+
+        const visits = await prisma.visit.findMany({
+            where,
+            include: {
+                clinic: { select: { id: true, name: true, specialty: true } },
+                physician: {
+                    select: { id: true, specialty: true, user: { select: { displayName: true } } }
+                },
+                subprofile: { select: { id: true, name: true, relation: true } },
+                clinicPatient: { select: { id: true, name: true, phone: true } },
+                _count: { select: { prescriptions: true, investigations: true } }
+            },
+            orderBy: { visitDate: 'desc' },
+            take: parseInt(limit) || 50
+        });
+
+        // For patients, strip SOAP notes and return
+        if (userType !== 'PHYSICIAN') {
+            const safeVisits = visits.map(v => {
+                const { subjective, objective, assessment, plan, rawNotes, rawTranscript, audioUrl, ...safe } = v;
+                return safe;
+            });
+            return res.json(safeVisits);
+        }
+
+        // For physicians, enrich with patient info
+        const enriched = await Promise.all(visits.map(async (v) => {
+            // Prefer clinicPatient name, fallback to User
+            if (v.clinicPatient) {
+                return { ...v, patientUser: { displayName: v.clinicPatient.name, phone: v.clinicPatient.phone } };
+            }
+            const patient = await prisma.user.findUnique({
+                where: { id: v.patientUserId },
+                select: { displayName: true, email: true }
+            });
+            return { ...v, patientUser: patient };
+        }));
+
+        return res.json(enriched);
+    } catch (error) {
+        console.error('[Visits] List error:', error);
+        return res.status(500).json({ error: 'Failed to list visits' });
+    }
+});
+
+// ============================================================================
+// PHYSICIAN — CREATE VISIT
+// ============================================================================
+
+/**
+ * POST /api/visits
+ * Creates a new visit. Physician must have a clinic and be connected to the patient.
+ * Body: { clinicId, patientUserId, subprofileId?, chiefComplaint?, rawNotes? }
+ */
+router.post('/', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { clinicId, patientUserId, subprofileId, clinicPatientId, chiefComplaint, rawNotes, appointmentId } = req.body;
+
+        if (!clinicId) {
+            return res.status(400).json({ error: 'clinicId is required' });
+        }
+        // Either patientUserId (app user) or clinicPatientId (local chart) is required
+        if (!patientUserId && !clinicPatientId) {
+            return res.status(400).json({ error: 'patientUserId or clinicPatientId is required' });
+        }
+
+        // Verify physician profile
+        const physician = await prisma.physicianProfile.findUnique({
+            where: { userId }
+        });
+        if (!physician) {
+            return res.status(400).json({ error: 'Physician profile required' });
+        }
+
+        // Verify clinic ownership
+        const clinic = await prisma.clinic.findFirst({
+            where: { id: clinicId, physicianId: physician.id }
+        });
+        if (!clinic) {
+            return res.status(403).json({ error: 'Not your clinic' });
+        }
+
+        // If clinicPatientId provided, resolve linkedUserId for backward compat
+        let resolvedPatientUserId = patientUserId;
+        if (clinicPatientId && !patientUserId) {
+            const cp = await prisma.clinicPatient.findUnique({ where: { id: clinicPatientId } });
+            resolvedPatientUserId = cp?.linkedUserId || userId; // fallback to physician as placeholder
+        }
+
+        const visit = await prisma.visit.create({
+            data: {
+                organizationId: clinic.organizationId,
+                clinicId,
+                physicianId: physician.id,
+                patientUserId: resolvedPatientUserId,
+                subprofileId: subprofileId || null,
+                clinicPatientId: clinicPatientId || null,
+                chiefComplaint: chiefComplaint || null,
+                rawNotes: rawNotes || null,
+                visitDate: new Date()
+            },
+            include: {
+                clinic: { select: { name: true } },
+                subprofile: { select: { name: true, relation: true } },
+                clinicPatient: { select: { id: true, name: true, phone: true } }
+            }
+        });
+
+        // Update clinicPatient lastVisitDate
+        if (clinicPatientId) {
+            await prisma.clinicPatient.update({
+                where: { id: clinicPatientId },
+                data: { lastVisitDate: new Date() }
+            }).catch(() => {});
+        }
+
+        return res.status(201).json(visit);
+    } catch (error) {
+        console.error('[Visits] Create error:', error);
+        return res.status(500).json({ error: 'Failed to create visit' });
+    }
+});
+
+// ============================================================================
+// GET SINGLE VISIT
+// ============================================================================
+
+/**
+ * GET /api/visits/:id
+ * Returns visit details. Physician or patient can view.
+ */
+router.get('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const visit = await prisma.visit.findUnique({
+            where: { id },
+            include: {
+                clinic: { select: { id: true, name: true, specialty: true, phone: true } },
+                physician: {
+                    select: {
+                        id: true, specialty: true, licenseNumber: true,
+                        user: { select: { displayName: true, email: true } }
+                    }
+                },
+                subprofile: { select: { id: true, name: true, relation: true } },
+                prescriptions: true,
+                investigations: true
+            }
+        });
+
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        // Check access: physician who created it OR the patient
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        const isPhysician = physician && visit.physicianId === physician.id;
+        const isPatient = visit.patientUserId === userId;
+
+        if (!isPhysician && !isPatient) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+
+        // Enrich with patient name (from User or ClinicPatient)
+        let patientUser = null;
+        if (visit.clinicPatientId) {
+            const cp = await prisma.clinicPatient.findUnique({
+                where: { id: visit.clinicPatientId },
+                select: { name: true, phone: true, email: true }
+            });
+            patientUser = cp ? { displayName: cp.name, email: cp.email, phone: cp.phone } : null;
+        } else {
+            patientUser = await prisma.user.findUnique({
+                where: { id: visit.patientUserId },
+                select: { displayName: true, email: true, phone: true }
+            });
+        }
+
+        // M1.7: Selective note sharing for patient view
+        // sharedSections = null → share all (backward compatible)
+        // sharedSections = ['subjective','assessment','plan'] → share only those
+        if (isPatient && !isPhysician) {
+            const shared = Array.isArray(visit.sharedSections) ? visit.sharedSections : null;
+
+            // Always hide raw clinical data
+            const { rawNotes, rawTranscript, audioUrl, ...safeVisit } = visit;
+
+            // Selectively share SOAP sections
+            if (shared !== null) {
+                if (!shared.includes('subjective')) safeVisit.subjective = null;
+                if (!shared.includes('objective')) safeVisit.objective = null;
+                if (!shared.includes('assessment')) safeVisit.assessment = null;
+                if (!shared.includes('plan')) safeVisit.plan = null;
+            }
+            // If shared is null, all SOAP sections pass through (backward compatible)
+
+            return res.json({
+                ...safeVisit,
+                patientUser,
+                isPhysician: false,
+                sharedSections: shared // let frontend know what's shared
+            });
+        }
+
+        return res.json({ ...visit, patientUser, isPhysician });
+    } catch (error) {
+        console.error('[Visits] Get error:', error);
+        return res.status(500).json({ error: 'Failed to get visit' });
+    }
+});
+
+// ============================================================================
+// UPDATE VISIT (SOAP notes, raw notes, metadata)
+// ============================================================================
+
+/**
+ * PUT /api/visits/:id
+ * Physician updates the visit documentation.
+ */
+router.put('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const {
+            rawNotes, rawTranscript, chiefComplaint, diagnosis,
+            diagnosisCodes,
+            subjective, objective, assessment, plan,
+            followUpDate, followUpNotes
+        } = req.body;
+
+        // Verify physician ownership
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        if (visit.status === 'COMPLETED') {
+            return res.status(400).json({ error: 'Cannot edit a completed visit' });
+        }
+
+        const updateData = {};
+        if (rawNotes !== undefined) updateData.rawNotes = rawNotes;
+        if (rawTranscript !== undefined) updateData.rawTranscript = rawTranscript;
+        if (chiefComplaint !== undefined) updateData.chiefComplaint = chiefComplaint;
+        if (diagnosis !== undefined) updateData.diagnosis = diagnosis;
+        if (diagnosisCodes !== undefined) updateData.diagnosisCodes = diagnosisCodes;
+        if (subjective !== undefined) updateData.subjective = subjective;
+        if (objective !== undefined) updateData.objective = objective;
+        if (assessment !== undefined) updateData.assessment = assessment;
+        if (plan !== undefined) updateData.plan = plan;
+        if (followUpDate !== undefined) updateData.followUpDate = followUpDate ? new Date(followUpDate) : null;
+        if (followUpNotes !== undefined) updateData.followUpNotes = followUpNotes;
+
+        const updated = await prisma.visit.update({
+            where: { id },
+            data: updateData
+        });
+
+        return res.json(updated);
+    } catch (error) {
+        console.error('[Visits] Update error:', error);
+        return res.status(500).json({ error: 'Failed to update visit' });
+    }
+});
+
+// ============================================================================
+// COMPLETE VISIT
+// ============================================================================
+
+/**
+ * PUT /api/visits/:id/complete
+ * Marks visit as completed. This makes it visible to the patient.
+ * M1.7: Accepts { sharedSections: ['subjective','assessment','plan'] } to control
+ *        which SOAP note sections are visible to the patient. null = share all.
+ */
+router.put('/:id/complete', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const { sharedSections } = req.body; // M1.7: array of section keys or null
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        // M1.7: Validate sharedSections if provided
+        const validSections = ['subjective', 'objective', 'assessment', 'plan'];
+        let sectionsToStore = null; // null = share all
+        if (Array.isArray(sharedSections)) {
+            sectionsToStore = sharedSections.filter(s => validSections.includes(s));
+            if (sectionsToStore.length === 0) sectionsToStore = null; // empty = share all
+        }
+
+        const updated = await prisma.visit.update({
+            where: { id },
+            data: {
+                status: 'COMPLETED',
+                completedAt: new Date(),
+                sharedSections: sectionsToStore
+            }
+        });
+
+        // Notify patient (K5: email wired)
+        try {
+            const { createNotification } = require('../services/notificationService');
+            await createNotification({
+                userId: visit.patientUserId,
+                type: 'VISIT_COMPLETED',
+                title: 'Visit Summary Available',
+                message: `Your visit summary is now available. Check your health records for details.`,
+                data: { visitId: id },
+                sendEmail: true
+            });
+        } catch (e) { console.error('[Visits] Notification error:', e.message); }
+
+        return res.json({ ...updated, message: 'Visit completed and shared with patient' });
+    } catch (error) {
+        console.error('[Visits] Complete error:', error);
+        return res.status(500).json({ error: 'Failed to complete visit' });
+    }
+});
+
+// ============================================================================
+// M2.2: PATIENT POST-VISIT FEEDBACK / QUESTIONS
+// ============================================================================
+
+/**
+ * PUT /api/visits/:id/patient-feedback
+ * Patient can add notes/questions to a completed visit.
+ * This is visible to the physician on the visit detail page.
+ */
+router.put('/:id/patient-feedback', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const { feedback } = req.body;
+
+        if (!feedback || !feedback.trim()) {
+            return res.status(400).json({ error: 'Feedback text is required' });
+        }
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        // Only the patient can add feedback
+        if (visit.patientUserId !== userId) {
+            return res.status(403).json({ error: 'Only the patient can leave feedback' });
+        }
+
+        // Only on completed visits
+        if (visit.status !== 'COMPLETED') {
+            return res.status(400).json({ error: 'Can only add feedback to completed visits' });
+        }
+
+        const updated = await prisma.visit.update({
+            where: { id },
+            data: {
+                patientFeedback: feedback.trim(),
+                patientFeedbackAt: new Date()
+            }
+        });
+
+        // Notify the physician
+        try {
+            const { createNotification } = require('../services/notificationService');
+            const patient = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+            const physicianProfile = await prisma.physicianProfile.findUnique({ where: { id: visit.physicianId }, select: { userId: true } });
+            if (physicianProfile) {
+                await createNotification({
+                    userId: physicianProfile.userId,
+                    type: 'PATIENT_FEEDBACK',
+                    title: 'Patient Left Visit Feedback',
+                    message: `${patient?.displayName || 'A patient'} left a note on a completed visit.`,
+                    data: { visitId: id },
+                    sendEmail: false
+                });
+            }
+        } catch (e) { console.error('[Visits] Feedback notification error:', e.message); }
+
+        return res.json({ patientFeedback: updated.patientFeedback, patientFeedbackAt: updated.patientFeedbackAt });
+    } catch (error) {
+        console.error('[Visits] Patient feedback error:', error);
+        return res.status(500).json({ error: 'Failed to save feedback' });
+    }
+});
+// ============================================================================
+// GENERATE SOAP (AI-Powered — Phase 1B)
+// ============================================================================
+
+/**
+ * POST /api/visits/:id/generate-soap
+ * Generates structured SOAP note from rawNotes using AI (GPT-4o → Gemini → fallback).
+ * Injects patient context (allergies, chronic conditions, medications) for accuracy.
+ */
+router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const { enhance } = req.body; // true = use GPT-4o premium model
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        if (!visit.rawNotes && !visit.rawTranscript) {
+            return res.status(400).json({ error: 'No notes or transcript to process' });
+        }
+
+        const source = visit.rawNotes || visit.rawTranscript || '';
+
+        // ── Build patient context ──
+        let patientContext = '';
+        if (visit.subprofileId) {
+            try {
+                const sub = await prisma.familySubprofile.findUnique({
+                    where: { id: visit.subprofileId },
+                    include: {
+                        allergies: { where: { isActive: true } },
+                        chronicConditions: { where: { isActive: true } },
+                        currentMedications: { where: { isActive: true } },
+                    }
+                });
+                if (sub) {
+                    patientContext = [
+                        `Patient: ${sub.name} (${sub.relation})`,
+                        `Allergies: ${sub.allergies.map(a => `${a.allergen} (${a.severity || 'unknown'})`).join(', ') || 'None documented'}`,
+                        `Chronic Conditions: ${sub.chronicConditions.map(c => c.name).join(', ') || 'None documented'}`,
+                        `Current Medications: ${sub.currentMedications.map(m => `${m.drugName} ${m.dosage || ''}`).join(', ') || 'None documented'}`,
+                    ].join('\n');
+                }
+            } catch { /* continue without context */ }
+        }
+
+        // ── AI SOAP Generation ──
+        try {
+            const ai = require('../services/aiGateway');
+
+
+            const result = await ai.chat({
+                system: `You are a clinical documentation assistant. Your ONLY job is to organize the physician's raw notes into SOAP format. You are a SCRIBE, not a clinician.
+
+CRITICAL RULES:
+1. NEVER add information that is not explicitly stated in the raw notes
+2. NEVER suggest differential diagnoses unless the physician mentioned them
+3. NEVER add treatment recommendations (like "smoking cessation advised", "lifestyle modifications", "follow-up appointments") unless the physician explicitly dictated them
+4. NEVER infer or assume clinical findings, assessments, or plans
+5. If the physician only stated a diagnosis, put ONLY that diagnosis in Assessment — do NOT add differentials
+6. If the physician only listed medications given, put ONLY those medications in Plan — do NOT add recommendations
+7. If information for a section is not in the notes, write "(Not documented)"
+
+Output format — use these EXACT section headers:
+SUBJECTIVE:
+(ONLY symptoms, history, and complaints the physician mentioned)
+
+OBJECTIVE:
+(ONLY physical exam findings and test results the physician mentioned. If none mentioned, write "(Not documented)")
+
+ASSESSMENT:
+(ONLY the diagnosis or clinical impression the physician stated. Include ICD-10 code if you can identify it from the stated diagnosis. Do NOT add differentials unless the physician mentioned them.)
+
+PLAN:
+(ONLY the medications, interventions, and instructions the physician dictated. Do NOT add your own recommendations.)
+
+${patientContext ? `\nPatient context (for reference only — do NOT add anything from here that the physician did not mention in their notes):\n${patientContext}` : ''}
+
+You are transcribing, not practicing medicine. Output ONLY what the physician said.`,
+
+                user: `Chief complaint: ${visit.chiefComplaint || 'Not specified'}\n\nRaw clinical notes:\n${source}`,
+                temperature: 0.2,
+                maxTokens: enhance ? 3000 : 2000,
+                metadata: { agent: enhance ? 'soap_enhanced' : 'soap', visitId: id, userId },
+            });
+
+            // ── Parse SOAP sections from AI response ──
+            const text = result.text || '';
+            const sections = { subjective: '', objective: '', assessment: '', plan: '' };
+
+            // Split by section headers
+            const soapRegex = /(?:^|\n)\s*(SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN)\s*:\s*/gi;
+            const markers = [...text.matchAll(soapRegex)];
+
+            if (markers.length >= 3) {
+                for (let i = 0; i < markers.length; i++) {
+                    const key = markers[i][1].toLowerCase();
+                    const startIdx = markers[i].index + markers[i][0].length;
+                    const endIdx = i + 1 < markers.length ? markers[i + 1].index : text.length;
+                    sections[key] = text.substring(startIdx, endIdx).trim();
+                }
+            } else {
+                // Fallback: use entire response as assessment
+                sections.subjective = `Patient presents with: ${visit.chiefComplaint || 'unspecified complaint'}`;
+                sections.assessment = text.trim();
+                sections.plan = 'Review AI-generated assessment above and edit as needed.';
+            }
+
+            const updated = await prisma.visit.update({
+                where: { id },
+                data: {
+                    subjective: sections.subjective,
+                    objective: sections.objective,
+                    assessment: sections.assessment,
+                    plan: sections.plan,
+                }
+            });
+
+            return res.json({
+                message: enhance
+                    ? 'SOAP note generated with GPT-4o (enhanced). Review and edit as needed.'
+                    : 'SOAP note generated by AI. Review and edit as needed.',
+                subjective: updated.subjective,
+                objective: updated.objective,
+                assessment: updated.assessment,
+                plan: updated.plan,
+                aiProvider: result.provider,
+                aiModel: result.model,
+                enhanced: !!enhance,
+                aiUsage: req.aiUsage || null,
+            });
+        } catch (aiError) {
+            console.error('[Visits] AI SOAP error, using template fallback:', aiError.message);
+
+            // ── Template fallback (same as old placeholder) ──
+            const lines = source.split('\n').filter(l => l.trim());
+            const subjective = `Patient presents with: ${visit.chiefComplaint || 'unspecified complaint'}.\n\nPatient reports:\n${lines.slice(0, Math.ceil(lines.length / 3)).join('\n') || '(See raw notes)'}`;
+            const objective = `Physical examination findings:\n${lines.slice(Math.ceil(lines.length / 3), Math.ceil(2 * lines.length / 3)).join('\n') || '(Pending examination documentation)'}`;
+            const assessment = `Clinical assessment:\n${lines.slice(Math.ceil(2 * lines.length / 3)).join('\n') || '(Pending clinical assessment)'}`;
+            const plan = `Treatment plan:\n- Follow-up as needed\n- ${visit.followUpNotes || 'Continue monitoring'}`;
+
+            const updated = await prisma.visit.update({
+                where: { id },
+                data: { subjective, objective, assessment, plan }
+            });
+
+            return res.json({
+                message: 'SOAP note generated (template — AI unavailable). Edit as needed.',
+                subjective: updated.subjective,
+                objective: updated.objective,
+                assessment: updated.assessment,
+                plan: updated.plan,
+                aiProvider: 'template',
+            });
+        }
+    } catch (error) {
+        console.error('[Visits] Generate SOAP error:', error);
+        return res.status(500).json({ error: 'Failed to generate SOAP note' });
+    }
+});
+
+// ============================================================================
+// MEDICAL SCRIBE — Voice Transcription (Phase 1D)
+// ============================================================================
+
+/**
+ * POST /api/visits/:id/transcribe
+ * Accepts audio file (webm/mp3/wav), transcribes via Whisper API,
+ * saves transcript to visit.rawTranscript.
+ * Body: multipart/form-data with 'audio' field
+ */
+const multer = require('multer');
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 25 * 1024 * 1024 }, // 25MB max (Whisper limit)
+    fileFilter: (req, file, cb) => {
+        const allowed = ['audio/webm', 'audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/ogg', 'audio/x-m4a'];
+        if (allowed.includes(file.mimetype) || file.mimetype.startsWith('audio/')) {
+            cb(null, true);
+        } else {
+            cb(new Error('Only audio files are allowed'), false);
+        }
+    }
+});
+
+router.post('/:id/transcribe', upload.single('audio'), aiUsageCheck('scribe'), async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        if (!req.file) {
+            return res.status(400).json({ error: 'No audio file provided' });
+        }
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        const ai = require('../services/aiGateway');
+
+        const result = await ai.transcribe({
+            audio: req.file.buffer,
+            language: req.body.language || 'en',
+            metadata: { agent: 'scribe', visitId: id, userId },
+        });
+
+        // Save transcript to visit
+        const existing = visit.rawTranscript || '';
+        const separator = existing ? '\n\n--- New recording ---\n\n' : '';
+        const updatedTranscript = existing + separator + result.text;
+
+        await prisma.visit.update({
+            where: { id },
+            data: { rawTranscript: updatedTranscript }
+        });
+
+        return res.json({
+            transcript: result.text,
+            duration: result.duration,
+            language: result.language,
+            provider: result.provider,
+            fullTranscript: updatedTranscript,
+        });
+    } catch (error) {
+        console.error('[Visits] Transcribe error:', error);
+        return res.status(500).json({ error: error.message || 'Failed to transcribe audio' });
+    }
+});
+
+// ============================================================================
+// ICD-10 AUTO-CODER — Phase 3
+// ============================================================================
+
+/**
+ * POST /api/visits/:id/suggest-codes
+ * Reads SOAP Assessment + Plan + Chief Complaint → suggests ICD-10 codes.
+ * Physician only (must own the visit).
+ *
+ * Returns: { suggestedCodes: [{ code, description, confidence }], aiProvider }
+ */
+router.post('/:id/suggest-codes', aiUsageCheck('icd10'), async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        // Need at least some SOAP content
+        const soapContent = [
+            visit.assessment,
+            visit.plan,
+            visit.subjective,
+            visit.objective,
+        ].filter(Boolean).join('\n');
+
+        if (!soapContent && !visit.chiefComplaint) {
+            return res.status(400).json({ error: 'No SOAP notes or chief complaint to analyze. Generate SOAP first.' });
+        }
+
+        // Build existing codes context to avoid re-suggesting
+        const existingCodes = Array.isArray(visit.diagnosisCodes)
+            ? visit.diagnosisCodes.map(c => c.code)
+            : [];
+
+        const ai = require('../services/aiGateway');
+
+        const result = await ai.chat({
+            system: `You are a medical coding assistant specializing in ICD-10-CM codes. Analyze the clinical documentation and suggest the most appropriate diagnosis codes.
+
+For each diagnosis, provide a JSON object with:
+- code: ICD-10-CM code (e.g., "E11.9", "I10", "J06.9")
+- description: Official ICD-10 code description
+- confidence: Number between 0.0 and 1.0 indicating certainty
+
+Rules:
+- Suggest 2-6 codes, ordered by confidence (highest first)
+- Use the most specific code available (e.g., E11.65 over E11.9 when documented)
+- Base codes ONLY on documented findings — do not infer undocumented diagnoses
+- Include the primary diagnosis first
+- Consider chronic conditions mentioned in the assessment
+- If symptoms are documented without a definitive diagnosis, use symptom codes (R-codes)
+${existingCodes.length > 0 ? `- The following codes are already assigned — do NOT re-suggest them: ${existingCodes.join(', ')}` : ''}
+
+Respond ONLY with a JSON array of code objects. No markdown, no explanation.`,
+
+            user: `Chief Complaint: ${visit.chiefComplaint || 'Not specified'}\n\nSOAP Assessment:\n${visit.assessment || '(Not documented)'}\n\nSOAP Plan:\n${visit.plan || '(Not documented)'}\n\nSubjective:\n${visit.subjective || '(Not documented)'}`,
+
+            temperature: 0.1,
+            maxTokens: 1000,
+            useCache: true,
+            metadata: { agent: 'icd_coder', visitId: id, userId },
+        });
+
+        // Parse AI response
+        let suggestedCodes = [];
+        try {
+            const cleaned = result.text
+                .replace(/```json\n?/g, '')
+                .replace(/```\n?/g, '')
+                .trim();
+            suggestedCodes = JSON.parse(cleaned);
+
+            // Validate and sanitize
+            if (!Array.isArray(suggestedCodes)) suggestedCodes = [];
+            suggestedCodes = suggestedCodes
+                .filter(c => c && c.code && c.description)
+                .map(c => ({
+                    code: String(c.code).toUpperCase().substring(0, 10),
+                    description: String(c.description).substring(0, 200),
+                    confidence: typeof c.confidence === 'number'
+                        ? Math.max(0, Math.min(1, c.confidence))
+                        : 0.5,
+                }))
+                // Filter out already-assigned codes
+                .filter(c => !existingCodes.includes(c.code))
+                .slice(0, 8);
+        } catch {
+            console.error('[Visits] Failed to parse ICD-10 suggestion response');
+            suggestedCodes = [];
+        }
+
+        return res.json({
+            suggestedCodes,
+            aiProvider: result.provider,
+            aiModel: result.model,
+        });
+    } catch (error) {
+        console.error('[Visits] Suggest codes error:', error);
+        return res.status(500).json({ error: 'Failed to suggest diagnosis codes' });
+    }
+});
+
+// ============================================================================
+// INVESTIGATION CRUD — Scoped to Visit
+// ============================================================================
+
+/**
+ * POST /api/visits/:id/investigations
+ * Create an investigation request attached to this visit.
+ */
+router.post('/:id/investigations', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const { type, name, instructions, subprofileId } = req.body;
+
+        if (!type || !name) {
+            return res.status(400).json({ error: 'type and name are required' });
+        }
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        const investigation = await prisma.investigation.create({
+            data: {
+                visitId: id,
+                subprofileId: subprofileId || visit.subprofileId || null,
+                type,
+                name,
+                instructions: instructions || null
+            }
+        });
+
+        return res.status(201).json(investigation);
+    } catch (error) {
+        console.error('[Visits] Create investigation error:', error);
+        return res.status(500).json({ error: 'Failed to create investigation' });
+    }
+});
+
+/**
+ * PUT /api/visits/:id/investigations/:invId
+ * Update investigation status or result notes.
+ */
+router.put('/:id/investigations/:invId', async (req, res) => {
+    try {
+        const { id, invId } = req.params;
+        const userId = req.user.id;
+        const { status, resultNotes } = req.body;
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        const updateData = {};
+        if (status) updateData.status = status;
+        if (resultNotes !== undefined) updateData.resultNotes = resultNotes;
+        if (status === 'COMPLETED') updateData.completedAt = new Date();
+
+        const updated = await prisma.investigation.update({
+            where: { id: invId },
+            data: updateData
+        });
+
+        return res.json(updated);
+    } catch (error) {
+        console.error('[Visits] Update investigation error:', error);
+        return res.status(500).json({ error: 'Failed to update investigation' });
+    }
+});
+
+/**
+ * DELETE /api/visits/:id/investigations/:invId
+ * Remove an investigation from this visit.
+ */
+router.delete('/:id/investigations/:invId', async (req, res) => {
+    try {
+        const { id, invId } = req.params;
+        const userId = req.user.id;
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician || visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        await prisma.investigation.deleteMany({
+            where: { id: invId, visitId: id }
+        });
+
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('[Visits] Delete investigation error:', error);
+        return res.status(500).json({ error: 'Failed to delete investigation' });
+    }
+});
+
+// ============================================================================
+// FOLLOW-UPS DUE (Physician Dashboard)
+// ============================================================================
+
+/**
+ * GET /api/visits/follow-ups-due
+ * Returns visits with follow-up dates that are today, overdue, or in next 7 days.
+ * Also auto-sends FOLLOW_UP_REMINDER notifications for overdue patients.
+ */
+router.get('/follow-ups-due', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician) return res.json([]);
+
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const weekAhead = new Date(today);
+        weekAhead.setDate(weekAhead.getDate() + 7);
+
+        // Find completed visits with follow-up dates <= 7 days from now
+        const visits = await prisma.visit.findMany({
+            where: {
+                physicianId: physician.id,
+                status: 'COMPLETED',
+                followUpDate: { lte: weekAhead },
+            },
+            include: {
+                subprofile: { select: { name: true } },
+                clinicPatient: { select: { name: true } },
+            },
+            orderBy: { followUpDate: 'asc' },
+            take: 20,
+        });
+
+        // Enrich with patient names
+        const enriched = await Promise.all(visits.map(async (v) => {
+            let patientName = 'Patient';
+            if (v.clinicPatient?.name) {
+                patientName = v.clinicPatient.name;
+            } else {
+                const patient = await prisma.user.findUnique({
+                    where: { id: v.patientUserId },
+                    select: { displayName: true },
+                });
+                patientName = patient?.displayName || 'Patient';
+            }
+            const isOverdue = v.followUpDate && new Date(v.followUpDate) < today;
+            const isToday = v.followUpDate && new Date(v.followUpDate).toDateString() === today.toDateString();
+
+            return {
+                id: v.id,
+                patientName,
+                patientUserId: v.patientUserId,
+                subprofileName: v.subprofile?.name,
+                chiefComplaint: v.chiefComplaint,
+                followUpDate: v.followUpDate,
+                followUpNotes: v.followUpNotes,
+                visitDate: v.visitDate,
+                isOverdue,
+                isToday,
+                urgency: isOverdue ? 'OVERDUE' : isToday ? 'TODAY' : 'UPCOMING',
+            };
+        }));
+
+        // Auto-send FOLLOW_UP_REMINDER for overdue patients (once per day per visit)
+        const { createNotification } = require('../services/notificationService');
+        const overdueVisits = enriched.filter(v => v.isOverdue);
+        for (const visit of overdueVisits) {
+            // Check if reminder already sent today
+            const existing = await prisma.notification.findFirst({
+                where: {
+                    userId: visit.patientUserId,
+                    type: 'FOLLOW_UP_REMINDER',
+                    data: { path: ['visitId'], equals: visit.id },
+                    createdAt: { gte: today },
+                },
+            });
+            if (!existing) {
+                await createNotification({
+                    userId: visit.patientUserId,
+                    type: 'FOLLOW_UP_REMINDER',
+                    title: 'Follow-Up Reminder',
+                    message: `Your follow-up appointment for "${visit.chiefComplaint || 'your visit'}" is overdue. Please contact your doctor to schedule.`,
+                    data: { visitId: visit.id },
+                    sendEmail: false,
+                    sendPush: false,
+                });
+            }
+        }
+
+        return res.json(enriched);
+    } catch (error) {
+        console.error('[Visits] Follow-ups due error:', error);
+        return res.status(500).json({ error: 'Failed to load follow-ups' });
+    }
+});
+
+// ============================================================================
+// DELETE VISIT
+// ============================================================================
+
+/**
+ * DELETE /api/visits/:id
+ * Physician permanently deletes a visit and all related records
+ * (prescriptions, investigations cascade-delete via Prisma schema).
+ */
+router.delete('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician) return res.status(403).json({ error: 'Physician access required' });
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+        if (visit.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        await prisma.visit.delete({ where: { id } });
+
+        return res.json({ message: 'Visit deleted successfully' });
+    } catch (error) {
+        console.error('[Visits] Delete error:', error);
+        return res.status(500).json({ error: 'Failed to delete visit' });
+    }
+});
+
+module.exports = router;

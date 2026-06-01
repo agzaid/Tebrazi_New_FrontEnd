@@ -1,0 +1,56 @@
+# ============================================
+# Tebrazi — Docker Compose
+# Full stack: App (Express + React) + PostgreSQL
+# ============================================
+#
+# Usage:
+#   cp server/.env.example .env    # Configure environment
+#   docker compose up -d           # Start all services
+#   docker compose exec app npx prisma migrate deploy   # Run migrations
+#   docker compose exec app npm run prisma:seed          # Seed demo data
+#
+# ============================================
+
+services:
+  # ── PostgreSQL Database ──────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tebrazi
+      POSTGRES_USER: ${DB_USER:-tebrazi}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tebrazi_secret_2026}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tebrazi}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Tebrazi Application ──────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${DB_USER:-tebrazi}:${DB_PASSWORD:-tebrazi_secret_2026}@db:5432/tebrazi
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-64-chars-minimum-required}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      AI_API_URL: ${AI_API_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+    driver: local

@@ -1,0 +1,22 @@
+[
+  { "code": "E11.9", "description": "Type 2 diabetes mellitus without complications" },
+  { "code": "I10", "description": "Essential (primary) hypertension" },
+  { "code": "J06.9", "description": "Acute upper respiratory infection, unspecified" },
+  { "code": "M54.5", "description": "Low back pain" },
+  { "code": "J20.9", "description": "Acute bronchitis, unspecified" },
+  { "code": "K21.0", "description": "Gastro-esophageal reflux disease with esophagitis" },
+  { "code": "N39.0", "description": "Urinary tract infection, site not specified" },
+  { "code": "E78.5", "description": "Dyslipidemia, unspecified" },
+  { "code": "F41.1", "description": "Generalized anxiety disorder" },
+  { "code": "K30", "description": "Functional dyspepsia" },
+  { "code": "J02.9", "description": "Acute pharyngitis, unspecified" },
+  { "code": "R51", "description": "Headache" },
+  { "code": "E03.9", "description": "Hypothyroidism, unspecified" },
+  { "code": "D50.9", "description": "Iron deficiency anemia, unspecified" },
+  { "code": "J45.909", "description": "Unspecified asthma, uncomplicated" },
+  { "code": "E55.9", "description": "Vitamin D deficiency, unspecified" },
+  { "code": "B34.9", "description": "Viral infection, unspecified" },
+  { "code": "R10.9", "description": "Unspecified abdominal pain" },
+  { "code": "L30.9", "description": "Dermatitis, unspecified" },
+  { "code": "M79.3", "description": "Panniculitis, unspecified" }
+]

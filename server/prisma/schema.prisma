@@ -1,0 +1,1755 @@
+// Medera — Prisma Schema
+// Physician-first healthcare infrastructure platform
+// Built on MicroMind Base SAAS Template
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// MULTI-TENANT SAAS INFRASTRUCTURE
+// ============================================================================
+
+model Organization {
+  id              String    @id @default(uuid())
+  name            String
+  slug            String    @unique
+  logo            String?
+  settings        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  // Relations — Base Template
+  members         OrganizationMember[]
+  subscription    Subscription?
+  dashboards      Dashboard[]
+  reports         Report[]
+  documents       Document[]
+  chatHistory     ChatHistory[]
+
+  // Relations — Medera
+  clinics         Clinic[]
+  visits          Visit[]
+  
+  @@index([slug])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id              String   @id @default(uuid())
+  organizationId  String
+  userId          String
+  role            OrgRole  @default(MEMBER)
+  createdAt       DateTime @default(now())
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([organizationId])
+  @@map("organization_members")
+}
+
+model Subscription {
+  id                    String             @id @default(uuid())
+  organizationId        String             @unique
+  plan                  SubscriptionPlan   @default(FREE)
+  status                SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart    DateTime
+  currentPeriodEnd      DateTime
+  cancelAtPeriodEnd     Boolean            @default(false)
+  stripeCustomerId      String?
+  stripeSubscriptionId  String?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  @@index([status])
+  @@index([plan])
+  @@map("subscriptions")
+}
+
+model Invitation {
+  id              String   @id @default(uuid())
+  organizationId  String
+  email           String
+  role            OrgRole  @default(MEMBER)
+  token           String   @unique
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  invitedBy       String
+  createdAt       DateTime @default(now())
+  
+  @@index([email])
+  @@index([token])
+  @@index([organizationId])
+  @@map("invitations")
+}
+
+// ============================================================================
+// CORE AUTHENTICATION & USER MANAGEMENT
+// ============================================================================
+
+model User {
+  id                    String    @id @default(uuid())
+  email                 String?   @unique  // Optional for phone-first patients
+  passwordHash          String
+  displayName           String
+  phone                 String?   @unique  // Primary identifier for Egyptian users
+  profilePictureUrl     String?
+  role                  UserRole  @default(USER)
+  userType              UserType  @default(PATIENT)
+  active                Boolean   @default(true)
+  currentOrganizationId String?
+  subscriptionTier      String    @default("FREE")   // FREE, PRO, CLINIC, PATIENT_FREE, PATIENT_FAMILY
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  
+  // Relations — Base Template
+  sessions              Session[]
+  passwordResetTokens   PasswordResetToken[]
+  memberships           OrganizationMember[]
+  dashboards            Dashboard[]
+  reports               Report[]
+
+  // Relations — Medera
+  physicianProfile      PhysicianProfile?
+  patientProfile        PatientProfile?
+  clinicStaffRoles      ClinicStaff[]
+  physicianConnections  DoctorPatientConnection[] @relation("PhysicianConnections")
+  patientConnections    DoctorPatientConnection[] @relation("PatientConnections")
+  aiAuditLogs           AiAuditLog[]              @relation("AiAuditLogs")
+  
+  @@index([email])
+  @@index([phone])
+  @@index([role])
+  @@index([userType])
+  @@index([currentOrganizationId])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  deviceInfo    String?   // "Chrome 120 / Windows 11" — for active sessions display
+  ipAddress     String?
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([token])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+// ============================================================================
+// ANALYTICS & REPORTING (Base Template)
+// ============================================================================
+
+model Dashboard {
+  id              String   @id @default(uuid())
+  organizationId  String
+  userId          String
+  title           String
+  description     String?
+  sqlQuery        String?  @db.Text
+  chartConfig     Json?
+  isPublic        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([organizationId])
+  @@index([userId])
+  @@index([isPublic])
+  @@map("dashboards")
+}
+
+model Report {
+  id              String   @id @default(uuid())
+  organizationId  String
+  userId          String
+  title           String
+  description     String?
+  content         Json?
+  format          String   @default("PDF")
+  s3Path          String?
+  createdAt       DateTime @default(now())
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([organizationId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("reports")
+}
+
+// ============================================================================
+// DOCUMENT MANAGEMENT (Base Template)
+// ============================================================================
+
+model Document {
+  id              String       @id @default(uuid())
+  organizationId  String
+  title           String
+  description     String?
+  fileType        DocumentType
+  s3Path          String
+  size            Int?
+  uploadedBy      String?
+  tags            String[]     @default([])
+  metadata        Json?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  @@index([organizationId])
+  @@index([fileType])
+  @@index([uploadedBy])
+  @@index([createdAt])
+  @@map("documents")
+}
+
+// ============================================================================
+// AI SERVICES (Base Template)
+// ============================================================================
+
+model ChatHistory {
+  id              String   @id @default(uuid())
+  organizationId  String
+  userId          String?
+  agentType       String
+  message         String   @db.Text
+  response        String   @db.Text
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  @@index([organizationId])
+  @@index([userId])
+  @@index([agentType])
+  @@index([createdAt])
+  @@map("chat_history")
+}
+
+// ============================================================================
+// MEDERA — PHYSICIAN & CLINIC
+// ============================================================================
+
+model PhysicianProfile {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  licenseNumber     String
+  specialty         String
+  qualifications    String?
+  bio               String?   @db.Text
+  scratchpadNotes   String?   @db.Text
+
+  yearsOfExperience Int?
+  verified          Boolean   @default(false)
+  verifiedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinics           Clinic[]
+  visits            Visit[]
+  prescriptions     Prescription[]
+  timeSlots         TimeSlot[]
+  appointments      Appointment[]
+  videoSessions     VideoSession[]
+  payments          Payment[]
+
+  @@index([userId])
+  @@index([specialty])
+  @@map("physician_profiles")
+}
+
+model Clinic {
+  id                String   @id @default(uuid())
+  organizationId    String
+  physicianId       String
+  name              String
+  address           String?
+  city              String?
+  country           String?
+  phone             String?
+  email             String?
+  workingHours      Json?
+  specialty         String?
+  logo              String?
+  isActive          Boolean  @default(true)
+  
+  // Twilio per-clinic messaging
+  twilioPhoneNumber    String?   // SMS number e.g. "+12025551234"
+  twilioWhatsAppNumber String?   // WhatsApp number e.g. "+14155238886"
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+  staffMembers      ClinicStaff[]
+  visits            Visit[]
+  timeSlots         TimeSlot[]
+  appointments      Appointment[]
+  videoSessions     VideoSession[]
+  payments          Payment[]
+  staffInvitations  StaffInvitation[]
+  staffPins         StaffPin[]
+  inventoryItems    InventoryItem[]
+
+  @@index([organizationId])
+  @@index([physicianId])
+  @@map("clinics")
+}
+
+model ClinicStaff {
+  id                String   @id @default(uuid())
+  clinicId          String
+  userId            String
+  role              String   @default("RECEPTIONIST")
+  permissions       Json?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  clinic            Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, userId])
+  @@index([clinicId])
+  @@index([userId])
+  @@map("clinic_staff")
+}
+
+model StaffPin {
+  id                String    @id @default(uuid())
+  clinicId          String
+  generatedByUserId String
+  role              String    @default("RECEPTIONIST")
+  pin               String    // 4-digit code e.g. "5294"
+  expiresAt         DateTime  // now + 5 minutes
+  usedAt            DateTime?
+  usedByUserId      String?
+  createdAt         DateTime  @default(now())
+
+  clinic            Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([pin])
+  @@index([clinicId])
+  @@map("staff_pins")
+}
+
+// ============================================================================
+// MEDERA — PATIENT & HEALTH PROFILE
+// ============================================================================
+
+model PatientProfile {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  dateOfBirth       DateTime?
+  gender            Gender?
+  nationality       String?
+  bloodType         String?
+  emergencyContact  String?
+  emergencyPhone    String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subprofiles       FamilySubprofile[]
+  allergies         Allergy[]
+  conditions        ChronicCondition[]
+  medications       CurrentMedication[]
+
+  @@index([userId])
+  @@map("patient_profiles")
+}
+
+model FamilySubprofile {
+  id                String             @id @default(uuid())
+  patientProfileId  String
+  name              String
+  dateOfBirth       DateTime?
+  gender            Gender?
+  relation          SubprofileRelation
+  bloodType         String?
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  patientProfile    PatientProfile     @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+  allergies         Allergy[]
+  conditions        ChronicCondition[]
+  medications       CurrentMedication[]
+  visits            Visit[]
+  prescriptions     Prescription[]
+  investigations    Investigation[]
+  healthDocuments   HealthDocument[]
+  interactions      DrugInteraction[]
+  screenings        ScreeningRecommendation[]
+  connections       DoctorPatientConnection[]
+  appointments      Appointment[]
+  externalVisits    ExternalVisit[]
+
+  @@index([patientProfileId])
+  @@map("family_subprofiles")
+}
+
+model Allergy {
+  id                String    @id @default(uuid())
+  patientProfileId  String?
+  subprofileId      String?
+  allergen          String
+  severity          String?
+  reaction          String?
+  createdAt         DateTime  @default(now())
+
+  patientProfile    PatientProfile?   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId])
+  @@index([subprofileId])
+  @@map("allergies")
+}
+
+model ChronicCondition {
+  id                String    @id @default(uuid())
+  patientProfileId  String?
+  subprofileId      String?
+  condition         String
+  diagnosedDate     DateTime?
+  notes             String?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+
+  patientProfile    PatientProfile?   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId])
+  @@index([subprofileId])
+  @@map("chronic_conditions")
+}
+
+model CurrentMedication {
+  id                String    @id @default(uuid())
+  patientProfileId  String?
+  subprofileId      String?
+  drugName          String
+  dosage            String?
+  frequency         String?
+  prescribedBy      String?
+  startDate         DateTime?
+  endDate           DateTime?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+
+  patientProfile    PatientProfile?   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId])
+  @@index([subprofileId])
+  @@map("current_medications")
+}
+
+// ============================================================================
+// MEDERA — SOCIAL GRAPH (DOCTOR-PATIENT CONNECTIONS)
+// ============================================================================
+
+model DoctorPatientConnection {
+  id                String           @id @default(uuid())
+  physicianUserId   String
+  patientUserId     String
+  subprofileId      String?
+  status            ConnectionStatus @default(PENDING)
+  initiatedBy       String
+  connectedAt       DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  physicianUser     User             @relation("PhysicianConnections", fields: [physicianUserId], references: [id], onDelete: Cascade)
+  patientUser       User             @relation("PatientConnections", fields: [patientUserId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+
+  @@unique([physicianUserId, patientUserId, subprofileId])
+  @@index([physicianUserId])
+  @@index([patientUserId])
+  @@index([status])
+  @@map("doctor_patient_connections")
+}
+
+// Connection PIN — short-lived 4-digit codes for instant doctor-patient pairing
+model ConnectionPin {
+  id              String    @id @default(uuid())
+  physicianUserId String
+  clinicId        String?
+  pin             String    // 4-digit code e.g. "4821"
+  expiresAt       DateTime  // now + 5 minutes
+  usedAt          DateTime?
+  usedByUserId    String?
+  createdAt       DateTime  @default(now())
+
+  @@index([pin])
+  @@index([physicianUserId])
+  @@index([expiresAt])
+  @@map("connection_pins")
+}
+
+// ============================================================================
+// MEDERA — CLINIC PATIENT (Physician-Owned Patient Chart)
+// ============================================================================
+
+model ClinicPatient {
+  id                String    @id @default(uuid())
+  physicianUserId   String
+  clinicId          String?
+
+  // Demographics (entered by physician/receptionist)
+  name              String
+  phone             String?
+  email             String?
+  dateOfBirth       DateTime?
+  gender            Gender?
+  nationalId        String?
+  bloodType         String?
+
+  // Clinical context
+  notes             String?   @db.Text
+  allergies         String[]  @default([])
+  chronicConditions String[]  @default([])
+
+  // Optional link to real Medera patient account
+  linkedUserId      String?
+  linkedAt          DateTime?
+
+  // Status
+  isActive          Boolean   @default(true)
+  lastVisitDate     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  visits            Visit[]
+  appointments      Appointment[]
+  tags              PatientTag[]
+  patientNotes      PatientNote[]
+  campaignDeliveries CampaignDelivery[]
+
+  @@index([physicianUserId])
+  @@index([clinicId])
+  @@index([linkedUserId])
+  @@index([phone])
+  @@index([name])
+  @@map("clinic_patients")
+}
+
+// ============================================================================
+// MEDERA — CLINICAL VISITS & DOCUMENTATION
+// ============================================================================
+
+model Visit {
+  id                String      @id @default(uuid())
+  organizationId    String
+  clinicId          String
+  physicianId       String
+  patientUserId     String
+  subprofileId      String?
+  clinicPatientId   String?     // NEW: physician-owned patient chart
+  status            VisitStatus @default(IN_PROGRESS)
+
+  // Raw input
+  audioUrl          String?
+  rawTranscript     String?     @db.Text
+  rawNotes          String?     @db.Text
+
+  // Structured SOAP note
+  subjective        String?     @db.Text
+  objective         String?     @db.Text
+  assessment        String?     @db.Text
+  plan              String?     @db.Text
+
+  // Metadata
+  chiefComplaint    String?
+  diagnosis         String[]    @default([])
+  diagnosisCodes    Json?       // [{ code: "E11.9", description: "Type 2 diabetes mellitus without complications" }]
+  followUpDate      DateTime?
+  followUpNotes     String?
+  sharedSections    Json?       // M1.7: which SOAP sections are patient-visible. null = all shared. e.g. ["subjective","assessment","plan"]
+  patientFeedback   String?     @db.Text  // M2.2: post-visit patient notes/questions
+  patientFeedbackAt DateTime?   // M2.2: when patient left feedback
+  visitDate         DateTime    @default(now())
+  completedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile   @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile?  @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+  clinicPatient     ClinicPatient?     @relation(fields: [clinicPatientId], references: [id], onDelete: SetNull)
+  prescriptions     Prescription[]
+  investigations    Investigation[]
+  inventoryTransactions InventoryTransaction[]
+
+  @@index([organizationId])
+  @@index([clinicId])
+  @@index([physicianId])
+  @@index([patientUserId])
+  @@index([subprofileId])
+  @@index([clinicPatientId])
+  @@index([visitDate])
+  @@index([status])
+  @@map("visits")
+}
+
+model Prescription {
+  id                String             @id @default(uuid())
+  visitId           String
+  physicianId       String
+  subprofileId      String?
+  status            PrescriptionStatus @default(DRAFT)
+  medications       Json
+  notes             String?
+  signedAt          DateTime?
+  sentToPatientAt   DateTime?
+  pdfUrl            String?
+  refillRequestedAt DateTime?   // M3.4: when patient requested a refill
+  refillStatus      String?     // M3.4: PENDING, APPROVED, DENIED
+  refillNotes       String?     // M3.4: physician notes on refill decision
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  visit             Visit              @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile   @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile?  @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+  inventoryTransactions InventoryTransaction[]
+
+  @@index([visitId])
+  @@index([physicianId])
+  @@index([subprofileId])
+  @@index([status])
+  @@map("prescriptions")
+}
+
+// M3.3: Drug Interaction Alert History
+model InteractionAlert {
+  id           String   @id @default(uuid())
+  physicianId  String
+  visitId      String?
+  drugs        Json     // array of drug names checked
+  interactions Json     @default("[]") // array of interaction results
+  alertCount   Int      @default(0)
+  checkedAt    DateTime @default(now())
+
+  @@index([physicianId])
+  @@map("interaction_alerts")
+}
+
+// ============================================================================
+// MEDERA — CLINIC INVENTORY
+// ============================================================================
+
+model InventoryItem {
+  id                String            @id @default(uuid())
+  clinicId          String
+  name              String
+  category          InventoryCategory @default(MEDICATION)
+  sku               String?
+  unit              String            @default("tablet") // tablet, box, piece, ml, etc.
+  unitCost          Float?            // Purchase cost per unit
+  sellingPrice      Float?            // Patient price per unit
+  currentStock      Int               @default(0)
+  reorderLevel      Int               @default(10)
+  expiryDate        DateTime?         // Next-to-expire batch
+  supplier          String?
+  notes             String?
+  isActive          Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  clinic            Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  transactions      InventoryTransaction[]
+
+  @@index([clinicId])
+  @@index([category])
+  @@index([name])
+  @@index([sku])
+  @@index([currentStock])
+  @@map("inventory_items")
+}
+
+model InventoryTransaction {
+  id                String          @id @default(uuid())
+  itemId            String
+  type              TransactionType
+  quantity          Int             // positive for IN, negative for OUT
+  previousStock     Int
+  newStock          Int
+  batchNumber       String?
+  expiryDate        DateTime?       // Batch-specific expiry
+  notes             String?
+  visitId           String?         // Linked visit (consumable usage)
+  prescriptionId    String?         // Linked prescription (dispensed)
+  performedById     String          // userId who performed the action
+  createdAt         DateTime        @default(now())
+
+  item              InventoryItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  visit             Visit?          @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  prescription      Prescription?   @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+
+  @@index([itemId])
+  @@index([type])
+  @@index([visitId])
+  @@index([prescriptionId])
+  @@index([createdAt])
+  @@map("inventory_transactions")
+}
+
+enum InventoryCategory {
+  MEDICATION
+  CONSUMABLE
+  EQUIPMENT
+  LAB_SUPPLY
+  OTHER
+}
+
+enum TransactionType {
+  STOCK_IN
+  STOCK_OUT
+  ADJUSTMENT
+  DISPENSED
+  EXPIRED
+  RETURNED
+}
+
+// ============================================================================
+// MEDERA — CLINICAL CRM
+// ============================================================================
+
+model PatientSegment {
+  id                String   @id @default(uuid())
+  physicianUserId   String
+  name              String
+  description       String?
+  filters           Json     // { conditions:[], tags:[], lastVisitBefore, ageMin, ageMax, gender }
+  color             String?
+  patientCount      Int      @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  campaigns         Campaign[]
+
+  @@index([physicianUserId])
+  @@index([isActive])
+  @@map("patient_segments")
+}
+
+model Campaign {
+  id                String         @id @default(uuid())
+  physicianUserId   String
+  segmentId         String?
+  name              String
+  channel           String         @default("IN_APP") // IN_APP, SMS, WHATSAPP
+  messageTemplate   String         @db.Text
+  status            CampaignStatus @default(DRAFT)
+  scheduledAt       DateTime?
+  sentAt            DateTime?
+  recipientCount    Int            @default(0)
+  deliveredCount    Int            @default(0)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  segment           PatientSegment? @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  deliveries        CampaignDelivery[]
+
+  @@index([physicianUserId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("campaigns")
+}
+
+model CampaignDelivery {
+  id                String         @id @default(uuid())
+  campaignId        String
+  patientUserId     String?
+  clinicPatientId   String?
+  patientName       String?
+  status            DeliveryStatus @default(PENDING)
+  sentAt            DateTime?
+  errorMessage      String?
+  createdAt         DateTime       @default(now())
+
+  campaign          Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  clinicPatient     ClinicPatient? @relation(fields: [clinicPatientId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId])
+  @@index([status])
+  @@map("campaign_deliveries")
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+model Investigation {
+  id                String              @id @default(uuid())
+  visitId           String
+  subprofileId      String?
+  type              String
+  name              String
+  instructions      String?
+  status            InvestigationStatus @default(REQUESTED)
+  resultUrl         String?
+  resultNotes       String?
+  requestedAt       DateTime            @default(now())
+  completedAt       DateTime?
+
+  visit             Visit               @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile?   @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+
+  @@index([visitId])
+  @@index([subprofileId])
+  @@index([status])
+  @@map("investigations")
+}
+
+// ============================================================================
+// MEDERA — EXTERNAL VISITS (Patient Self-Documented)
+// ============================================================================
+
+model ExternalVisit {
+  id                String    @id @default(uuid())
+  patientUserId     String
+  subprofileId      String?
+
+  // Doctor / Clinic info (free text — non-Medera)
+  doctorName        String
+  clinicName        String?
+  specialty         String?
+  
+  // Visit details
+  visitDate         DateTime  @default(now())
+  chiefComplaint    String?
+  diagnosis         String?
+  notes             String?   @db.Text
+  medications       Json?     // [{ drugName, dosage, frequency, duration }]
+  followUpDate      DateTime?
+  followUpNotes     String?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+
+  @@index([patientUserId])
+  @@index([subprofileId])
+  @@index([visitDate])
+  @@map("external_visits")
+}
+
+// ============================================================================
+// MEDERA — EXTERNAL DOCTORS (Patient-Managed, Non-Medera)
+// ============================================================================
+
+model ExternalDoctor {
+  id                String    @id @default(uuid())
+  patientUserId     String
+
+  // Doctor info (free text — not on Medera)
+  name              String
+  specialty         String?
+  clinicName        String?
+  phone             String?
+  email             String?
+  address           String?
+  notes             String?   @db.Text
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([patientUserId])
+  @@map("external_doctors")
+}
+
+// ============================================================================
+// MEDERA — HEALTH DOCUMENTS & TIMELINE
+// ============================================================================
+
+model HealthDocument {
+  id                String    @id @default(uuid())
+  subprofileId      String?
+  patientUserId     String
+  category          String
+  title             String
+  description       String?
+  fileUrl           String
+  fileType          String?
+  fileSize          Int?
+  uploadedBy        String
+  source            String?
+  sourceId          String?
+  createdAt         DateTime  @default(now())
+
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+  shares            DocumentShare[]
+
+  @@index([patientUserId])
+  @@index([subprofileId])
+  @@index([category])
+  @@index([createdAt])
+  @@map("health_documents")
+}
+
+model DocumentShare {
+  id                String    @id @default(uuid())
+  documentId        String
+  sharedByUserId    String
+  sharedWithUserId  String
+  accessLevel       String    @default("VIEW")
+  message           String?
+  status            String    @default("ACTIVE")
+  expiresAt         DateTime?
+  viewedAt          DateTime?
+  sharedAt          DateTime  @default(now())
+  revokedAt         DateTime?
+
+  document          HealthDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, sharedWithUserId])
+  @@index([sharedByUserId])
+  @@index([sharedWithUserId])
+  @@index([documentId])
+  @@index([status])
+  @@map("document_shares")
+}
+
+// ============================================================================
+// MEDERA — AI HEALTH INTELLIGENCE
+// ============================================================================
+
+model DrugInteraction {
+  id                String             @id @default(uuid())
+  subprofileId      String
+  drug1             String
+  drug2             String
+  severity          InteractionSeverity
+  description       String             @db.Text
+  recommendation    String?            @db.Text
+  detectedAt        DateTime           @default(now())
+  acknowledgedAt    DateTime?
+  acknowledgedBy    String?
+
+  subprofile        FamilySubprofile   @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
+
+  @@index([subprofileId])
+  @@index([severity])
+  @@map("drug_interactions")
+}
+
+model ScreeningRecommendation {
+  id                String            @id @default(uuid())
+  subprofileId      String
+  screeningType     String
+  reason            String            @db.Text
+  priority          ScreeningPriority @default(ROUTINE)
+  dueDate           DateTime?
+  completedAt       DateTime?
+  dismissedAt       DateTime?
+  createdAt         DateTime          @default(now())
+
+  subprofile        FamilySubprofile  @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
+
+  @@index([subprofileId])
+  @@index([priority])
+  @@map("screening_recommendations")
+}
+
+// ============================================================================
+// ENUMS — Base Template
+// ============================================================================
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  USER
+  VIEWER
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum SubscriptionPlan {
+  FREE
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+}
+
+enum DocumentType {
+  PDF
+  IMAGE
+  VIDEO
+  AUDIO
+  SPREADSHEET
+  DOCUMENT
+  OTHER
+}
+
+// ============================================================================
+// ENUMS — Medera
+// ============================================================================
+
+enum UserType {
+  PHYSICIAN
+  PATIENT
+  RECEPTIONIST
+  STAFF
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  REMOVED
+}
+
+enum VisitStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PrescriptionStatus {
+  DRAFT
+  SIGNED
+  CONFIRMED
+  SENT
+  DISPENSED
+}
+
+enum InvestigationStatus {
+  REQUESTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum InteractionSeverity {
+  LOW
+  MODERATE
+  HIGH
+  CRITICAL
+}
+
+enum ScreeningPriority {
+  ROUTINE
+  RECOMMENDED
+  URGENT
+}
+
+enum SubprofileRelation {
+  SELF
+  SPOUSE
+  CHILD
+  PARENT
+  SIBLING
+  OTHER
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AppointmentType {
+  IN_PERSON
+  VIDEO
+  PHONE
+  WALK_IN
+}
+
+enum MessageChannel {
+  IN_APP
+  SMS
+  WHATSAPP
+}
+
+// ============================================================================
+// MEDERA — APPOINTMENT BOOKING (Phase 2)
+// ============================================================================
+
+model TimeSlot {
+  id                String   @id @default(uuid())
+  clinicId          String
+  physicianId       String
+  dayOfWeek         Int      // 0=Sunday, 1=Monday, ..., 6=Saturday
+  startTime         String   // "09:00"
+  endTime           String   // "09:30"
+  slotDuration      Int      @default(30) // minutes
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  clinic            Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([physicianId])
+  @@index([dayOfWeek])
+  @@map("time_slots")
+}
+
+model Appointment {
+  id                String            @id @default(uuid())
+  clinicId          String
+  physicianId       String
+  patientUserId     String
+  subprofileId      String?
+  clinicPatientId   String?
+  status            AppointmentStatus @default(PENDING)
+  appointmentDate   DateTime
+  startTime         String           // "09:00"
+  endTime           String           // "09:30"
+  reason            String?
+  notes             String?
+  appointmentType   AppointmentType   @default(IN_PERSON)
+  confirmedAt       DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?
+  recurringRule     String?           // "WEEKLY", "BIWEEKLY", "MONTHLY", null = one-time
+  recurringGroupId  String?           // groups linked recurring instances
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  clinic            Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile  @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+  clinicPatient     ClinicPatient?    @relation(fields: [clinicPatientId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId])
+  @@index([physicianId])
+  @@index([patientUserId])
+  @@index([clinicPatientId])
+  @@index([appointmentDate])
+  @@index([status])
+  @@map("appointments")
+}
+
+enum VideoSessionStatus {
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model VideoSession {
+  id                String             @id @default(uuid())
+  clinicId          String
+  physicianId       String
+  patientUserId     String
+  appointmentId     String?
+  status            VideoSessionStatus @default(SCHEDULED)
+  roomId            String             @unique @default(uuid()) // unique room identifier for video provider
+  startedAt         DateTime?
+  endedAt           DateTime?
+  duration          Int?               // duration in seconds
+  notes             String?            @db.Text  // in-call SOAP notes
+  summary           String?            @db.Text  // auto-generated post-call summary
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile   @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([physicianId])
+  @@index([patientUserId])
+  @@index([appointmentId])
+  @@index([status])
+  @@map("video_sessions")
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  BANK_TRANSFER
+  MOBILE_WALLET
+}
+
+// ============================================================================
+// MEDERA — PAYMENTS & INVOICES (Phase 2)
+// ============================================================================
+
+model Payment {
+  id                String        @id @default(uuid())
+  clinicId          String
+  physicianId       String
+  patientUserId     String
+  appointmentId     String?
+  visitId           String?
+  status            PaymentStatus @default(PENDING)
+  method            PaymentMethod?
+  amount            Float
+  currency          String        @default("EGP")
+  description       String?
+  stripePaymentId   String?       // Stripe payment intent ID
+  stripeReceiptUrl  String?
+  paidAt            DateTime?
+  refundedAt        DateTime?
+  refundReason      String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  clinic            Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  physician         PhysicianProfile @relation(fields: [physicianId], references: [id], onDelete: Cascade)
+  invoice           Invoice?
+
+  @@index([clinicId])
+  @@index([physicianId])
+  @@index([patientUserId])
+  @@index([status])
+  @@map("payments")
+}
+
+model Invoice {
+  id                String   @id @default(uuid())
+  paymentId         String   @unique
+  invoiceNumber     String   @unique
+  lineItems         Json     // [{ description, quantity, unitPrice, total }]
+  subtotal          Float
+  tax               Float    @default(0)
+  total             Float
+  pdfUrl            String?
+  issuedAt          DateTime @default(now())
+  createdAt         DateTime @default(now())
+
+  payment           Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceNumber])
+  @@map("invoices")
+}
+
+// ============================================================================
+// MEDERA — WOMEN'S HEALTH TRACKING (Phase 2)
+// ============================================================================
+
+model CycleLog {
+  id                String    @id @default(uuid())
+  userId            String
+  subprofileId      String?
+  startDate         DateTime
+  endDate           DateTime?
+  cycleLength       Int?      // days
+  periodLength      Int?      // days
+  flowIntensity     String?   // LIGHT, MEDIUM, HEAVY
+  symptoms          Json?     // ["cramps", "headache", "bloating"]
+  mood              String?   // HAPPY, NEUTRAL, SAD, IRRITABLE, ANXIOUS
+  notes             String?
+  ovulationDate     DateTime? // predicted
+  fertileWindowStart DateTime?
+  fertileWindowEnd  DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([subprofileId])
+  @@index([startDate])
+  @@map("cycle_logs")
+}
+
+model PregnancyTracker {
+  id                String    @id @default(uuid())
+  userId            String
+  subprofileId      String?
+  dueDate           DateTime
+  conceptionDate    DateTime?
+  lastPeriodDate    DateTime?
+  isActive          Boolean   @default(true)
+  weeklyLogs        Json?     // [{ week, weight, notes, symptoms, appointments }]
+  birthDate         DateTime?
+  birthOutcome      String?   // LIVE_BIRTH, STILLBIRTH, MISCARRIAGE, OTHER
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([subprofileId])
+  @@map("pregnancy_trackers")
+}
+
+model BabyProfile {
+  id                String    @id @default(uuid())
+  userId            String
+  subprofileId      String?
+  name              String
+  dateOfBirth       DateTime
+  gender            Gender?
+  birthWeight       Float?    // kg
+  birthHeight       Float?    // cm
+  bloodType         String?
+  notes             String?
+  growthLogs        Json?     // [{ date, weight, height, headCircumference }]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  vaccinations      VaccinationRecord[]
+
+  @@index([userId])
+  @@index([subprofileId])
+  @@map("baby_profiles")
+}
+
+model VaccinationRecord {
+  id                String    @id @default(uuid())
+  babyProfileId     String?
+  userId            String
+  subprofileId      String?
+  vaccineName       String
+  doseNumber        Int       @default(1)
+  scheduledDate     DateTime?
+  givenDate         DateTime?
+  isGiven           Boolean   @default(false)
+  administeredBy    String?   // physician name
+  facility          String?   // clinic/hospital name
+  batchNumber       String?
+  notes             String?
+  createdAt         DateTime  @default(now())
+
+  babyProfile       BabyProfile? @relation(fields: [babyProfileId], references: [id], onDelete: SetNull)
+
+  @@index([babyProfileId])
+  @@index([userId])
+  @@index([subprofileId])
+  @@map("vaccination_records")
+}
+
+// ============================================================================
+// MEDERA — PHYSICIAN NEWSFEED (Phase 2)
+// ============================================================================
+
+model NewsArticle {
+  id                String    @id @default(uuid())
+  authorId          String    // userId of the physician who posted
+  postType          String    @default("CASE_DISCUSSION") // CASE_DISCUSSION | QUICK_ADVICE
+  title             String
+  content           String    @db.Text
+  summary           String?
+  category          String    @default("GENERAL") // RESEARCH, DRUG_ALERT, CLINICAL_UPDATE, COMMUNITY, GENERAL
+  tags              Json?     // ["cardiology", "pediatrics"]
+  imageUrl          String?
+  sourceUrl         String?   // external link
+  likes             Json      @default("[]")     // [userId, userId, ...]
+  bookmarks         Json      @default("[]")     // [userId, userId, ...]
+  viewCount         Int       @default(0)
+  isPinned          Boolean   @default(false)
+  isPublished       Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  comments          NewsComment[]
+
+  @@index([authorId])
+  @@index([category])
+  @@index([postType])
+  @@index([createdAt])
+  @@map("news_articles")
+}
+
+model NewsComment {
+  id                String      @id @default(uuid())
+  articleId         String
+  authorId          String      // userId
+  content           String      @db.Text
+  parentId          String?     // for threaded replies
+  createdAt         DateTime    @default(now())
+
+  article           NewsArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([articleId])
+  @@index([authorId])
+  @@map("news_comments")
+}
+
+// ============================================================================
+// MEDERA — FOLLOW-UP REMINDERS (Phase 2)
+// ============================================================================
+
+enum ReminderType {
+  FOLLOW_UP
+  MEDICATION
+  APPOINTMENT
+  CUSTOM
+}
+
+enum ReminderStatus {
+  ACTIVE
+  SNOOZED
+  COMPLETED
+  DISMISSED
+}
+
+model Reminder {
+  id                String         @id @default(uuid())
+  userId            String         // who the reminder is for
+  createdById       String         // who created it (physician or self)
+  title             String
+  description       String?
+  type              ReminderType   @default(CUSTOM)
+  status            ReminderStatus @default(ACTIVE)
+  remindAt          DateTime
+  recurrence        String?        // DAILY, WEEKLY, MONTHLY, or null for one-time
+  snoozedUntil      DateTime?
+  completedAt       DateTime?
+  appointmentId     String?
+  visitId           String?
+  prescriptionId    String?
+  patientUserId     String?        // set when physician creates for a patient
+  notes             String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([userId])
+  @@index([createdById])
+  @@index([status])
+  @@index([remindAt])
+  @@index([type])
+  @@map("reminders")
+}
+
+// ============================================================================
+// MEDERA — PHYSICIAN NOTES & TAGS (Phase V1)
+// ============================================================================
+
+model PatientNote {
+  id              String   @id @default(uuid())
+  physicianUserId String
+  patientUserId   String
+  subprofileId    String?
+  clinicPatientId String?
+  content         String   @db.Text
+  isPinned        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  clinicPatient   ClinicPatient? @relation(fields: [clinicPatientId], references: [id], onDelete: SetNull)
+
+  @@unique([physicianUserId, patientUserId, subprofileId])
+  @@index([physicianUserId])
+  @@index([patientUserId])
+  @@index([clinicPatientId])
+  @@map("patient_notes")
+}
+
+model PatientTag {
+  id              String   @id @default(uuid())
+  physicianUserId String
+  patientUserId   String
+  clinicPatientId String?
+  tag             String
+  color           String?  @default("#6B7280")
+  createdAt       DateTime @default(now())
+
+  clinicPatient   ClinicPatient? @relation(fields: [clinicPatientId], references: [id], onDelete: SetNull)
+
+  @@unique([physicianUserId, patientUserId, tag])
+  @@index([physicianUserId])
+  @@index([clinicPatientId])
+  @@index([tag])
+  @@map("patient_tags")
+}
+
+// ============================================================================
+// MEDERA — TEMPLATES (Phase V1)
+// ============================================================================
+
+model VisitTemplate {
+  id              String   @id @default(uuid())
+  physicianUserId String
+  name            String
+  specialty       String?
+  chiefComplaint  String?
+  subjective      String?  @db.Text
+  objective       String?  @db.Text
+  assessment      String?  @db.Text
+  plan            String?  @db.Text
+  isGlobal        Boolean  @default(false)
+  usageCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([physicianUserId])
+  @@index([specialty])
+  @@map("visit_templates")
+}
+
+model RxFavorite {
+  id              String   @id @default(uuid())
+  physicianUserId String
+  drugName        String
+  dosage          String?
+  frequency       String?
+  duration        String?
+  instructions    String?
+  usageCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  @@unique([physicianUserId, drugName, dosage])
+  @@index([physicianUserId])
+  @@map("rx_favorites")
+}
+
+model InvestigationTemplate {
+  id              String   @id @default(uuid())
+  physicianUserId String
+  name            String
+  type            String
+  items           Json
+  isGlobal        Boolean  @default(false)
+  usageCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  @@index([physicianUserId])
+  @@index([type])
+  @@map("investigation_templates")
+}
+
+// ============================================================================
+// MEDERA — NOTIFICATIONS & MESSAGES (Phase V1)
+// ============================================================================
+
+model Notification {
+  id              String    @id @default(uuid())
+  userId          String
+  type            String
+  title           String
+  message         String
+  data            Json?
+  isRead          Boolean   @default(false)
+  readAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([type])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model Message {
+  id              String         @id @default(uuid())
+  conversationKey String
+  senderUserId    String?        // nullable: null when message comes from external
+  receiverUserId  String?        // nullable: null when sending to external patient
+  clinicPatientId String?        // for off-platform patients
+  content         String         @db.Text
+  
+  // Multi-channel support
+  channel         MessageChannel @default(IN_APP)
+  externalId      String?        // Twilio message SID
+  externalPhone   String?        // phone number for SMS/WhatsApp
+  deliveryStatus  String?        // queued, sent, delivered, read, failed
+  
+  isRead          Boolean        @default(false)
+  readAt          DateTime?
+  createdAt       DateTime       @default(now())
+
+  @@index([conversationKey])
+  @@index([senderUserId])
+  @@index([receiverUserId])
+  @@index([clinicPatientId])
+  @@index([externalPhone])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+// ============================================================================
+// MEDERA — SPECIALTY CLUBS (Phase V1)
+// ============================================================================
+
+model SpecialtyClub {
+  id              String   @id @default(uuid())
+  name            String   @unique
+  specialty       String
+  description     String?
+  memberCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  members         ClubMembership[]
+
+  @@index([specialty])
+  @@map("specialty_clubs")
+}
+
+model ClubMembership {
+  id              String   @id @default(uuid())
+  clubId          String
+  userId          String
+  role            String   @default("MEMBER")
+  joinedAt        DateTime @default(now())
+
+  club            SpecialtyClub @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@unique([clubId, userId])
+  @@index([userId])
+  @@map("club_memberships")
+}
+
+// ============================================================================
+// MEDERA — STAFF INVITATION (Phase 4)
+// ============================================================================
+
+model StaffInvitation {
+  id               String                @id @default(uuid())
+  clinicId         String
+  invitedByUserId  String
+  email            String
+  role             String                @default("RECEPTIONIST")
+  permissions      Json?
+  token            String                @unique @default(uuid())
+  status           StaffInvitationStatus @default(PENDING)
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?
+  createdAt        DateTime              @default(now())
+
+  clinic           Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([email])
+  @@index([clinicId])
+  @@map("staff_invitations")
+}
+
+enum StaffInvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+// ============================================================================
+// MEDERA — VIRTUAL WAITING ROOM
+// ============================================================================
+
+model WaitingQueue {
+  id              String    @id @default(uuid())
+  clinicId        String
+  physicianUserId String
+  patientUserId   String?
+  clinicPatientId String?
+  patientName     String
+  queueNumber     Int
+  status          String    @default("WAITING")
+  source          String    @default("WALK_IN")
+  appointmentId   String?
+  reason          String?
+  notes           String?
+  checkedInAt     DateTime  @default(now())
+  calledAt        DateTime?
+  completedAt     DateTime?
+  queueDate       DateTime  @default(now())
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([clinicId, queueDate, status])
+  @@index([patientUserId, queueDate])
+  @@index([physicianUserId, queueDate])
+  @@map("waiting_queues")
+}
+
+// ─── AI AUDIT LOG (Phase 1 — Compliance Tracking) ───────────
+model AiAuditLog {
+  id          String   @id @default(cuid())
+  agent       String   // 'soap', 'drug_check', 'scribe', 'health_chat', 'cds', 'smart_reply'
+  provider    String   // 'openai', 'gemini', 'micromind', 'openfda'
+  model       String?  // 'gpt-4o', 'gemini-2.0-flash', 'whisper-1'
+  userId      String
+  inputHash   String   // SHA-256 hash of input (privacy: never store raw PHI)
+  tokensUsed  Int?
+  costUsd     Float?
+  latencyMs   Int
+  success     Boolean  @default(true)
+  errorMsg    String?
+  cached      Boolean  @default(false)
+  metadata    Json?    // { visitId, prescriptionId, etc. }
+  createdAt   DateTime @default(now())
+
+  user        User     @relation("AiAuditLogs", fields: [userId], references: [id])
+
+  @@index([agent, createdAt])
+  @@index([userId])
+  @@map("ai_audit_logs")
+}

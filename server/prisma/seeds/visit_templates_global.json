@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Routine Diabetic Check",
+    "specialty": "IM",
+    "chiefComplaint": "Routine diabetes follow-up",
+    "subjective": "Patient presents for routine diabetes follow-up.\n\nCurrent medications reviewed.\nBlood sugar log reviewed.\nHypoglycemia episodes: ___\nDiet adherence: ___\nExercise: ___",
+    "objective": "Vitals: BP ___ HR ___ Wt ___\nFoot exam: ___\nPeripheral pulses: ___\nSensation: ___",
+    "assessment": "Type 2 Diabetes Mellitus:\n- HbA1c: ___ (target <7%)\n- Control: ___",
+    "plan": "- Continue current medications\n- Order: HbA1c, fasting glucose, lipid panel, kidney function\n- Follow-up in 3 months\n- Lifestyle: ___"
+  },
+  {
+    "name": "Annual Physical Exam",
+    "specialty": "GP",
+    "chiefComplaint": "Annual health check-up",
+    "subjective": "Patient presents for annual physical examination.\n\nReview of systems:\n- Constitutional: ___\n- HEENT: ___\n- Cardiovascular: ___\n- Respiratory: ___\n- GI: ___\n- Musculoskeletal: ___\n- Neurological: ___",
+    "objective": "Vitals: BP ___ HR ___ RR ___ Temp ___ SpO2 ___ BMI ___\n\nGeneral: ___\nHEENT: ___\nLungs: ___\nHeart: ___\nAbdomen: ___\nExtremities: ___\nSkin: ___",
+    "assessment": "Annual health maintenance examination.\n\nFindings: ___",
+    "plan": "- CBC, CMP, lipid panel, thyroid function, urinalysis\n- Age-appropriate screenings: ___\n- Vaccinations: ___\n- Follow-up as needed"
+  },
+  {
+    "name": "URTI Assessment",
+    "specialty": "GP",
+    "chiefComplaint": "Cold / sore throat / cough",
+    "subjective": "Patient presents with upper respiratory symptoms.\n\nOnset: ___\nDuration: ___\nSymptoms: sore throat / cough / runny nose / congestion / fever\nPrior treatment: ___",
+    "objective": "Vitals: Temp ___ HR ___\nThroat: ___\nTonsils: ___\nLymph nodes: ___\nLungs: ___\nEars: ___",
+    "assessment": "Acute upper respiratory tract infection (J06.9)\n\nSeverity: mild / moderate",
+    "plan": "- Symptomatic treatment: antipyretic, fluids, rest\n- Antibiotics: not indicated / indicated because ___\n- Follow-up if no improvement in 5-7 days"
+  },
+  {
+    "name": "Hypertension Follow-Up",
+    "specialty": "IM",
+    "chiefComplaint": "Blood pressure follow-up",
+    "subjective": "Patient presents for hypertension follow-up.\n\nHome BP readings: ___\nMedication adherence: ___\nSide effects: ___\nDiet (sodium): ___\nExercise: ___",
+    "objective": "BP: ___ (sitting) / ___ (standing)\nHR: ___\nWeight: ___\nFundoscopy: ___\nHeart: ___\nEdema: ___",
+    "assessment": "Essential hypertension (I10)\n- Control: well controlled / suboptimal\n- Target: <130/80",
+    "plan": "- Continue / adjust medications: ___\n- Order: BMP, lipid panel, urinalysis\n- Lifestyle modifications: ___\n- Follow-up in ___ months"
+  },
+  {
+    "name": "Pediatric Well-Child Visit",
+    "specialty": "PED",
+    "chiefComplaint": "Well-child check-up",
+    "subjective": "Child presents for routine well-child visit.\n\nAge: ___\nFeeding: ___\nSleep: ___\nDevelopment milestones: ___\nParent concerns: ___",
+    "objective": "Weight: ___ (___th percentile)\nHeight: ___ (___th percentile)\nHead circumference: ___\nDevelopment screen: ___\nHeart: ___\nLungs: ___\nAbdomen: ___\nHips: ___",
+    "assessment": "Well-child visit.\nGrowth: appropriate / concern\nDevelopment: on track / delay in ___",
+    "plan": "- Vaccinations due: ___\n- Anticipatory guidance: ___\n- Next visit: ___"
+  }
+]

@@ -1,0 +1,490 @@
+/**
+ * Clinic AI Agent Routes — "Hawi (حاوي) — Clinic Intelligence"
+ *
+ * Named after Al-Hawi fi al-Tibb, al-Razi's comprehensive medical encyclopedia.
+ * Answers natural language questions about the physician's clinic data
+ * by querying Prisma and synthesizing with LLM.
+ */
+
+const express = require('express');
+const router = express.Router();
+const jwt = require('jsonwebtoken');
+const { PrismaClient } = require('@prisma/client');
+const { chat } = require('../services/aiGateway');
+const { aiUsageCheck } = require('../services/aiUsageLimiter');
+
+const prisma = new PrismaClient();
+
+// ── Auth ──
+const authCheck = (req, res, next) => {
+    try {
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
+        req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
+        next();
+    } catch { return res.status(401).json({ error: 'Invalid token' }); }
+};
+
+router.use(authCheck);
+
+// ══════════════════════════════════════════════════════════════
+// POST /api/clinic-ai/ask
+// ══════════════════════════════════════════════════════════════
+
+router.post('/ask', aiUsageCheck('clinic_ai'), async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { question, clinicId: bodyClinicId, from, to, context } = req.body;
+        const clinicId = bodyClinicId || req.headers['x-clinic-id'];
+
+        if (!question || question.trim().length < 5) {
+            return res.status(400).json({ error: 'Please provide a question (at least 5 characters)' });
+        }
+
+        if (!clinicId) {
+            return res.status(400).json({ error: 'clinicId is required. Select a clinic first.' });
+        }
+
+        // Resolve physician
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician) {
+            return res.status(403).json({ error: 'Clinic AI is available to physicians only' });
+        }
+
+        // Date range (default: last 30 days)
+        const now = new Date();
+        const dateFrom = from ? new Date(from + 'T00:00:00') : new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+        const dateTo = to ? new Date(to + 'T23:59:59.999') : now;
+
+        // ── Smart Query Router ──
+        const q = question.toLowerCase();
+        const categories = detectCategories(q);
+
+        // Build clinic filter
+        const clinicFilter = clinicId ? { clinicId } : {};
+        const physicianFilter = { physicianId: physician.id };
+        const dateFilter = { gte: dateFrom, lte: dateTo };
+
+        // ── Gather Data ──
+        const data = {};
+        const queried = [];
+
+        if (categories.complaints || categories.visits) {
+            queried.push('visits');
+            data.visits = await gatherVisitData(physicianFilter, clinicFilter, dateFilter);
+        }
+
+        if (categories.complaints) {
+            queried.push('complaints');
+            data.complaints = await gatherComplaintData(physicianFilter, clinicFilter, dateFilter);
+        }
+
+        if (categories.diagnoses) {
+            queried.push('diagnoses');
+            data.diagnoses = await gatherDiagnosisData(physicianFilter, clinicFilter, dateFilter);
+        }
+
+        if (categories.appointments) {
+            queried.push('appointments');
+            data.appointments = await gatherAppointmentData(physicianFilter, clinicFilter, dateFilter);
+        }
+
+        if (categories.prescriptions) {
+            queried.push('prescriptions');
+            data.prescriptions = await gatherPrescriptionData(physicianFilter, clinicFilter, dateFilter);
+        }
+
+        if (categories.patients) {
+            queried.push('patients');
+            data.patients = await gatherPatientData(physician.id, clinicId, dateFilter);
+        }
+
+        if (categories.payments) {
+            queried.push('payments');
+            data.payments = await gatherPaymentData(physicianFilter, clinicFilter, dateFilter);
+        }
+
+        if (categories.waitingRoom) {
+            queried.push('waiting_room');
+            data.waitingRoom = await gatherWaitingRoomData(userId, clinicId);
+        }
+
+        // If no specific category detected, gather overview
+        if (queried.length === 0) {
+            queried.push('overview');
+            data.visits = await gatherVisitData(physicianFilter, clinicFilter, dateFilter);
+            data.complaints = await gatherComplaintData(physicianFilter, clinicFilter, dateFilter);
+            data.appointments = await gatherAppointmentData(physicianFilter, clinicFilter, dateFilter);
+            data.patients = await gatherPatientData(physician.id, clinicId, dateFilter);
+        }
+
+        // ── Build LLM prompt ──
+        const dataText = Object.entries(data).map(([key, val]) =>
+            `── ${key.toUpperCase()} ──\n${JSON.stringify(val, null, 2)}`
+        ).join('\n\n');
+
+        const dateRangeStr = `${dateFrom.toISOString().split('T')[0]} to ${dateTo.toISOString().split('T')[0]}`;
+
+        const systemPrompt = `You are Hawi (حاوي) — Tebrazi's clinic intelligence assistant, named after Al-Hawi fi al-Tibb, the comprehensive medical encyclopedia by al-Razi.
+
+RULES:
+1. Answer ONLY based on the provided clinic data. Never invent numbers or stats.
+2. Be specific with exact numbers, percentages, and rankings.
+3. Format your answer with clear markdown: headers, bullet points, and bold for key stats.
+4. If the data is empty or insufficient, say so honestly and suggest what the physician could do.
+5. Keep answers concise but data-rich — physicians are busy.
+6. When showing rankings (top complaints, top medications, etc.), show counts and percentages.
+7. Use professional medical language.
+8. If the question doesn't match the available data, explain what data was available and answer as best you can.
+
+DATE RANGE: ${dateRangeStr}
+${clinicId ? 'SCOPE: Filtered to specific clinic' : 'SCOPE: All clinics'}`;
+
+        const userPrompt = `PHYSICIAN'S QUESTION: ${question}
+${context && Array.isArray(context) && context.length > 0 ? `\nCONVERSATION HISTORY (recent):\n${context.map(c => `Q: ${c.q}\nA: ${c.a}`).join('\n\n')}\n` : ''}
+CLINIC DATA:
+${dataText || 'No data available for the given criteria.'}`;
+
+        const aiResult = await chat({
+            system: systemPrompt,
+            user: userPrompt,
+            temperature: 0.3,
+            maxTokens: 2000,
+            useCache: true,
+            metadata: {
+                agent: 'clinic_ai',
+                userId,
+                visitId: null,
+            },
+        });
+
+        return res.json({
+            answer: aiResult.text,
+            queriedCategories: queried,
+            dateRange: { from: dateFrom, to: dateTo },
+            aiProvider: aiResult.provider,
+            aiModel: aiResult.model,
+            cached: aiResult.cached,
+        });
+    } catch (error) {
+        console.error('[ClinicAI] Ask error:', error);
+        return res.status(500).json({ error: 'Failed to process clinic query' });
+    }
+});
+
+// ══════════════════════════════════════════════════════════════
+// CATEGORY DETECTION
+// ══════════════════════════════════════════════════════════════
+
+function detectCategories(q) {
+    return {
+        complaints: /complaint|complain|reason|presenting|chief|common.*problem|frequent.*issue|come in for|why.*come|main.*issue|top.*issue/i.test(q),
+        diagnoses: /diagnos|condition|icd|disease|morbidity|prevalence|common.*disease|what.*treat|treat.*most/i.test(q),
+        appointments: /appointment|booking|book|no.?show|cancel|schedul|slot|availability|walk.?in|upcoming|today.*schedule/i.test(q),
+        prescriptions: /prescri|medicat|drug|medicine|pharma|rx|pill|dosage|most.*prescri|what.*prescri|antibiot|painkill/i.test(q),
+        patients: /patient|demographic|age|gender|blood.?type|how many.*patient|population|chronic|allerg|male|female|new.*registered|registered.*new/i.test(q),
+        visits: /visit|consult|soap|workload|busy|busiest|how many.*visit|completion|volume|seen|complete.*this|this.*month|this.*week|per day|per week|daily|weekly|monthly/i.test(q),
+        payments: /payment|revenue|billing|income|earn|money|financial|fee|collection|paid|unpaid|outstanding/i.test(q),
+        waitingRoom: /wait|queue|waiting.?room|how long.*wait|average.*wait|wait.*time/i.test(q),
+    };
+}
+
+// ══════════════════════════════════════════════════════════════
+// DATA AGGREGATION FUNCTIONS
+// ══════════════════════════════════════════════════════════════
+
+async function gatherVisitData(physicianFilter, clinicFilter, dateFilter) {
+    const visits = await prisma.visit.findMany({
+        where: { ...physicianFilter, ...clinicFilter, visitDate: dateFilter },
+        select: { id: true, status: true, visitDate: true, chiefComplaint: true, completedAt: true },
+    });
+
+    const total = visits.length;
+    const completed = visits.filter(v => v.status === 'COMPLETED').length;
+    const inProgress = visits.filter(v => v.status === 'IN_PROGRESS').length;
+    const cancelled = visits.filter(v => v.status === 'CANCELLED').length;
+
+    // Visits per day of week
+    const dayMap = { 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday' };
+    const byDay = {};
+    visits.forEach(v => {
+        if (v.visitDate) {
+            const day = dayMap[new Date(v.visitDate).getDay()];
+            byDay[day] = (byDay[day] || 0) + 1;
+        }
+    });
+
+    return {
+        total, completed, inProgress, cancelled,
+        completionRate: total > 0 ? Math.round((completed / total) * 100) + '%' : 'N/A',
+        byDayOfWeek: byDay,
+    };
+}
+
+async function gatherComplaintData(physicianFilter, clinicFilter, dateFilter) {
+    const visits = await prisma.visit.findMany({
+        where: { ...physicianFilter, ...clinicFilter, visitDate: dateFilter, chiefComplaint: { not: null } },
+        select: { chiefComplaint: true },
+    });
+
+    // Count occurrences
+    const counts = {};
+    visits.forEach(v => {
+        const cc = (v.chiefComplaint || '').trim().toLowerCase();
+        if (cc) counts[cc] = (counts[cc] || 0) + 1;
+    });
+
+    const ranked = Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 15)
+        .map(([complaint, count]) => ({
+            complaint: complaint.charAt(0).toUpperCase() + complaint.slice(1),
+            count,
+            percentage: Math.round((count / visits.length) * 100) + '%',
+        }));
+
+    return { totalWithComplaints: visits.length, topComplaints: ranked };
+}
+
+async function gatherDiagnosisData(physicianFilter, clinicFilter, dateFilter) {
+    const visits = await prisma.visit.findMany({
+        where: {
+            ...physicianFilter, ...clinicFilter, visitDate: dateFilter,
+            OR: [
+                { diagnosis: { isEmpty: false } },
+                { diagnosisCodes: { not: null } },
+            ],
+        },
+        select: { diagnosis: true, diagnosisCodes: true },
+    });
+
+    const counts = {};
+    visits.forEach(v => {
+        // Try structured codes first
+        if (v.diagnosisCodes && Array.isArray(v.diagnosisCodes)) {
+            v.diagnosisCodes.forEach(dc => {
+                const key = dc.description || dc.code || 'Unknown';
+                counts[key] = (counts[key] || 0) + 1;
+            });
+        } else if (v.diagnosis && v.diagnosis.length > 0) {
+            v.diagnosis.forEach(d => {
+                const key = d.trim().toLowerCase();
+                if (key) counts[key] = (counts[key] || 0) + 1;
+            });
+        }
+    });
+
+    const ranked = Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 15)
+        .map(([diagnosis, count]) => ({
+            diagnosis: diagnosis.charAt(0).toUpperCase() + diagnosis.slice(1),
+            count,
+        }));
+
+    return { totalVisitsWithDiagnosis: visits.length, topDiagnoses: ranked };
+}
+
+async function gatherAppointmentData(physicianFilter, clinicFilter, dateFilter) {
+    const appointments = await prisma.appointment.findMany({
+        where: { ...physicianFilter, ...clinicFilter, appointmentDate: dateFilter },
+        select: { status: true, appointmentType: true, appointmentDate: true, startTime: true, reason: true, cancelReason: true },
+    });
+
+    const total = appointments.length;
+    const byStatus = {};
+    const byType = {};
+    const reasons = {};
+
+    appointments.forEach(a => {
+        byStatus[a.status] = (byStatus[a.status] || 0) + 1;
+        if (a.appointmentType) byType[a.appointmentType] = (byType[a.appointmentType] || 0) + 1;
+        if (a.reason) {
+            const r = a.reason.trim().toLowerCase();
+            if (r && r !== 'walk-in') reasons[r] = (reasons[r] || 0) + 1;
+        }
+    });
+
+    const noShows = byStatus['NO_SHOW'] || 0;
+    const cancelled = byStatus['CANCELLED'] || 0;
+
+    return {
+        total,
+        byStatus,
+        byType,
+        noShowRate: total > 0 ? Math.round((noShows / total) * 100) + '%' : 'N/A',
+        cancellationRate: total > 0 ? Math.round((cancelled / total) * 100) + '%' : 'N/A',
+        topReasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 10)
+            .map(([reason, count]) => ({ reason, count })),
+    };
+}
+
+async function gatherPrescriptionData(physicianFilter, clinicFilter, dateFilter) {
+    // Prescriptions link through Visit
+    const prescriptions = await prisma.prescription.findMany({
+        where: {
+            ...physicianFilter,
+            createdAt: dateFilter,
+            ...(clinicFilter.clinicId ? { visit: { clinicId: clinicFilter.clinicId } } : {}),
+        },
+        select: { medications: true, status: true, createdAt: true },
+    });
+
+    const total = prescriptions.length;
+    const byStatus = {};
+    const drugCounts = {};
+
+    prescriptions.forEach(p => {
+        byStatus[p.status] = (byStatus[p.status] || 0) + 1;
+        if (p.medications && Array.isArray(p.medications)) {
+            p.medications.forEach(m => {
+                const name = (m.name || m.drugName || m.medication || '').trim().toLowerCase();
+                if (name) drugCounts[name] = (drugCounts[name] || 0) + 1;
+            });
+        }
+    });
+
+    const topDrugs = Object.entries(drugCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 15)
+        .map(([drug, count]) => ({
+            medication: drug.charAt(0).toUpperCase() + drug.slice(1),
+            count,
+        }));
+
+    return { total, byStatus, topMedications: topDrugs };
+}
+
+async function gatherPatientData(physicianId, clinicId, dateFilter) {
+    // Use the physician's userId to query ClinicPatient (physicianUserId field)
+    const physician = await prisma.physicianProfile.findUnique({ where: { id: physicianId }, select: { userId: true } });
+    if (!physician) return { total: 0 };
+
+    const baseWhere = { physicianUserId: physician.userId, isActive: true, ...(clinicId ? { clinicId } : {}) };
+
+    const patients = await prisma.clinicPatient.findMany({
+        where: baseWhere,
+        select: { gender: true, dateOfBirth: true, bloodType: true, chronicConditions: true, allergies: true, createdAt: true },
+    });
+
+    const total = patients.length;
+
+    // New patients within the date range
+    const newInPeriod = dateFilter
+        ? patients.filter(p => p.createdAt && p.createdAt >= dateFilter.gte && p.createdAt <= dateFilter.lte).length
+        : total;
+
+    // Gender distribution
+    const genderDist = {};
+    patients.forEach(p => {
+        const g = p.gender || 'Unknown';
+        genderDist[g] = (genderDist[g] || 0) + 1;
+    });
+
+    // Age distribution
+    const ageBuckets = { '0-17': 0, '18-30': 0, '31-45': 0, '46-60': 0, '61+': 0, 'Unknown': 0 };
+    const now = new Date();
+    patients.forEach(p => {
+        if (!p.dateOfBirth) { ageBuckets['Unknown']++; return; }
+        const age = Math.floor((now - new Date(p.dateOfBirth)) / (365.25 * 24 * 60 * 60 * 1000));
+        if (age < 18) ageBuckets['0-17']++;
+        else if (age <= 30) ageBuckets['18-30']++;
+        else if (age <= 45) ageBuckets['31-45']++;
+        else if (age <= 60) ageBuckets['46-60']++;
+        else ageBuckets['61+']++;
+    });
+
+    // Top chronic conditions
+    const condCounts = {};
+    patients.forEach(p => {
+        (p.chronicConditions || []).forEach(c => {
+            const key = c.trim().toLowerCase();
+            if (key) condCounts[key] = (condCounts[key] || 0) + 1;
+        });
+    });
+    const topConditions = Object.entries(condCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([condition, count]) => ({ condition, count }));
+
+    // Top allergies
+    const allerCounts = {};
+    patients.forEach(p => {
+        (p.allergies || []).forEach(a => {
+            const key = a.trim().toLowerCase();
+            if (key) allerCounts[key] = (allerCounts[key] || 0) + 1;
+        });
+    });
+    const topAllergies = Object.entries(allerCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([allergy, count]) => ({ allergy, count }));
+
+    return {
+        total,
+        newInPeriod,
+        genderDistribution: genderDist,
+        ageDistribution: ageBuckets,
+        topChronicConditions: topConditions,
+        topAllergies: topAllergies,
+    };
+}
+
+async function gatherPaymentData(physicianFilter, clinicFilter, dateFilter) {
+    try {
+        const payments = await prisma.payment.findMany({
+            where: { ...physicianFilter, ...clinicFilter, createdAt: dateFilter },
+            select: { amount: true, status: true, createdAt: true, paymentMethod: true },
+        });
+
+        const total = payments.length;
+        const totalAmount = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+        const byStatus = {};
+        const byMethod = {};
+
+        payments.forEach(p => {
+            byStatus[p.status] = (byStatus[p.status] || 0) + 1;
+            if (p.paymentMethod) byMethod[p.paymentMethod] = (byMethod[p.paymentMethod] || 0) + 1;
+        });
+
+        return { totalPayments: total, totalAmount, byStatus, byMethod };
+    } catch {
+        return { totalPayments: 0, note: 'Payment data not available' };
+    }
+}
+
+async function gatherWaitingRoomData(userId, clinicId) {
+    try {
+        const where = { physicianUserId: userId };
+        if (clinicId) where.clinicId = clinicId;
+
+        const entries = await prisma.waitingQueue.findMany({
+            where,
+            select: { status: true, reason: true, createdAt: true, calledAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 100,
+        });
+
+        const total = entries.length;
+        const byStatus = {};
+        entries.forEach(e => {
+            byStatus[e.status] = (byStatus[e.status] || 0) + 1;
+        });
+
+        // Average wait time for called entries
+        const waitTimes = entries
+            .filter(e => e.calledAt && e.createdAt)
+            .map(e => (new Date(e.calledAt) - new Date(e.createdAt)) / 60000);
+        const avgWait = waitTimes.length > 0 ? Math.round(waitTimes.reduce((a, b) => a + b, 0) / waitTimes.length) : null;
+
+        return {
+            recentEntries: total,
+            byStatus,
+            averageWaitMinutes: avgWait,
+        };
+    } catch {
+        return { recentEntries: 0, note: 'Waiting room data not available' };
+    }
+}
+
+module.exports = router;

@@ -1,0 +1,446 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import {
+    FileText, Calendar, Stethoscope, ChevronRight, Download,
+    Inbox, CheckCircle, Clock, ClipboardList, Pill, FlaskConical,
+    Eye, Filter, AlertCircle, Search, X, Users
+} from 'lucide-react';
+import api from '../services/api';
+import LoadingSpinner from '../components/LoadingSpinner';
+
+/**
+ * VisitInboxPage — Patient-only
+ * Shows visit summaries received from doctors in an inbox-style layout.
+ * Features: PC1–PC5
+ */
+const VisitInboxPage = () => {
+    const navigate = useNavigate();
+    const location = useLocation();
+    const [visits, setVisits] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [filter, setFilter] = useState('all'); // all | recent | has-rx | unread
+    // V3: Search
+    const [searchQuery, setSearchQuery] = useState('');
+    // V2: Doctor filter
+    const [doctorFilter, setDoctorFilter] = useState(null);
+    // V4: Family member filter
+    const [memberFilter, setMemberFilter] = useState(null);
+
+    // PC3: Read/Unread tracking via localStorage
+    const [readSet, setReadSet] = useState(() => {
+        try { return new Set(JSON.parse(localStorage.getItem('tebrazi_read_visits') || '[]')); }
+        catch { return new Set(); }
+    });
+    const markAsRead = (visitId) => {
+        setReadSet(prev => {
+            const next = new Set(prev);
+            next.add(visitId);
+            localStorage.setItem('tebrazi_read_visits', JSON.stringify([...next]));
+            return next;
+        });
+    };
+
+    const fetchVisits = useCallback(async () => {
+        try {
+            const res = await api.get('/visits');
+            setVisits(res.data);
+        } catch {
+            setError('Failed to load visit summaries');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { fetchVisits(); }, [fetchVisits]);
+
+    // V1: Consume ?member= deep-link from Family page
+    useEffect(() => {
+        const params = new URLSearchParams(location.search);
+        const member = params.get('member');
+        if (member) {
+            setMemberFilter(member);
+            window.history.replaceState({}, '', location.pathname);
+        }
+    }, [location.search]);
+
+    // V3: Search filter
+    const sq = searchQuery.toLowerCase().trim();
+
+    const filteredVisits = visits.filter(v => {
+        // V1/V4: Family member filter
+        if (memberFilter && v.subprofile?.id !== memberFilter) return false;
+        // V2: Doctor filter
+        if (doctorFilter && v.physician?.user?.displayName !== doctorFilter) return false;
+        // V3: Search
+        if (sq) {
+            const complaint = (v.chiefComplaint || '').toLowerCase();
+            const docName = (v.physician?.user?.displayName || '').toLowerCase();
+            const clinicName = (v.clinic?.name || '').toLowerCase();
+            const diagText = (Array.isArray(v.diagnosis) ? v.diagnosis.join(' ') : '').toLowerCase();
+            const subName = (v.subprofile?.name || '').toLowerCase();
+            if (!complaint.includes(sq) && !docName.includes(sq) && !clinicName.includes(sq) && !diagText.includes(sq) && !subName.includes(sq)) return false;
+        }
+        // Existing category filters
+        if (filter === 'recent') {
+            const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+            return new Date(v.visitDate) >= weekAgo;
+        }
+        if (filter === 'has-rx') return v._count?.prescriptions > 0;
+        if (filter === 'unread') return !readSet.has(v.id);
+        if (filter === 'follow-up') return !!v.followUpDate;
+        return true;
+    });
+    const unreadCount = visits.filter(v => !readSet.has(v.id)).length;
+    const followUpCount = visits.filter(v => v.followUpDate).length;
+
+    // V2: Unique doctors for filter
+    const uniqueDoctors = [...new Set(visits.map(v => v.physician?.user?.displayName).filter(Boolean))];
+    // V4: Unique family members for filter
+    const uniqueMembers = [...new Map(visits.filter(v => v.subprofile).map(v => [v.subprofile.id, v.subprofile])).values()];
+
+    const handleDownloadRx = async (e, visitId) => {
+        e.stopPropagation();
+        try {
+            const res = await api.get(`/visits/${visitId}`);
+            const visit = res.data;
+            if (visit.prescriptions?.length > 0) {
+                const rxId = visit.prescriptions[0].id;
+                window.open(`/api/prescriptions/${rxId}/pdf`, '_blank');
+            }
+        } catch {
+            // Silent fail
+        }
+    };
+
+    if (loading) return <LoadingSpinner message="Loading your visit inbox..." />;
+
+    return (
+        <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
+            {/* Header */}
+            <div style={{ marginBottom: '24px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+                    <Inbox size={28} style={{ color: '#E0AA3E' }} />
+                    <h1 style={{ fontSize: '1.75rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0 }}>
+                        Visit Inbox
+                    </h1>
+                </div>
+                <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', margin: 0 }}>
+                    Visit summaries and clinical records from your doctors
+                </p>
+            </div>
+
+            {error && (
+                <div style={{
+                    padding: '12px', backgroundColor: 'rgba(220,38,38,0.1)',
+                    border: '1px solid rgba(220,38,38,0.3)', borderRadius: '8px',
+                    color: '#fca5a5', marginBottom: '16px', fontSize: '0.9rem'
+                }}>{error}</div>
+            )}
+
+            {/* Stats Bar */}
+            <div style={{
+                display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                gap: '12px', marginBottom: '20px'
+            }}>
+                {[
+                    { label: 'Total Visits', value: visits.length, icon: FileText, color: '#3b82f6' },
+                    { label: 'Unread', value: unreadCount, icon: Inbox, color: '#E0AA3E' },
+                    { label: 'With Prescriptions', value: visits.filter(v => v._count?.prescriptions > 0).length, icon: Pill, color: '#22c55e' },
+                    { label: 'With Investigations', value: visits.filter(v => v._count?.investigations > 0).length, icon: FlaskConical, color: '#a855f7' },
+                    { label: 'Pending Follow-ups', value: followUpCount, icon: Clock, color: '#f59e0b' },
+                ].map((s, i) => (
+                    <div key={i} style={{
+                        display: 'flex', alignItems: 'center', gap: '10px',
+                        padding: '12px 16px', borderRadius: '10px',
+                        backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)'
+                    }}>
+                        <div style={{
+                            width: '36px', height: '36px', borderRadius: '10px',
+                            background: `${s.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                        }}>
+                            <s.icon size={18} style={{ color: s.color }} />
+                        </div>
+                        <div>
+                            <div style={{ fontSize: '1.25rem', fontWeight: '700', color: 'var(--text-primary)' }}>{s.value}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{s.label}</div>
+                        </div>
+                    </div>
+                ))}
+            </div>
+
+            {/* Filters */}
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+                {[
+                    { key: 'all', label: 'All Visits' },
+                    { key: 'unread', label: `Unread (${unreadCount})` },
+                    { key: 'recent', label: 'This Week' },
+                    { key: 'has-rx', label: 'With Prescriptions' },
+                    { key: 'follow-up', label: `Follow-ups (${followUpCount})` },
+                ].map(f => (
+                    <button key={f.key} onClick={() => setFilter(f.key)} style={{
+                        padding: '6px 14px', borderRadius: '20px', border: 'none',
+                        fontSize: '0.8rem', fontWeight: '600',
+                        backgroundColor: filter === f.key ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
+                        color: filter === f.key ? '#E0AA3E' : 'var(--text-muted)',
+                        cursor: 'pointer'
+                    }}>{f.label}</button>
+                ))}
+            </div>
+
+            {/* V3: Search bar */}
+            <div style={{ position: 'relative', marginBottom: '14px' }}>
+                <Search size={16} color={searchQuery ? '#E0AA3E' : 'var(--text-muted)'} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search by complaint, diagnosis, doctor, clinic..." style={{ width: '100%', padding: '11px 40px 11px 42px', borderRadius: '10px', border: `1px solid ${searchQuery ? '#E0AA3E' : 'var(--border)'}`, backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' }} />
+                {searchQuery && <button onClick={() => setSearchQuery('')} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '2px' }}><X size={15} /></button>}
+            </div>
+
+            {/* V2: Doctor filter + V4: Family member filter */}
+            {(uniqueDoctors.length > 1 || uniqueMembers.length > 0) && (
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {uniqueDoctors.length > 1 && (
+                        <>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 600, marginRight: 2 }}>Doctor:</span>
+                            <button onClick={() => setDoctorFilter(null)} style={{ padding: '4px 12px', borderRadius: 12, border: doctorFilter === null ? '1px solid rgba(224,170,62,0.3)' : '1px solid var(--border)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', backgroundColor: doctorFilter === null ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)', color: doctorFilter === null ? '#E0AA3E' : 'var(--text-muted)' }}>All</button>
+                            {uniqueDoctors.map(doc => (
+                                <button key={doc} onClick={() => setDoctorFilter(doctorFilter === doc ? null : doc)} style={{ padding: '4px 12px', borderRadius: 12, border: doctorFilter === doc ? '1px solid rgba(59,130,246,0.3)' : '1px solid var(--border)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', backgroundColor: doctorFilter === doc ? 'rgba(59,130,246,0.1)' : 'var(--bg-surface)', color: doctorFilter === doc ? '#3b82f6' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}><Stethoscope size={11} /> {doc}</button>
+                            ))}
+                        </>
+                    )}
+                    {uniqueMembers.length > 0 && (
+                        <>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 600, marginLeft: uniqueDoctors.length > 1 ? 8 : 0, marginRight: 2 }}>Member:</span>
+                            <button onClick={() => setMemberFilter(null)} style={{ padding: '4px 12px', borderRadius: 12, border: !memberFilter ? '1px solid rgba(224,170,62,0.3)' : '1px solid var(--border)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', backgroundColor: !memberFilter ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)', color: !memberFilter ? '#E0AA3E' : 'var(--text-muted)' }}>All</button>
+                            {uniqueMembers.map(m => (
+                                <button key={m.id} onClick={() => setMemberFilter(memberFilter === m.id ? null : m.id)} style={{ padding: '4px 12px', borderRadius: 12, border: memberFilter === m.id ? '1px solid rgba(168,85,247,0.3)' : '1px solid var(--border)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', backgroundColor: memberFilter === m.id ? 'rgba(168,85,247,0.1)' : 'var(--bg-surface)', color: memberFilter === m.id ? '#a855f7' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}><Users size={11} /> {m.name}</button>
+                            ))}
+                        </>
+                    )}
+                </div>
+            )}
+
+            {/* Active filters summary */}
+            {(doctorFilter || memberFilter || searchQuery) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    <Filter size={13} />
+                    <span>Showing {filteredVisits.length} of {visits.length} visits</span>
+                    <button onClick={() => { setDoctorFilter(null); setMemberFilter(null); setSearchQuery(''); setFilter('all'); }} style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}><X size={11} /> Clear all</button>
+                </div>
+            )}
+
+            {/* Empty State */}
+            {filteredVisits.length === 0 && (
+                <div style={{
+                    textAlign: 'center', padding: '4rem 2rem',
+                    backgroundColor: 'var(--bg-surface)', borderRadius: '12px',
+                    border: '1px solid var(--border)'
+                }}>
+                    <Inbox size={48} color="var(--text-dim)" style={{ marginBottom: '16px' }} />
+                    <h3 style={{ color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
+                        {filter === 'all' ? 'No visit summaries yet' : 'No matching visits'}
+                    </h3>
+                    <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+                        Visit summaries from your doctors will appear here after each consultation
+                    </p>
+                </div>
+            )}
+
+            {/* Visit Cards */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {filteredVisits.map(visit => {
+                    const hasRx = visit._count?.prescriptions > 0;
+                    const hasInv = visit._count?.investigations > 0;
+                    const diagnosisArr = Array.isArray(visit.diagnosis) ? visit.diagnosis : [];
+
+                    return (
+                        <div
+                            key={visit.id}
+                            onClick={() => { markAsRead(visit.id); navigate(`/visits/${visit.id}`); }}
+                            style={{
+                                backgroundColor: 'var(--bg-surface)',
+                                border: readSet.has(visit.id) ? '1px solid var(--border)' : '1px solid rgba(224,170,62,0.3)',
+                                borderRadius: '12px',
+                                padding: '18px 20px',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease',
+                                position: 'relative',
+                            }}
+                            onMouseEnter={e => {
+                                e.currentTarget.style.borderColor = '#E0AA3E44';
+                                e.currentTarget.style.transform = 'translateY(-1px)';
+                            }}
+                            onMouseLeave={e => {
+                                e.currentTarget.style.borderColor = 'var(--border)';
+                                e.currentTarget.style.transform = 'none';
+                            }}
+                        >
+                            {/* PC3: Unread dot indicator */}
+                            {!readSet.has(visit.id) && (
+                                <div style={{
+                                    position: 'absolute', top: '12px', left: '8px',
+                                    width: '8px', height: '8px', borderRadius: '50%',
+                                    backgroundColor: '#E0AA3E', boxShadow: '0 0 6px rgba(224,170,62,0.4)'
+                                }} />
+                            )}
+                            {/* Top row: Doctor + Date + Status */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                    <div style={{
+                                        width: '40px', height: '40px', borderRadius: '10px',
+                                        background: 'rgba(224,170,62,0.12)',
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        color: '#E0AA3E', fontWeight: 700, fontSize: '0.9rem'
+                                    }}>
+                                        {visit.physician?.user?.displayName?.charAt(0) || 'D'}
+                                    </div>
+                                    <div>
+                                        <div style={{ fontSize: '0.95rem', fontWeight: readSet.has(visit.id) ? '500' : '700', color: 'var(--text-primary)' }}>
+                                            {visit.physician?.user?.displayName || 'Doctor'}
+                                        </div>
+                                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                            <Stethoscope size={11} />
+                                            {visit.physician?.specialty || visit.clinic?.specialty || 'General'}
+                                            {visit.clinic && <span> · {visit.clinic.name}</span>}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <Calendar size={12} />
+                                        {new Date(visit.visitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                    </div>
+                                    <div style={{
+                                        marginTop: '4px', fontSize: '0.7rem', fontWeight: '600',
+                                        padding: '2px 10px', borderRadius: '10px',
+                                        backgroundColor: 'rgba(34,197,94,0.12)', color: '#22c55e',
+                                        display: 'inline-block'
+                                    }}>
+                                        <CheckCircle size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />
+                                        Completed
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Chief Complaint */}
+                            {visit.chiefComplaint && (
+                                <div style={{
+                                    fontSize: '0.9rem', fontWeight: '500', color: 'var(--text-primary)',
+                                    marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px'
+                                }}>
+                                    <ClipboardList size={14} style={{ color: '#3b82f6', flexShrink: 0 }} />
+                                    {visit.chiefComplaint}
+                                </div>
+                            )}
+
+                            {/* Diagnosis Badges */}
+                            {diagnosisArr.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                                    {diagnosisArr.slice(0, 3).map((d, i) => (
+                                        <span key={i} style={{
+                                            padding: '3px 10px', borderRadius: '12px',
+                                            backgroundColor: 'rgba(245,158,11,0.1)', color: '#f59e0b',
+                                            fontSize: '0.72rem', fontWeight: '600'
+                                        }}>{d}</span>
+                                    ))}
+                                    {diagnosisArr.length > 3 && (
+                                        <span style={{
+                                            padding: '3px 10px', borderRadius: '12px',
+                                            backgroundColor: 'var(--bg-page)', color: 'var(--text-muted)',
+                                            fontSize: '0.72rem', fontWeight: '600'
+                                        }}>+{diagnosisArr.length - 3} more</span>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* M2.5: Follow-up badge */}
+                            {visit.followUpDate && (() => {
+                                const fuDate = new Date(visit.followUpDate);
+                                const daysUntil = Math.ceil((fuDate - Date.now()) / 86400000);
+                                const isOverdue = daysUntil < 0;
+                                const fuColor = isOverdue ? '#ef4444' : daysUntil <= 7 ? '#f59e0b' : '#22c55e';
+                                return (
+                                    <div style={{
+                                        display: 'flex', alignItems: 'center', gap: '8px',
+                                        padding: '8px 12px', borderRadius: '8px', marginBottom: '8px',
+                                        backgroundColor: isOverdue ? 'rgba(239,68,68,0.06)' : 'rgba(245,158,11,0.06)',
+                                        border: `1px solid ${fuColor}20`
+                                    }}>
+                                        {isOverdue ? <AlertCircle size={14} style={{ color: fuColor, flexShrink: 0 }} /> : <Clock size={14} style={{ color: fuColor, flexShrink: 0 }} />}
+                                        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: fuColor }}>
+                                            Follow-up: {fuDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                            {isOverdue ? ` (${Math.abs(daysUntil)}d overdue)` : daysUntil === 0 ? ' (Today!)' : daysUntil <= 7 ? ` (in ${daysUntil}d)` : ''}
+                                        </span>
+                                        {visit.followUpNotes && <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginLeft: 4 }}>· {visit.followUpNotes}</span>}
+                                    </div>
+                                );
+                            })()}
+
+                            {/* Footer: Tags + Actions */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                                <div style={{ display: 'flex', gap: '8px' }}>
+                                    {hasRx && (
+                                        <span style={{
+                                            display: 'flex', alignItems: 'center', gap: '4px',
+                                            padding: '3px 10px', borderRadius: '12px',
+                                            backgroundColor: 'rgba(34,197,94,0.08)', color: '#22c55e',
+                                            fontSize: '0.72rem', fontWeight: '600'
+                                        }}>
+                                            <Pill size={11} /> {visit._count.prescriptions} Rx
+                                        </span>
+                                    )}
+                                    {hasInv && (
+                                        <span style={{
+                                            display: 'flex', alignItems: 'center', gap: '4px',
+                                            padding: '3px 10px', borderRadius: '12px',
+                                            backgroundColor: 'rgba(168,85,247,0.08)', color: '#a855f7',
+                                            fontSize: '0.72rem', fontWeight: '600'
+                                        }}>
+                                            <FlaskConical size={11} /> {visit._count.investigations} Lab
+                                        </span>
+                                    )}
+                                    {visit.subprofile && (
+                                        <span style={{
+                                            padding: '3px 10px', borderRadius: '12px',
+                                            backgroundColor: 'rgba(224,170,62,0.08)', color: '#E0AA3E',
+                                            fontSize: '0.72rem', fontWeight: '600'
+                                        }}>
+                                            {visit.subprofile.name}
+                                        </span>
+                                    )}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    {hasRx && (
+                                        <button
+                                            onClick={(e) => handleDownloadRx(e, visit.id)}
+                                            style={{
+                                                display: 'flex', alignItems: 'center', gap: '4px',
+                                                padding: '4px 10px', borderRadius: '6px',
+                                                border: '1px solid var(--border)', background: 'none',
+                                                color: 'var(--text-muted)', fontSize: '0.72rem',
+                                                cursor: 'pointer', fontWeight: '500'
+                                            }}
+                                            title="Download Prescription PDF"
+                                        >
+                                            <Download size={12} /> Rx PDF
+                                        </button>
+                                    )}
+                                    <button style={{
+                                        display: 'flex', alignItems: 'center', gap: '4px',
+                                        padding: '4px 10px', borderRadius: '6px',
+                                        border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
+                                        color: '#E0AA3E', fontSize: '0.72rem',
+                                        cursor: 'pointer', fontWeight: '600'
+                                    }}>
+                                        <Eye size={12} /> View Details
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+};
+
+export default VisitInboxPage;

@@ -1,0 +1,783 @@
+{
+    "nav": {
+        "dashboard": "Dashboard",
+        "automation": "Automation",
+        "copilots": "Co-Pilots",
+        "documents": "Documents",
+        "analytics": "Analytics",
+        "dashboards": "Dashboards",
+        "reportBot": "Report Bot",
+        "reportsExplorer": "Reports Explorer",
+        "settings": "Settings",
+        "documentation": "Documentation",
+        "campus": "Campus",
+        "teamSync": "TeamSync",
+        "projects": "Projects",
+        "tasks": "Tasks",
+        "team": "Team",
+        "customers": "Customers",
+        "clinical": "Clinical",
+        "todayPatients": "Today's Patients",
+        "myPatients": "My Patients",
+        "connections": "Connections",
+        "visits": "Visits",
+        "prescriptions": "Prescriptions",
+        "investigations": "Investigations",
+        "clinicAnalytics": "Clinic Analytics",
+        "myClinics": "My Clinics",
+        "system": "System",
+        "docs": "Documentation",
+        "myHealth": "My Health",
+        "healthTimeline": "Health Timeline",
+        "myDocuments": "My Documents",
+        "family": "Family",
+        "myDoctors": "My Doctors",
+        "doctorsList": "My Doctors",
+        "visitInbox": "Visit Inbox",
+        "aiHealth": "AI Health",
+        "healthChat": "Health Chat",
+        "drugInteractions": "Drug Interactions",
+        "screenings": "Screenings",
+        "clinic": "Clinic",
+        "patientFiles": "Patient Files",
+        "searchPlaceholder": "Jump to... (Ctrl+K)"
+    },
+    "userType": {
+        "physician": "Physician",
+        "patient": "Patient",
+        "receptionist": "Receptionist"
+    },
+    "copilots": {
+        "title": "Co-Pilots",
+        "subtitle": "AI Assistants"
+    },
+    "clinics": {
+        "title": "My Clinics",
+        "subtitle": "Manage your clinics and staff",
+        "createNew": "New Clinic",
+        "createTitle": "Create New Clinic",
+        "createSubtitle": "Set up your clinic to start receiving patients",
+        "createBtn": "Create Clinic",
+        "backToList": "Back to Clinics",
+        "noClinicYet": "No clinics yet",
+        "createFirstClinic": "Create your first clinic to start accepting patients",
+        "basicInfo": "Clinic Information",
+        "clinicName": "Clinic Name",
+        "specialty": "Specialty",
+        "phone": "Phone",
+        "email": "Email",
+        "location": "Location & Hours",
+        "address": "Address",
+        "city": "City",
+        "country": "Country",
+        "workingHours": "Working Hours",
+        "overview": "Overview",
+        "staff": "Staff",
+        "settings": "Settings",
+        "details": "Clinic Details",
+        "staffMembers": "Staff Members",
+        "addStaff": "Add Staff"
+    },
+    "patient": {
+        "title": "My Health Profile",
+        "subtitle": "Manage your personal health information",
+        "personalInfo": "Personal Information",
+        "allergies": "Allergies",
+        "conditions": "Chronic Conditions",
+        "medications": "Current Medications"
+    },
+    "family": {
+        "title": "My Family",
+        "subtitle": "Manage health profiles for your family members",
+        "addMember": "Add Member",
+        "newMember": "New Family Member",
+        "noMembers": "No family members yet",
+        "addFirst": "Add family members to track their health records"
+    },
+    "connections": {
+        "myPatients": "My Patients",
+        "myDoctors": "My Doctors",
+        "physSubtitle": "Patients connected to your practice",
+        "patSubtitle": "Physicians you are connected with",
+        "addPatient": "Add Patient",
+        "addDoctor": "Add Doctor"
+    },
+    "visits": {
+        "title": "Clinical Visits",
+        "inbox": "Visit History",
+        "physSubtitle": "Document and manage patient visits",
+        "patSubtitle": "View your visit summaries from physicians",
+        "newVisit": "New Visit"
+    },
+    "prescriptions": {
+        "title": "Prescriptions",
+        "physSubtitle": "Manage and send prescriptions",
+        "patSubtitle": "Prescriptions from your doctors"
+    },
+    "vault": {
+        "title": "Health Vault",
+        "subtitle": "Store and organize your health documents"
+    },
+    "timeline": {
+        "title": "Health Timeline",
+        "subtitle": "Your complete health history in one place"
+    },
+    "analytics": {
+        "title": "Clinic Analytics",
+        "subtitle": "Practice performance at a glance"
+    },
+    "appointments": {
+        "title": "Appointments",
+        "physSubtitle": "Manage your schedule and availability",
+        "patSubtitle": "Book and manage your appointments"
+    },
+    "telemedicine": {
+        "title": "Telemedicine",
+        "subtitle": "Video consultations"
+    },
+    "payments": {
+        "title": "Payments",
+        "physSubtitle": "Manage consultation fees and invoices",
+        "patSubtitle": "Your payment history and receipts"
+    },
+    "womensHealth": {
+        "title": "Women's Health",
+        "subtitle": "Period tracking, pregnancy monitoring, and baby care"
+    },
+    "newsfeed": {
+        "title": "Physician Newsfeed",
+        "subtitle": "Medical articles, research updates, and community discussions"
+    },
+    "reminders": {
+        "title": "Reminders",
+        "physSubtitle": "Manage patient follow-ups and reminders",
+        "patSubtitle": "Your medication and appointment reminders"
+    },
+    "home": {
+        "welcome": "Welcome",
+        "subtitle": "Here's your TeamSync overview for today.",
+        "kpis": {
+            "activeTasks": "Active Tasks",
+            "myTasks": "My Open Tasks",
+            "overdue": "Overdue",
+            "completionRate": "Completion Rate",
+            "totalUsers": "Total Users",
+            "activeSessions": "Active Sessions",
+            "documents": "Documents",
+            "systemHealth": "System Health",
+            "stable": "Stable"
+        },
+        "upcomingTasks": {
+            "title": "My Upcoming Tasks",
+            "empty": "You're all caught up! No pending tasks.",
+            "overdue": "Overdue",
+            "viewAll": "View All Tasks",
+            "dueToday": "Due Today",
+            "noDueDate": "No due date"
+        },
+        "recentActivity": {
+            "title": "Recent Activity",
+            "empty": "No recent activity yet."
+        },
+        "quickActions": {
+            "title": "Quick Actions",
+            "viewDashboards": "View Dashboards",
+            "newProject": "New Project",
+            "viewTasks": "View Tasks",
+            "askCopilot": "Ask Co-Pilot",
+            "uploadDocument": "Upload Document",
+            "generateReport": "Generate Report"
+        }
+    },
+    "projects": {
+        "title": "Projects",
+        "subtitle": "Manage your team's projects and track progress",
+        "create": "New Project",
+        "searchPlaceholder": "Search projects...",
+        "allStatuses": "All Statuses",
+        "noProjects": "No projects yet. Create your first project to get started.",
+        "confirmArchive": "Are you sure you want to archive this project?",
+        "archive": "Archive",
+        "progress": "Progress",
+        "kanban": "Board",
+        "list": "List",
+        "analytics": "Analytics",
+        "notFound": "Project not found",
+        "status": {
+            "active": "Active",
+            "onHold": "On Hold",
+            "completed": "Completed",
+            "archived": "Archived"
+        },
+        "form": {
+            "name": "Project Name",
+            "namePlaceholder": "e.g. Website Redesign",
+            "description": "Description",
+            "descriptionPlaceholder": "Brief description of the project...",
+            "color": "Color"
+        }
+    },
+    "tasks": {
+        "title": "Tasks",
+        "subtitle": "{{count}} tasks total",
+        "create": "New Task",
+        "searchPlaceholder": "Search tasks...",
+        "myTasks": "My Tasks",
+        "allTasks": "All Tasks",
+        "allStatuses": "All Statuses",
+        "allPriorities": "All Priorities",
+        "allTypes": "All Types",
+        "noTasks": "No tasks found",
+        "noDescription": "No description provided",
+        "confirmDelete": "Are you sure you want to delete this task?",
+        "delete": "Delete Task",
+        "fields": {
+            "title": "Title",
+            "description": "Description",
+            "status": "Status",
+            "priority": "Priority",
+            "type": "Type",
+            "assignee": "Assignee",
+            "dueDate": "Due Date",
+            "project": "Project",
+            "column": "Board Column"
+        },
+        "form": {
+            "titlePlaceholder": "What needs to be done?",
+            "unassigned": "Unassigned"
+        },
+        "priority": {
+            "critical": "Critical",
+            "high": "High",
+            "medium": "Medium",
+            "low": "Low"
+        },
+        "type": {
+            "internal": "Internal",
+            "customer": "Customer"
+        },
+        "drawer": {
+            "details": "Details",
+            "comments": "Comments",
+            "activity": "Activity",
+            "properties": "Properties",
+            "subtasks": "Subtasks",
+            "labels": "Labels",
+            "addComment": "Write a comment...",
+            "noComments": "No comments yet",
+            "noActivity": "No activity recorded"
+        }
+    },
+    "team": {
+        "title": "Team",
+        "subtitle": "Manage teams, members, and workload",
+        "createTeam": "New Team",
+        "deleteTeam": "Delete Team",
+        "addMember": "Add Member",
+        "selectMember": "Select a member...",
+        "members": "Members",
+        "noMembers": "No members yet",
+        "noTeams": "No teams created yet",
+        "confirmDelete": "Are you sure you want to delete this team?",
+        "tabs": {
+            "teams": "Teams",
+            "workload": "Workload"
+        },
+        "form": {
+            "name": "Team Name",
+            "description": "Description",
+            "color": "Color"
+        },
+        "workload": {
+            "teamSize": "Team Size",
+            "activeTasks": "Active Tasks",
+            "avgLoad": "Avg Load",
+            "distribution": "Workload Distribution",
+            "overloaded": "Overloaded",
+            "balanced": "Balanced",
+            "underloaded": "Underloaded"
+        }
+    },
+    "customers": {
+        "title": "Customers",
+        "subtitle": "{{count}} customers registered",
+        "create": "New Customer",
+        "edit": "Edit Customer",
+        "searchPlaceholder": "Search customers...",
+        "noCustomers": "No customers yet. Add your first customer.",
+        "confirmDeactivate": "Are you sure you want to deactivate this customer?",
+        "tasks": "tasks",
+        "form": {
+            "name": "Name",
+            "company": "Company",
+            "email": "Email",
+            "phone": "Phone",
+            "notes": "Notes"
+        }
+    },
+    "notifications": {
+        "title": "Notifications",
+        "markAllRead": "Mark all as read",
+        "empty": "No notifications"
+    },
+    "dashboardsPage": {
+        "cockpit": "Intelligence Cockpit",
+        "title": "Analytics Dashboards",
+        "welcome": "Welcome back, {{name}}. Here are your custom analytical views.",
+        "createDashboard": "Create Dashboard",
+        "searchPlaceholder": "Search Intelligence Layers...",
+        "syncing": "Synchronizing Intelligence Layers...",
+        "noDescription": "No description",
+        "empty": {
+            "title": "No Dashboards Found",
+            "subtitle": "It looks like you haven't created any AI-powered analytical views yet.",
+            "create": "Deploy Your First Layer"
+        },
+        "confirmDelete": "Are you sure you want to delete this dashboard?",
+        "form": {
+            "badge": "System Component",
+            "createTitle": "New Intelligence Layer",
+            "editTitle": "Edit Intelligence Layer",
+            "dashboardTitle": "Dashboard Title",
+            "titlePlaceholder": "e.g. Strategic Sales Portfolio",
+            "executiveDescription": "Executive Description",
+            "descriptionPlaceholder": "Describe the analytical objective for the management team...",
+            "visualBranding": "Visual Branding (Cover)",
+            "selectMedia": "Select media",
+            "orDragDrop": "or drag & drop",
+            "uploadHint": "SUPPORT: PNG, JPG • MAX 5MB",
+            "enterpriseVisibility": "Enterprise Visibility (Public)",
+            "aiConfig": "AI Intelligence Endpoint Configuration",
+            "queryGenerator": "Query Generator (Path)",
+            "executionEngine": "Execution Engine (API)",
+            "autoSync": "Auto-Sync Frequency (Mins)",
+            "realtime": "Real-time (Default)",
+            "backToCockpit": "Back to Cockpit",
+            "deploy": "Deploy Intel Layer",
+            "deploying": "Deploying...",
+            "errors": {
+                "titleRequired": "Title is required",
+                "createFailed": "Failed to create dashboard"
+            }
+        }
+    },
+    "reportsExplorer": {
+        "title": "Reports Explorer",
+        "subtitle": "Access and generate comprehensive reports for visits, collections, customer onboarding, and financial reconciliation",
+        "selectReport": "Select Report",
+        "chooseReport": "-- Choose a Report --",
+        "parameters": "Report Parameters",
+        "execute": "Execute Report",
+        "executing": "Executing...",
+        "results": "Report Results",
+        "recordsFound": "record(s) found",
+        "exportCsv": "Export CSV",
+        "noData": "No data available for the selected parameters.",
+        "summaryView": "Summary View",
+        "detailedView": "Detailed View",
+        "recentlyGenerated": "Recently Generated",
+        "columns": {
+            "reportName": "Report Name",
+            "date": "Date",
+            "generatedBy": "Generated By",
+            "action": "Action"
+        }
+    },
+    "reportBot": {
+        "title": "Report Bot",
+        "subtitle": "AI-powered report generation and analysis"
+    },
+    "aiChat": {
+        "title": "AI Assistant",
+        "newChat": "New Chat",
+        "context": {
+            "title": "Context Settings",
+            "scope": "Scope",
+            "mode": "Mode",
+            "scopes": {
+                "visitAudit": "Visit Audit",
+                "collections": "Collections",
+                "weeklyPlanning": "Weekly Planning",
+                "dailyActions": "Daily Actions",
+                "general": "General Inquiry"
+            },
+            "modes": {
+                "conversation": "Conversation",
+                "reports": "Reports",
+                "analysis": "Analysis"
+            }
+        },
+        "welcome": {
+            "title": "Welcome to AI Assistant",
+            "startBlank": "Start Blank Chat"
+        },
+        "history": {
+            "title": "Chat History",
+            "untitled": "Untitled Chat",
+            "delete": "Delete",
+            "rename": "Rename",
+            "confirmDelete": "Are you sure you want to delete this chat?"
+        },
+        "input": {
+            "placeholder": "Type your message...",
+            "send": "Send"
+        },
+        "messages": {
+            "greeting": "I'm ready to help with {{context}} in {{mode}} mode. Select a prompt below to start immediately.",
+            "welcomeBack": "Welcome back! Let's continue with {{context}}.",
+            "thinking": "Thinking...",
+            "error": "Something went wrong. Please try again.",
+            "serverError": "Server is temporarily unavailable. Please try again later.",
+            "networkError": "Network error. Please check your connection.",
+            "visualization": "Here's the visualization based on your data.",
+            "loadingImage": "Loading image...",
+            "imageError": "Failed to load image: {{error}}"
+        },
+        "prompts": {
+            "conversation": {
+                "recent": "Recent Activity",
+                "team": "Team Overview",
+                "risk": "Risk Assessment"
+            },
+            "reports": {
+                "visits": "Visit Reports"
+            },
+            "analysis": {
+                "trends": "Trend Analysis"
+            },
+            "weeklyPlanning": {
+                "aging": "Aging Analysis",
+                "balance": "Balance Overview",
+                "efficiency": "Efficiency Report",
+                "gap": "Gap Analysis",
+                "location": "Location Summary"
+            },
+            "dailyActions": {
+                "progress": "Daily Progress",
+                "cash": "Cash Collections",
+                "closed": "Closed Accounts",
+                "compliance": "Compliance Check",
+                "efficiency": "Efficiency Metrics",
+                "reschedule": "Rescheduled Visits",
+                "risk": "Risk Alerts",
+                "stalled": "Stalled Actions"
+            }
+        }
+    },
+    "documents": {
+        "title": "Documents Library",
+        "subtitle": "Browse and manage visit documents, photos, and media",
+        "filters": {
+            "collector": "Collector",
+            "allCollectors": "All Collectors",
+            "startDate": "Start Date",
+            "endDate": "End Date",
+            "mediaType": "Media Type",
+            "allTypes": "All Types",
+            "search": "Search",
+            "searchPlaceholder": "Search by customer name..."
+        },
+        "stats": {
+            "found": "documents found"
+        },
+        "empty": {
+            "title": "No Documents Found",
+            "subtitle": "Try adjusting your filters or date range."
+        },
+        "mediaTypes": {
+            "photo": "Photo",
+            "sitePhoto": "Site Photo",
+            "voiceNote": "Voice Note",
+            "siteEvaluation": "Site Evaluation"
+        },
+        "outcomes": {
+            "SUCCESS_PAYMENT": "Payment Received",
+            "PTP": "Promise to Pay",
+            "CLIENT_UNAVAILABLE": "Client Unavailable",
+            "FAILURE_NO_CONTACT": "No Contact",
+            "REJECTED": "Rejected"
+        },
+        "table": {
+            "dateTime": "Date & Time",
+            "customer": "Customer",
+            "collector": "Collector",
+            "mediaType": "Media Type",
+            "outcome": "Outcome",
+            "gpsStatus": "GPS Status",
+            "actions": "Actions",
+            "download": "Download"
+        }
+    },
+    "campus": {
+        "heroTitle": "MicroMind Campus",
+        "heroSubtitle": "Learn to build with AI — whether you're a student discovering agents, a developer leveling up, or a founder launching your next venture.",
+        "sectionTitle": "What You'll Get from Campus",
+        "sectionSubtitle": "Three focused tracks, each designed to take you from learning to building real products.",
+        "contactTitle": "Get In Touch",
+        "contactSubtitle": "Reach out through any of these channels — we'd love to hear from you.",
+        "directContact": "Direct Contact",
+        "followUs": "Follow Us",
+        "email": "Email",
+        "website": "Website",
+        "discordCommunity": "Discord Community",
+        "joinDiscord": "Join our Discord",
+        "comingSoon": "Coming Soon",
+        "tracks": {
+            "aiAgent": {
+                "title": "AI Agent Builder",
+                "subtitle": "2 Specialized Tracks",
+                "audience": "Students & Graduates",
+                "bullet1": "Learn to build intelligent AI agents from scratch",
+                "bullet2": "Master prompt engineering and orchestration patterns",
+                "bullet3": "Work with real-world multi-agent systems",
+                "bullet4": "Designed for SC university students and graduates"
+            },
+            "fullStack": {
+                "title": "Full Stack Engineer with AI",
+                "subtitle": "Accelerated Development",
+                "audience": "Developers",
+                "bullet1": "Build production-ready apps at unprecedented speed",
+                "bullet2": "Master AI-assisted development workflows",
+                "bullet3": "Full stack proficiency: React, Node.js, PostgreSQL",
+                "bullet4": "Deploy real SAAS products using the MicroMind template"
+            },
+            "founder": {
+                "title": "Founder Fast Track",
+                "subtitle": "From Idea to Product",
+                "audience": "Founders",
+                "bullet1": "Build your tech app, website, and marketing materials with AI",
+                "bullet2": "No deep technical background required",
+                "bullet3": "Launch fast — optimize your startup's internal operations",
+                "bullet4": "For both technical and non-technical founders"
+            }
+        }
+    },
+    "docs": {
+        "heroTitle": "Documentation",
+        "heroSubtitle": "Everything you need to deploy, extend, and master Tebrazi.",
+        "searchPlaceholder": "Search documentation...",
+        "backToHub": "All Docs",
+        "breadcrumbHub": "Docs",
+        "loading": "Loading documentation...",
+        "notFound": "Document Not Found",
+        "notFoundDesc": "The document you are looking for does not exist.",
+        "loadError": "Failed to Load",
+        "loadErrorDesc": "Could not load this document. Please try again.",
+        "comingSoon": "Coming Soon",
+        "document": "document",
+        "documents": "documents",
+        "aiTipTitle": "Using an AI coding assistant?",
+        "aiTipDesc": "Have your AI read .ai/constitution.md at the start of each session for automatic adherence to SDK, theming, and multi-tenancy standards.",
+        "categories": {
+            "gettingStarted": "Getting Started",
+            "gettingStartedDesc": "Quick start guide, setup, and deployment instructions to get your app running.",
+            "frontendSdk": "Frontend SDK",
+            "frontendSdkDesc": "V4 component library, Executive Gold theme, and branding customization.",
+            "backendSdk": "Backend SDK",
+            "backendSdkDesc": "Server-side SDK with 9 services, middleware, controllers, and database helpers.",
+            "aiIntegration": "AI Integration",
+            "aiIntegrationDesc": "MicroMind Core AI agents, Co-Pilot setup, and orchestration patterns.",
+            "saasFeatures": "SAAS Features",
+            "saasFeaturesDesc": "Multi-tenancy, subscriptions, quotas, team management, and billing.",
+            "deployment": "Deployment",
+            "deploymentDesc": "Production deployment guides for Vercel, AWS, Digital Ocean, and VPS.",
+            "exampleApps": "Example Apps",
+            "exampleAppsDesc": "Real-world MicroApps built with this template — learn by example.",
+            "goToMarket": "Go-to-Market",
+            "goToMarketDesc": "Create websites, sales flyers, and marketing materials with AI prompts.",
+            "i18n": "Internationalization",
+            "i18nDesc": "Multi-language support, RTL layouts, and adding new locales.",
+            "sdkGallery": "SDK Gallery",
+            "sdkGalleryDesc": "Visual gallery of every SDK component with live previews."
+        },
+        "items": {
+            "quickStart": "Quick Start",
+            "quickStartDesc": "10-prompt AI-assisted deployment guide — get running in minutes.",
+            "setup": "Setup Guide",
+            "setupDesc": "Detailed step-by-step installation with prerequisites and troubleshooting.",
+            "deployInstructions": "Deployment Instructions",
+            "deployInstructionsDesc": "AI-ready deployment instructions for a new environment.",
+            "readme": "README",
+            "readmeDesc": "Project overview, features, tech stack, and quick reference.",
+            "v4Sdk": "V4 SDK Reference",
+            "v4SdkDesc": "Complete component reference with props, patterns, and examples.",
+            "branding": "Branding Guide",
+            "brandingDesc": "Customize logos, colors, fonts, and the Executive Gold theme.",
+            "backendSdk": "Backend SDK Guide",
+            "backendSdkDesc": "9 services, 8 middleware, controllers, validators, and database utilities.",
+            "aiAgents": "AI Agents Guide",
+            "aiAgentsDesc": "Complete agent index, architecture, and quick-start for AI features.",
+            "saas": "SAAS Architecture",
+            "saasDesc": "Multi-tenancy, data isolation, subscriptions, quotas, and billing.",
+            "deployment": "Deployment Guide",
+            "deploymentDesc": "4 hosting options with CI/CD, security, monitoring, and backup.",
+            "exCreditControl": "Credit Control",
+            "exCreditControlDesc": "Collector operations, risk scoring, and real-time credit decisions.",
+            "exOrderCycle": "Order Cycle",
+            "exOrderCycleDesc": "Purchase order processing, inventory reservation, and AI-powered operations.",
+            "exOtax": "OTax",
+            "exOtaxDesc": "Egyptian VAT compliance with 44 ETA-aligned API endpoints.",
+            "exTeamSync": "TeamSync",
+            "exTeamSyncDesc": "Team collaboration with projects, tasks, Kanban boards, and CRM.",
+            "exOracleEbs": "Oracle ERP Integration",
+            "exOracleEbsDesc": "ETL data flow, dual-currency mapping, and ERP synchronization.",
+            "extendingApp": "Extending Your App",
+            "extendingAppDesc": "AI prompt sequences to build your MVP and extend page by page.",
+            "websiteMarketing": "Website & Marketing",
+            "websiteMarketingDesc": "Create dedicated websites, multi-language marketing posts, and promotional content.",
+            "salesFlyers": "Sales Flyers",
+            "salesFlyersDesc": "Design print-ready A4 sales flyers with Executive Gold branding."
+        }
+    },
+    "settings": {
+        "title": "Settings",
+        "subtitle": "Manage your account, organization, and subscription",
+        "tabs": {
+            "profile": "Profile",
+            "appearance": "Appearance",
+            "organization": "Organization",
+            "team": "Team",
+            "subscription": "Subscription"
+        },
+        "profile": {
+            "title": "Profile Information",
+            "displayName": "Display Name",
+            "email": "Email",
+            "notifications": "Notifications",
+            "pushNotifications": "Push Notifications",
+            "pushDescription": "Receive notifications about important updates",
+            "security": "Security",
+            "twoFactor": "Two-Factor Authentication",
+            "twoFactorDescription": "Add an extra layer of security to your account",
+            "changePassword": "Change Password",
+            "saveChanges": "Save Changes",
+            "saved": "Settings saved successfully!"
+        },
+        "appearance": {
+            "title": "Appearance",
+            "theme": "Theme",
+            "themeDescription": "Choose your preferred color scheme",
+            "light": "Light",
+            "dark": "Dark",
+            "language": "Language"
+        },
+        "organization": {
+            "title": "Organization Details",
+            "name": "Organization Name",
+            "slug": "Slug (URL identifier)",
+            "yourRole": "Your Role",
+            "members": "Members",
+            "saveOrganization": "Save Organization",
+            "saving": "Saving...",
+            "updated": "Organization updated!",
+            "loading": "Loading organization..."
+        },
+        "teamTab": {
+            "inviteTitle": "Invite Member",
+            "emailLabel": "Email Address",
+            "emailPlaceholder": "colleague@example.com",
+            "sendInvite": "Send Invite",
+            "sending": "Sending...",
+            "copied": "Copied!",
+            "copy": "Copy",
+            "membersTitle": "Team Members",
+            "noMembers": "No team members found",
+            "pendingTitle": "Pending Invitations",
+            "expired": "Expired",
+            "expires": "Expires",
+            "removeMember": "Remove {{name}} from the organization?",
+            "revokeInvite": "Revoke invitation"
+        },
+        "subscription": {
+            "title": "Resource Usage",
+            "planActive": "Active",
+            "free": "Free",
+            "custom": "Custom",
+            "perMonth": "/mo",
+            "upgradeTitle": "Upgrade Your Plan",
+            "upgradeDescription": "Need more resources? Upgrade to unlock higher limits and premium features.",
+            "upgradeButton": "Upgrade Plan",
+            "upgradeSoon": "Stripe integration coming soon! Contact support to upgrade.",
+            "loading": "Loading subscription info..."
+        },
+        "roles": {
+            "owner": "Owner",
+            "admin": "Admin",
+            "member": "Member",
+            "viewer": "Viewer"
+        },
+        "plans": {
+            "free": "Free",
+            "starter": "Starter",
+            "pro": "Pro",
+            "enterprise": "Enterprise"
+        },
+        "usage": {
+            "members": "Team Members",
+            "dashboards": "Dashboards",
+            "reports": "Reports",
+            "storage": "Storage",
+            "chatMessages": "AI Messages"
+        }
+    },
+    "auth": {
+        "signup": {
+            "title": "Create Your Account",
+            "fullName": "Full Name",
+            "fullNamePlaceholder": "Enter your full name",
+            "email": "Email Address",
+            "emailPlaceholder": "Enter your email",
+            "orgName": "Organization Name",
+            "orgNamePlaceholder": "Your company or team name",
+            "password": "Password",
+            "passwordPlaceholder": "Create a password (6+ characters)",
+            "confirmPassword": "Confirm Password",
+            "confirmPasswordPlaceholder": "Confirm your password",
+            "submit": "Create Account",
+            "creating": "Creating account...",
+            "alreadyHaveAccount": "Already have an account?",
+            "signIn": "Sign in",
+            "passwordMismatch": "Passwords do not match.",
+            "passwordTooShort": "Password must be at least 6 characters.",
+            "failed": "Registration failed. Please try again."
+        },
+        "invite": {
+            "validating": "Validating invitation...",
+            "expired": "Invitation Expired",
+            "expiredDescription": "This invitation link has expired. Please ask the organization admin to send a new invitation.",
+            "invalid": "Invalid Invitation",
+            "invalidDescription": "This invitation link is not valid. Please check the link or contact the organization admin.",
+            "goToLogin": "Go to Login",
+            "joinedTo": "You're invited to join",
+            "role": "Role",
+            "completeRegistration": "Complete Registration",
+            "createAccount": "Create your account to join the team",
+            "joinTeam": "Join Team",
+            "joining": "Joining team...",
+            "failed": "Failed to accept invitation. Please try again."
+        },
+        "signUp": "Sign up",
+        "noAccount": "Don't have an account?"
+    },
+    "common": {
+        "welcome": "Welcome",
+        "logout": "Logout",
+        "login": "Login",
+        "email": "Email",
+        "password": "Password",
+        "rememberMe": "Remember me",
+        "forgotPassword": "Forgot password?",
+        "loading": "Loading...",
+        "error": "Something went wrong",
+        "success": "Success",
+        "save": "Save",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "edit": "Edit",
+        "search": "Search",
+        "filter": "Filter",
+        "add": "Add",
+        "next": "Next",
+        "back": "Back"
+    }
+}
