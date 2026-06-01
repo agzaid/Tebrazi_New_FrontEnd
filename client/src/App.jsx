@@ -113,7 +113,7 @@ const LoadingFallback = () => (
                 letterSpacing: '0.2em',
                 textTransform: 'uppercase',
                 color: '#555',
-            }}>Business Suite</div>
+            }}>Healthcare Platform</div>
         </div>
         {/* Keyframe animations injected via style tag */}
         <style>{`
