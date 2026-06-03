@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BookOpen, Search, Send, ExternalLink, Loader2, Database, Sparkles } from 'lucide-react';
+import { BookOpen, Search, Send, ExternalLink, Loader2, Database, Sparkles, Trash2, ChevronDown, ChevronUp, X } from 'lucide-react';
 import api from '../services/api';
 import toast from '../utils/toast';
 
@@ -11,7 +11,23 @@ const ClinicalReferencePage = () => {
     });
     const [sources, setSources] = useState([]);
     const [error, setError] = useState(null); // { message, question }
+    const [collapsed, setCollapsed] = useState({}); // { [idx]: true/false }
     const inputRef = useRef(null);
+
+    const toggleCollapse = (idx) => setCollapsed(prev => ({ ...prev, [idx]: !prev[idx] }));
+    const deleteResult = (idx) => {
+        setResults(prev => prev.filter((_, i) => i !== idx));
+        setCollapsed(prev => {
+            const next = {};
+            Object.keys(prev).forEach(k => {
+                const ki = parseInt(k);
+                if (ki < idx) next[ki] = prev[ki];
+                else if (ki > idx) next[ki - 1] = prev[ki];
+            });
+            return next;
+        });
+    };
+    const clearAll = () => { setResults([]); setCollapsed({}); localStorage.removeItem('razi_medical_results'); };
 
     // Load connected sources on mount
     useEffect(() => {
@@ -172,89 +188,109 @@ const ClinicalReferencePage = () => {
                 </div>
             )}
 
+            {/* Results Header with Clear All */}
+            {results.length > 0 && !loading && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16, gap: 8 }}>
+                    <button onClick={clearAll} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '6px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s' }}>
+                        <Trash2 size={13} /> Clear all
+                    </button>
+                </div>
+            )}
+
             {/* Results */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 20 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
                 {results.map((result, idx) => (
-                    <div key={idx} style={S.resultCard}>
-                        <div style={S.resultQuestion}>
+                    <div key={idx} style={{ ...S.resultCard, padding: collapsed[idx] ? '0' : '20px 24px' }}>
+                        <div style={{ ...S.resultQuestion, cursor: 'pointer', marginBottom: collapsed[idx] ? 0 : 14, paddingBottom: collapsed[idx] ? 0 : 14, padding: collapsed[idx] ? '14px 18px' : undefined, borderBottom: collapsed[idx] ? 'none' : '1px solid var(--border)' }} onClick={() => toggleCollapse(idx)}>
                             <Search size={15} style={{ flexShrink: 0, marginTop: 2 }} />
-                            <span>{result.question}</span>
-                        </div>
-
-                        {/* Source Badges */}
-                        {result.sources && result.sources.length > 0 && (
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-                                {result.sources.map((s, si) => (
-                                    <div key={si} style={S.resultSourceBadge}>
-                                        <span>{s.icon}</span>
-                                        <span>{s.name}</span>
-                                        <span style={{ opacity: 0.6 }}>({s.count})</span>
-                                    </div>
-                                ))}
-                                <div style={{ marginLeft: 'auto', fontSize: '0.68rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                    via {result.aiProvider}/{result.aiModel}
-                                    {result.cached && <span style={{ color: '#22c55e' }}>• cached</span>}
-                                </div>
+                            <span style={{ flex: 1 }}>{result.question}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <button onClick={(e) => { e.stopPropagation(); deleteResult(idx); }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 6, border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', transition: 'all 0.2s' }} title="Delete">
+                                    <X size={14} />
+                                </button>
+                                {collapsed[idx] ? <ChevronDown size={16} style={{ color: 'var(--text-muted)' }} /> : <ChevronUp size={16} style={{ color: 'var(--text-muted)' }} />}
                             </div>
-                        )}
-
-                        {/* Answer — strip suggested questions from display */}
-                        <div style={S.answerBody}>
-                            <MarkdownRenderer text={stripSuggestedQuestions(result.answer)} />
                         </div>
 
-                        {/* Suggested Follow-up Questions */}
-                        {(() => {
-                            const suggestions = extractSuggestedQuestions(result.answer);
-                            if (suggestions.length === 0) return null;
-                            return (
-                                <div style={{ marginBottom: 16, padding: '12px 14px', borderRadius: 10, background: 'rgba(224,170,62,0.04)', border: '1px solid rgba(224,170,62,0.10)' }}>
-                                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>Suggested follow-up</div>
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                        {suggestions.map((sq, si) => (
-                                            <button
-                                                key={si}
-                                                onClick={() => { setQuestion(sq); inputRef.current?.focus(); }}
-                                                style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: '0.82rem', cursor: 'pointer', textAlign: 'left', transition: 'border-color 0.2s' }}
-                                            >
-                                                <span style={{ color: '#E0AA3E', fontSize: '0.9rem' }}>+</span>
-                                                <span>{sq}</span>
-                                            </button>
+                        {/* Collapsible body */}
+                        {!collapsed[idx] && (
+                            <>
+                                {/* Source Badges */}
+                                {result.sources && result.sources.length > 0 && (
+                                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                                        {result.sources.map((s, si) => (
+                                            <div key={si} style={S.resultSourceBadge}>
+                                                <span>{s.icon}</span>
+                                                <span>{s.name}</span>
+                                                <span style={{ opacity: 0.6 }}>({s.count})</span>
+                                            </div>
                                         ))}
+                                        <div style={{ marginLeft: 'auto', fontSize: '0.68rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                            via {result.aiProvider}/{result.aiModel}
+                                            {result.cached && <span style={{ color: '#22c55e' }}>• cached</span>}
+                                        </div>
                                     </div>
-                                </div>
-                            );
-                        })()}
+                                )}
 
-                        {/* Evidence Sources */}
-                        {result.evidence && result.evidence.length > 0 && (
-                            <div style={S.evidenceSection}>
-                                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    <Database size={13} /> {result.evidence.length} Sources Retrieved
+                                {/* Answer — strip suggested questions from display */}
+                                <div style={S.answerBody}>
+                                    <MarkdownRenderer text={stripSuggestedQuestions(result.answer)} />
                                 </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                    {result.evidence.map((ev, ei) => (
-                                        <a
-                                            key={ei}
-                                            href={ev.url}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            style={S.evidenceLink}
-                                        >
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                                                <span style={S.evidenceSourceTag}>{ev.source}</span>
-                                                <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                                    {ev.title?.substring(0, 100)}{ev.title?.length > 100 ? '...' : ''}
-                                                </span>
+
+                                {/* Suggested Follow-up Questions */}
+                                {(() => {
+                                    const suggestions = extractSuggestedQuestions(result.answer);
+                                    if (suggestions.length === 0) return null;
+                                    return (
+                                        <div style={{ marginBottom: 16, padding: '12px 14px', borderRadius: 10, background: 'rgba(224,170,62,0.04)', border: '1px solid rgba(224,170,62,0.10)' }}>
+                                            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>Suggested follow-up</div>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                                {suggestions.map((sq, si) => (
+                                                    <button
+                                                        key={si}
+                                                        onClick={() => { setQuestion(sq); inputRef.current?.focus(); }}
+                                                        style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: '0.82rem', cursor: 'pointer', textAlign: 'left', transition: 'border-color 0.2s' }}
+                                                    >
+                                                        <span style={{ color: '#E0AA3E', fontSize: '0.9rem' }}>+</span>
+                                                        <span>{sq}</span>
+                                                    </button>
+                                                ))}
                                             </div>
-                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                                {ev.citation}
-                                                <ExternalLink size={10} style={{ flexShrink: 0 }} />
-                                            </div>
-                                        </a>
-                                    ))}
-                                </div>
-                            </div>
+                                        </div>
+                                    );
+                                })()}
+
+                                {/* Evidence Sources */}
+                                {result.evidence && result.evidence.length > 0 && (
+                                    <div style={S.evidenceSection}>
+                                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            <Database size={13} /> {result.evidence.length} Sources Retrieved
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                            {result.evidence.map((ev, ei) => (
+                                                <a
+                                                    key={ei}
+                                                    href={ev.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    style={S.evidenceLink}
+                                                >
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                                                        <span style={S.evidenceSourceTag}>{ev.source}</span>
+                                                        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                            {ev.title?.substring(0, 100)}{ev.title?.length > 100 ? '...' : ''}
+                                                        </span>
+                                                    </div>
+                                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                        {ev.citation}
+                                                        <ExternalLink size={10} style={{ flexShrink: 0 }} />
+                                                    </div>
+                                                </a>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </>
                         )}
                     </div>
                 ))}
