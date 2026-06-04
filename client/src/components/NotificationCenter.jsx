@@ -19,6 +19,9 @@ const TYPE_CONFIG = {
     FOLLOW_UP_REMINDER: { icon: Zap, color: '#f59e0b', label: 'Follow-up' },
     MESSAGE_RECEIVED: { icon: MessageSquare, color: '#6366f1', label: 'Message' },
     LAB_RESULT_UPLOADED: { icon: FileText, color: '#0ea5e9', label: 'Lab Result' },
+    DOCUMENT_SHARED: { icon: FileText, color: '#06b6d4', label: 'Document' },
+    DOCUMENT_UPLOADED: { icon: FileText, color: '#0ea5e9', label: 'Document' },
+    DOCUMENT_VIEWED: { icon: FileText, color: '#22c55e', label: 'Document' },
     DRUG_INTERACTION_ALERT: { icon: Pill, color: '#ef4444', label: 'Drug Alert' },
     FAMILY_HEALTH_ALERT: { icon: Bell, color: '#ec4899', label: 'Family' },
     PATIENT_ARRIVED: { icon: UserCheck, color: '#22c55e', label: 'Arrived' },
@@ -89,6 +92,13 @@ const NotificationCenter = () => {
                 if (data.clinicId) navigate(`/clinics/${data.clinicId}`);
                 break;
             case 'LAB_RESULT_UPLOADED':
+                goTo('/health-vault');
+                break;
+            case 'DOCUMENT_SHARED':
+            case 'DOCUMENT_UPLOADED':
+                goTo('/shared-documents');
+                break;
+            case 'DOCUMENT_VIEWED':
                 goTo('/health-vault');
                 break;
             case 'FAMILY_HEALTH_ALERT':

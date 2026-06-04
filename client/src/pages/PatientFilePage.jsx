@@ -4,7 +4,8 @@ import {
     ArrowLeft, Phone, Mail, Calendar, Heart, AlertTriangle, Pill,
     Stethoscope, ClipboardList, FileText, ChevronDown, ChevronRight,
     Clock, Plus, Upload, Tag as TagIcon, X, Pin, Activity,
-    ExternalLink, MessageSquare, Beaker, Save, Check
+    ExternalLink, MessageSquare, Beaker, Save, Check,
+    Download, Eye, Image as ImageIcon
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -41,6 +42,9 @@ const PatientFilePage = () => {
     const [newNote, setNewNote] = useState('');
     const [savingNote, setSavingNote] = useState(false);
     const [noteSaved, setNoteSaved] = useState(false);
+
+    // Document preview
+    const [selectedDoc, setSelectedDoc] = useState(null);
 
     // Tag management
     const [addingTag, setAddingTag] = useState(false);
@@ -286,7 +290,7 @@ const PatientFilePage = () => {
 
                     {/* Documents & Labs */}
                     <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '20px' }}>
-                        <SectionHeader icon={FileText} title="Documents & Labs" count={documents.length} color="#3b82f6">
+                        <SectionHeader icon={FileText} title="Documents & Labs" count={documents.length + investigations.length} color="#3b82f6">
                             <button style={{ padding: '6px 14px', borderRadius: '8px', border: '1px solid var(--border)', background: 'none', color: '#3b82f6', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <Upload size={13} /> Upload
                             </button>
@@ -294,32 +298,60 @@ const PatientFilePage = () => {
                         {documents.length === 0 && investigations.length === 0 ? (
                             <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-dim)', fontSize: '0.85rem' }}>No documents or lab results uploaded yet</div>
                         ) : (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '8px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '10px' }}>
                                 {investigations.map(inv => (
-                                    <div key={inv.id} style={{ padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)' }}>
+                                    <div key={inv.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)', transition: 'border-color 120ms' }}
+                                        onMouseEnter={e => e.currentTarget.style.borderColor = '#3b82f640'}
+                                        onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
+                                    >
                                         <div style={{ fontSize: '0.72rem', color: inv.status === 'COMPLETED' ? '#22c55e' : '#f59e0b', fontWeight: 600, marginBottom: '4px' }}>{inv.status}</div>
                                         <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px' }}>{inv.name}</div>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{inv.type} · {fmtDate(inv.visitDate, { month: 'short', day: 'numeric' })}</div>
-                                        {inv.resultUrl && <a href={inv.resultUrl} target="_blank" rel="noreferrer" style={{ fontSize: '0.7rem', color: '#3b82f6', marginTop: '4px', display: 'block' }}>View Result</a>}
+                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginBottom: '6px' }}>{inv.type} · {fmtDate(inv.visitDate, { month: 'short', day: 'numeric' })}</div>
+                                        {inv.resultUrl && <a href={inv.resultUrl} target="_blank" rel="noreferrer" style={{ fontSize: '0.72rem', color: '#3b82f6', display: 'inline-flex', alignItems: 'center', gap: '3px', textDecoration: 'none' }}><Eye size={11} /> View Result</a>}
                                     </div>
                                 ))}
                                 {documents.map(doc => (
-                                    <div key={doc.id} style={{ padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)', position: 'relative' }}
+                                    <div key={doc.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)', position: 'relative', cursor: 'pointer', transition: 'border-color 120ms' }}
+                                        onMouseEnter={e => e.currentTarget.style.borderColor = doc.isShared ? '#a855f740' : '#3b82f640'}
+                                        onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
                                         onClick={() => {
                                             // Mark shared docs as viewed on first open
                                             if (doc.isShared && doc.shareId && !doc.viewedAt) {
                                                 api.patch(`/health-vault/shares/${doc.shareId}/viewed`).catch(() => {});
                                             }
+                                            setSelectedDoc(doc);
                                         }}
                                     >
                                         <div style={{ display: 'flex', gap: 4, marginBottom: '4px', alignItems: 'center' }}>
-                                            <span style={{ fontSize: '0.72rem', color: '#3b82f6', fontWeight: 600 }}>{doc.category}</span>
+                                            <span style={{ fontSize: '0.72rem', color: '#3b82f6', fontWeight: 600 }}>{doc.category?.replace('_', ' ')}</span>
                                             {doc.isShared && (
                                                 <span style={{ fontSize: '0.55rem', padding: '1px 5px', borderRadius: 6, backgroundColor: 'rgba(168,85,247,0.08)', color: '#a855f7', fontWeight: 700 }}>📎 Shared</span>
                                             )}
                                         </div>
-                                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px' }}>{doc.title}</div>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{fmtDate(doc.createdAt, { month: 'short', day: 'numeric' })}</div>
+                                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.title}</div>
+                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginBottom: '8px' }}>
+                                            {doc.fileType && <span>{doc.fileType.split('/').pop()?.toUpperCase()} · </span>}
+                                            {fmtDate(doc.createdAt, { month: 'short', day: 'numeric' })}
+                                        </div>
+                                        <div style={{ display: 'flex', gap: '6px' }}>
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); setSelectedDoc(doc); }}
+                                                style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'none', color: '#3b82f6', fontSize: '0.68rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
+                                            >
+                                                <Eye size={11} /> View
+                                            </button>
+                                            {doc.fileUrl && (
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        window.open(`${api.defaults.baseURL}/health-vault/${doc.id}/download`, '_blank');
+                                                    }}
+                                                    style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'none', color: '#22c55e', fontSize: '0.68rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
+                                                >
+                                                    <Download size={11} /> Save
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 ))}
                             </div>
@@ -440,6 +472,110 @@ const PatientFilePage = () => {
                     </div>
                 </div>
             </div>
+
+            {/* ============================================================= */}
+            {/* DOCUMENT PREVIEW MODAL */}
+            {/* ============================================================= */}
+            {selectedDoc && (
+                <div
+                    style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}
+                    onClick={() => setSelectedDoc(null)}
+                >
+                    <div
+                        style={{ background: 'var(--bg-surface)', borderRadius: '16px', border: '1px solid var(--border)', maxWidth: '700px', width: '100%', maxHeight: '85vh', overflow: 'auto', padding: '0' }}
+                        onClick={e => e.stopPropagation()}
+                    >
+                        {/* Modal Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 22px', borderBottom: '1px solid var(--border)' }}>
+                            <div>
+                                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{selectedDoc.title}</h3>
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '4px' }}>
+                                    <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: 6, background: 'rgba(59,130,246,0.08)', color: '#3b82f6', fontWeight: 600 }}>{selectedDoc.category?.replace('_', ' ')}</span>
+                                    {selectedDoc.isShared && (
+                                        <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: 6, background: 'rgba(168,85,247,0.08)', color: '#a855f7', fontWeight: 600 }}>📎 Shared by Patient</span>
+                                    )}
+                                    <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{fmtDate(selectedDoc.sharedAt || selectedDoc.createdAt)}</span>
+                                </div>
+                            </div>
+                            <button onClick={() => setSelectedDoc(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}><X size={20} /></button>
+                        </div>
+
+                        {/* File Preview */}
+                        <div style={{ padding: '20px 22px' }}>
+                            {selectedDoc.description && (
+                                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 0, marginBottom: '16px' }}>{selectedDoc.description}</p>
+                            )}
+
+                            {selectedDoc.fileUrl ? (
+                                <div style={{ borderRadius: '12px', border: '1px solid var(--border)', overflow: 'hidden', marginBottom: '16px' }}>
+                                    {selectedDoc.fileType?.startsWith('image/') ? (
+                                        <img
+                                            src={`${api.defaults.baseURL?.replace('/api', '')}${selectedDoc.fileUrl}`}
+                                            alt={selectedDoc.title}
+                                            style={{ width: '100%', maxHeight: '400px', objectFit: 'contain', background: '#111' }}
+                                        />
+                                    ) : selectedDoc.fileType === 'application/pdf' ? (
+                                        <iframe
+                                            src={`${api.defaults.baseURL?.replace('/api', '')}${selectedDoc.fileUrl}`}
+                                            title={selectedDoc.title}
+                                            style={{ width: '100%', height: '400px', border: 'none' }}
+                                        />
+                                    ) : (
+                                        <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-dim)' }}>
+                                            <FileText size={48} style={{ opacity: 0.3, marginBottom: '12px' }} />
+                                            <div style={{ fontSize: '0.85rem' }}>Preview not available for this file type</div>
+                                            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>{selectedDoc.fileType || 'Unknown type'}</div>
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <div style={{ textAlign: 'center', padding: '40px', borderRadius: '12px', border: '1px dashed var(--border)', color: 'var(--text-dim)', marginBottom: '16px' }}>
+                                    <FileText size={40} style={{ opacity: 0.3, marginBottom: '8px' }} />
+                                    <div style={{ fontSize: '0.85rem' }}>No file attached to this document</div>
+                                </div>
+                            )}
+
+                            {/* Meta info row */}
+                            <div style={{ display: 'flex', gap: '16px', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '16px', flexWrap: 'wrap' }}>
+                                {selectedDoc.fileType && <span>Type: {selectedDoc.fileType.split('/').pop()?.toUpperCase()}</span>}
+                                {selectedDoc.fileSize && <span>Size: {(selectedDoc.fileSize / 1024).toFixed(0)} KB</span>}
+                                {selectedDoc.isShared && selectedDoc.sharedAt && <span>Shared: {fmtDate(selectedDoc.sharedAt)}</span>}
+                            </div>
+
+                            {/* Action buttons */}
+                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                                <button
+                                    onClick={() => setSelectedDoc(null)}
+                                    style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontSize: '0.82rem', cursor: 'pointer' }}
+                                >Close</button>
+                                {selectedDoc.fileUrl && (
+                                    <button
+                                        onClick={() => {
+                                            const token = localStorage.getItem('token');
+                                            const url = `${api.defaults.baseURL}/health-vault/${selectedDoc.id}/download`;
+                                            // Use fetch with auth header then trigger download
+                                            fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+                                                .then(r => r.blob())
+                                                .then(blob => {
+                                                    const a = document.createElement('a');
+                                                    a.href = URL.createObjectURL(blob);
+                                                    a.download = selectedDoc.title + (selectedDoc.fileType ? '.' + selectedDoc.fileType.split('/').pop() : '');
+                                                    document.body.appendChild(a);
+                                                    a.click();
+                                                    a.remove();
+                                                })
+                                                .catch(() => {});
+                                        }}
+                                        style={{ padding: '8px 20px', borderRadius: '8px', border: 'none', background: '#E0AA3E', color: '#000', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                                    >
+                                        <Download size={14} /> Save to Device
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
