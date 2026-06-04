@@ -383,6 +383,23 @@ router.post('/', async (req, res) => {
                 physician: { select: { user: { select: { displayName: true } } } }
             }
         });
+        // Notify physician about new booking
+        try {
+            const { createNotification } = require('../services/notificationService');
+            const patient = await prisma.user.findUnique({
+                where: { id: userId },
+                select: { displayName: true }
+            });
+            const dateStr = new Date(appointmentDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+            await createNotification({
+                userId: physicianUserId,
+                type: 'NEW_APPOINTMENT_REQUEST',
+                title: 'New Appointment Request',
+                message: `${patient?.displayName || 'A patient'} booked an appointment on ${dateStr} at ${startTime}${reason ? ` — ${reason}` : ''}.`,
+                data: { appointmentId: appointment.id, patientUserId: userId },
+                sendEmail: true
+            });
+        } catch (e) { console.error('[Appointments] Booking notification error:', e.message); }
 
         return res.status(201).json(appointment);
     } catch (error) {
@@ -611,6 +628,35 @@ router.put('/:id/cancel', async (req, res) => {
                 cancelReason: reason || null
             }
         });
+        // Notify the other party about the cancellation
+        try {
+            const { createNotification } = require('../services/notificationService');
+            const canceller = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+            const dateStr = new Date(appt.appointmentDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+            if (isPatient) {
+                // Patient cancelled → notify physician
+                const physProfile = await prisma.physicianProfile.findUnique({ where: { id: appt.physicianId }, select: { userId: true } });
+                if (physProfile) {
+                    await createNotification({
+                        userId: physProfile.userId,
+                        type: 'APPOINTMENT_CANCELLED',
+                        title: 'Appointment Cancelled',
+                        message: `${canceller?.displayName || 'A patient'} cancelled their appointment on ${dateStr} at ${appt.startTime}${reason ? ` — Reason: ${reason}` : ''}.`,
+                        data: { appointmentId: id }
+                    });
+                }
+            } else {
+                // Physician/staff cancelled → notify patient
+                await createNotification({
+                    userId: appt.patientUserId,
+                    type: 'APPOINTMENT_CANCELLED',
+                    title: 'Appointment Cancelled',
+                    message: `Your appointment on ${dateStr} at ${appt.startTime} has been cancelled${reason ? ` — Reason: ${reason}` : ''}.`,
+                    data: { appointmentId: id },
+                    sendEmail: true
+                });
+            }
+        } catch (e) { console.error('[Appointments] Cancel notification error:', e.message); }
 
         return res.json({ ...updated, message: 'Appointment cancelled' });
     } catch (error) {
