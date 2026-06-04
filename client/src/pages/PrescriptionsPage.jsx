@@ -6,7 +6,7 @@ import {
     AlertTriangle, ChevronRight, ChevronDown, Calendar, User,
     Stethoscope, Plus, X, FileDown, Search, ArrowUpDown,
     RefreshCw, Users, Filter, Shield, ClipboardList, UserPlus, Bell, BellRing,
-    Ban, Play
+    Ban, Play, Globe
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -14,7 +14,8 @@ import LoadingSpinner from '../components/LoadingSpinner';
 const STATUS_CONFIG = {
     SIGNED: { label: 'Signed', color: '#3b82f6', icon: Clock },
     SENT: { label: 'Sent', color: '#22c55e', icon: Send },
-    DISPENSED: { label: 'Dispensed', color: '#a855f7', icon: Package }
+    DISPENSED: { label: 'Dispensed', color: '#a855f7', icon: Package },
+    EXTERNAL: { label: 'Self-Logged', color: '#f59e0b', icon: Globe }
 };
 
 const SEVERITY_COLORS = {
@@ -71,6 +72,46 @@ const PrescriptionsPage = () => {
     }, []);
 
     useEffect(() => { fetchPrescriptions(); }, [fetchPrescriptions]);
+
+    // Fetch external visit medications for patients
+    const [externalVisits, setExternalVisits] = useState([]);
+    useEffect(() => {
+        if (!isPhysician) {
+            api.get('/patients/external-visits')
+                .then(res => setExternalVisits(res.data || []))
+                .catch(() => {});
+        }
+    }, [isPhysician]);
+
+    // Normalize external visit meds to look like prescription cards
+    const externalRxCards = externalVisits
+        .filter(ev => ev.medications && ev.medications.length > 0)
+        .map(ev => ({
+            id: `ext-${ev.id}`,
+            _source: 'EXTERNAL_VISIT',
+            status: 'EXTERNAL',
+            medications: (ev.medications || []).map(m => ({
+                drugName: m.drugName || '', dosage: m.dosage || '',
+                frequency: m.frequency || '', duration: m.duration || '',
+                instructions: ''
+            })),
+            notes: ev.notes || null,
+            createdAt: ev.createdAt,
+            visit: {
+                chiefComplaint: ev.chiefComplaint,
+                visitDate: ev.visitDate,
+                clinic: { name: ev.clinicName || '' }
+            },
+            physician: {
+                specialty: ev.specialty || '',
+                user: { displayName: ev.doctorName }
+            },
+            subprofile: ev.subprofile || null,
+            refillStatus: null, refillRequestedAt: null, signedAt: null, sentToPatientAt: null
+        }));
+
+    // Merge clinical + external prescriptions
+    const allPrescriptions = [...prescriptions, ...(!isPhysician ? externalRxCards : [])];
 
     // Fetch reconciled medications for patient
     const fetchReconciled = useCallback(async () => {
@@ -209,14 +250,15 @@ const PrescriptionsPage = () => {
 
     // A1: Stats
     const stats = {
-        total: prescriptions.length,
-        pendingSend: prescriptions.filter(p => p.status === 'SIGNED').length,
-        sent: prescriptions.filter(p => p.status === 'SENT').length,
-        dispensed: prescriptions.filter(p => p.status === 'DISPENSED').length,
+        total: allPrescriptions.length,
+        pendingSend: allPrescriptions.filter(p => p.status === 'SIGNED').length,
+        sent: allPrescriptions.filter(p => p.status === 'SENT').length,
+        dispensed: allPrescriptions.filter(p => p.status === 'DISPENSED').length,
+        external: externalRxCards.length,
     };
 
     // A2+A5+P2+P3: Filtered & sorted list
-    const filteredRx = prescriptions
+    const filteredRx = allPrescriptions
         .filter(rx => {
             const matchTab = statusTab === 'all' || rx.status === statusTab.toUpperCase();
             const q = searchQuery.toLowerCase();
@@ -236,9 +278,9 @@ const PrescriptionsPage = () => {
         });
 
     // P2: Unique doctors for filter
-    const uniqueDoctors = [...new Set(prescriptions.map(rx => rx.physician?.user?.displayName).filter(Boolean))];
+    const uniqueDoctors = [...new Set(allPrescriptions.map(rx => rx.physician?.user?.displayName).filter(Boolean))];
     // P3: Unique family members
-    const uniqueMembers = [...new Map(prescriptions.filter(rx => rx.subprofile).map(rx => [rx.subprofile.id || rx.subprofile.name, rx.subprofile]).filter(([k]) => k)).values()];
+    const uniqueMembers = [...new Map(allPrescriptions.filter(rx => rx.subprofile).map(rx => [rx.subprofile.id || rx.subprofile.name, rx.subprofile]).filter(([k]) => k)).values()];
 
     if (loading) return <LoadingSpinner message="Loading prescriptions..." />;
 
@@ -335,8 +377,8 @@ const PrescriptionsPage = () => {
             {/* A2: Search + Status Tabs + A5: Sort */}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', gap: 6 }}>
-                    {['all', 'signed', 'sent', 'dispensed'].map(tab => (
-                        <button key={tab} onClick={() => setStatusTab(tab)} style={{ padding: '5px 14px', borderRadius: 20, border: statusTab === tab ? '1px solid rgba(224,170,62,0.3)' : '1px solid var(--border)', fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer', backgroundColor: statusTab === tab ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)', color: statusTab === tab ? '#E0AA3E' : 'var(--text-muted)', textTransform: 'capitalize' }}>{tab}</button>
+                    {(isPhysician ? ['all', 'signed', 'sent', 'dispensed'] : ['all', 'signed', 'sent', 'dispensed', 'external']).map(tab => (
+                        <button key={tab} onClick={() => setStatusTab(tab)} style={{ padding: '5px 14px', borderRadius: 20, border: statusTab === tab ? '1px solid rgba(224,170,62,0.3)' : '1px solid var(--border)', fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer', backgroundColor: statusTab === tab ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)', color: statusTab === tab ? '#E0AA3E' : 'var(--text-muted)', textTransform: 'capitalize' }}>{tab === 'external' ? `Self-Logged (${stats.external})` : tab}</button>
                     ))}
                 </div>
                 {isPhysician && (
@@ -399,7 +441,7 @@ const PrescriptionsPage = () => {
             {(doctorFilter || memberFilter) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     <Filter size={13} />
-                    <span>Showing {filteredRx.length} of {prescriptions.length} prescriptions</span>
+                    <span>Showing {filteredRx.length} of {allPrescriptions.length} prescriptions</span>
                     <button onClick={() => { setDoctorFilter(null); setMemberFilter(null); setSearchQuery(''); setStatusTab('all'); }} style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}><X size={11} /> Clear all</button>
                 </div>
             )}
@@ -408,9 +450,9 @@ const PrescriptionsPage = () => {
             {!isPhysician && prescriptions.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, marginBottom: 16 }}>
                     {[
-                        { label: 'Active Meds', value: prescriptions.filter(p => p.status === 'SENT').reduce((a, p) => a + (Array.isArray(p.medications) ? p.medications.filter(m => !m.stoppedAt).length : 0), 0), color: '#22c55e' },
-                        { label: 'Prescriptions', value: prescriptions.length, color: '#E0AA3E' },
-                        { label: 'Last Issued', value: prescriptions.length ? new Date(prescriptions[0].createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—', color: '#3b82f6' },
+                        { label: 'Active Meds', value: allPrescriptions.filter(p => p.status === 'SENT').reduce((a, p) => a + (Array.isArray(p.medications) ? p.medications.filter(m => !m.stoppedAt).length : 0), 0), color: '#22c55e' },
+                        { label: 'Prescriptions', value: allPrescriptions.length, color: '#E0AA3E' },
+                        { label: 'Last Issued', value: allPrescriptions.length ? new Date(allPrescriptions[0].createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—', color: '#3b82f6' },
                     ].map(s => (
                         <div key={s.label} style={{ backgroundColor: 'var(--bg-surface)', borderRadius: 12, border: `1px solid ${s.color}20`, padding: '14px 18px' }}>
                             <div style={{ fontSize: '1.4rem', fontWeight: '800', color: s.color, lineHeight: 1 }}>{s.value}</div>
@@ -605,8 +647,11 @@ const PrescriptionsPage = () => {
                                     {isPhysician && rx.status === 'SENT' && (
                                         <button onClick={e => handleDispense(rx.id, e)} style={{ padding: '5px 12px', borderRadius: '6px', border: 'none', backgroundColor: '#a855f7', color: '#fff', fontSize: '0.73rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}><Package size={11} /> Dispense</button>
                                     )}
-                                    {(rx.status === 'SENT' || rx.status === 'CONFIRMED' || rx.status === 'DISPENSED') && (
+                                    {rx._source !== 'EXTERNAL_VISIT' && (rx.status === 'SENT' || rx.status === 'CONFIRMED' || rx.status === 'DISPENSED') && (
                                         <button onClick={e => handleDownloadPDF(rx.id, e)} style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid var(--border)', backgroundColor: 'transparent', color: 'var(--text-primary)', fontSize: '0.73rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}><FileDown size={11} /> PDF</button>
+                                    )}
+                                    {rx._source === 'EXTERNAL_VISIT' && (
+                                        <span style={{ fontSize: '0.63rem', fontWeight: 700, padding: '2px 8px', borderRadius: 8, backgroundColor: 'rgba(245,158,11,0.1)', color: '#f59e0b' }}>Self-Logged</span>
                                     )}
                                     <span style={{ fontSize: '0.68rem', fontWeight: '600', padding: '3px 9px', borderRadius: '12px', backgroundColor: `${st.color}15`, color: st.color }}>{st.label}</span>
                                     {isExpanded ? <ChevronDown size={14} color="var(--text-dim)" /> : <ChevronRight size={14} color="var(--text-dim)" />}
@@ -723,9 +768,11 @@ const PrescriptionsPage = () => {
                                             })}
                                         </tbody>
                                     </table>
-                                    <button onClick={() => navigate(`/visits/${rx.visitId}`)} style={{ marginTop: 10, padding: '5px 14px', borderRadius: 7, border: '1px solid var(--border)', background: 'none', color: '#E0AA3E', fontSize: '0.74rem', cursor: 'pointer', fontWeight: 600 }}>Open Visit →</button>
+                                    {rx._source !== 'EXTERNAL_VISIT' && (
+                                        <button onClick={() => navigate(`/visits/${rx.visitId}`)} style={{ marginTop: 10, padding: '5px 14px', borderRadius: 7, border: '1px solid var(--border)', background: 'none', color: '#E0AA3E', fontSize: '0.74rem', cursor: 'pointer', fontWeight: 600 }}>Open Visit →</button>
+                                    )}
                                     {/* P11: Refill request for patients */}
-                                    {!isPhysician && ['SENT', 'DISPENSED', 'CONFIRMED'].includes(rx.status) && rx.refillStatus !== 'PENDING' && (
+                                    {!isPhysician && rx._source !== 'EXTERNAL_VISIT' && ['SENT', 'DISPENSED', 'CONFIRMED'].includes(rx.status) && rx.refillStatus !== 'PENDING' && (
                                         <button onClick={e => handleRefillRequest(rx.id, e)} disabled={refillLoading === rx.id} style={{ marginTop: 10, marginLeft: 8, padding: '5px 14px', borderRadius: 7, border: '1px solid rgba(168,85,247,0.25)', backgroundColor: 'rgba(168,85,247,0.06)', color: '#a855f7', fontSize: '0.74rem', cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={12} /> {refillLoading === rx.id ? 'Requesting...' : 'Request Refill'}</button>
                                     )}
                                     {rx.refillStatus && (
