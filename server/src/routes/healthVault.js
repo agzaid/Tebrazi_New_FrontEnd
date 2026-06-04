@@ -844,7 +844,7 @@ router.post('/:id/share', async (req, res) => {
             where: {
                 physicianUserId,
                 patientUserId: userId,
-                status: 'ACTIVE'
+                status: 'ACCEPTED'
             }
         });
         if (!connection) {
