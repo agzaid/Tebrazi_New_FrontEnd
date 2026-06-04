@@ -6,7 +6,7 @@ import {
     CheckCircle, XCircle, User, ChevronLeft, ChevronRight,
     Users, AlertCircle, Repeat, LayoutGrid, List, UserPlus, Video,
     Stethoscope, ArrowRightLeft, ClipboardList, Printer, Phone,
-    Sparkles, TrendingUp, ChevronDown, ChevronUp
+    Sparkles, TrendingUp, ChevronDown, ChevronUp, Info
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -504,7 +504,13 @@ const AppointmentsPage = () => {
             {/* ========== PHYSICIAN: Bulk Slot Form (G1) ========== */}
             {isPhysician && showSlotForm && (
                 <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border)', padding: '24px', marginBottom: '20px' }}>
-                    <h3 style={{ margin: '0 0 16px', fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>Generate Time Slots</h3>
+                    <h3 style={{ margin: '0', fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>Generate Time Slots</h3>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 14px', borderRadius: 8, backgroundColor: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)', marginBottom: 16, marginTop: 10 }}>
+                        <Info size={15} color="#3b82f6" style={{ marginTop: 2, flexShrink: 0 }} />
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                            <strong style={{ color: 'var(--text-primary)' }}>These are your recurring weekly hours.</strong> Select the days of the week you're available, set your working hours, and we'll generate repeating time slots. Patients will see these slots when booking on any matching date.
+                        </div>
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 120px', gap: '12px', marginBottom: '12px' }}>
                         <div>
                             <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Clinic *</label>
@@ -531,7 +537,7 @@ const AppointmentsPage = () => {
 
                     {/* Day toggle buttons */}
                     <div style={{ marginBottom: '12px' }}>
-                        <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Days *</label>
+                        <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Days of the Week *</label>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             {DAYS.map((day, i) => {
                                 const isSelected = slotForm.daysOfWeek.includes(i);
@@ -567,7 +573,7 @@ const AppointmentsPage = () => {
                         </div>
                     </div>
 
-                    {/* Preview count */}
+                    {/* Preview count + upcoming dates */}
                     {slotForm.startTime && slotForm.endTime && slotForm.daysOfWeek.length > 0 && (() => {
                         const [sH, sM] = slotForm.startTime.split(':').map(Number);
                         const [eH, eM] = slotForm.endTime.split(':').map(Number);
@@ -576,10 +582,28 @@ const AppointmentsPage = () => {
                         const perDay = Math.floor(totalMin / dur);
                         const totalSlots = perDay * slotForm.daysOfWeek.length;
                         const dayNames = slotForm.daysOfWeek.map(d => DAYS[d].slice(0, 3)).join(', ');
+                        // Show next 4 upcoming dates matching selected days
+                        const upcomingDates = [];
+                        const today = new Date();
+                        for (let offset = 0; offset < 30 && upcomingDates.length < 4; offset++) {
+                            const d = new Date(today);
+                            d.setDate(d.getDate() + offset);
+                            if (slotForm.daysOfWeek.includes(d.getDay())) {
+                                upcomingDates.push(d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }));
+                            }
+                        }
                         return totalSlots > 0 ? (
-                            <div style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '8px', backgroundColor: 'rgba(224,170,62,0.06)', fontSize: '0.82rem', color: '#E0AA3E', fontWeight: '600' }}>
-                                This will create {totalSlots} slot{totalSlots > 1 ? 's' : ''} ({perDay}/day × {slotForm.daysOfWeek.length} day{slotForm.daysOfWeek.length > 1 ? 's' : ''}, {dur}-min each)
-                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: 2 }}>{dayNames}</div>
+                            <div style={{ marginBottom: '12px', padding: '10px 14px', borderRadius: '8px', backgroundColor: 'rgba(224,170,62,0.06)', border: '1px solid rgba(224,170,62,0.15)' }}>
+                                <div style={{ fontSize: '0.82rem', color: '#E0AA3E', fontWeight: '600' }}>
+                                    <Repeat size={13} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                                    {totalSlots} slot{totalSlots > 1 ? 's' : ''} per week ({perDay}/day × {slotForm.daysOfWeek.length} day{slotForm.daysOfWeek.length > 1 ? 's' : ''}, {dur}-min each)
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: 4 }}>Every {dayNames}</div>
+                                {upcomingDates.length > 0 && (
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: 4 }}>
+                                        Upcoming: {upcomingDates.join(' → ')} → ...
+                                    </div>
+                                )}
                             </div>
                         ) : null;
                     })()}
