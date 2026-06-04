@@ -40,18 +40,30 @@ const NotificationCenter = () => {
         const data = typeof n.data === 'string' ? (() => { try { return JSON.parse(n.data); } catch { return {}; } })() : (n.data || {});
         setOpen(false);
 
+        // Helper: if already on the target page, force a re-navigation
+        const goTo = (path, state) => {
+            if (window.location.pathname === path) {
+                // Already on this page — navigate with unique state to trigger useEffect/re-render
+                navigate(path, { replace: true, state: { ...state, _t: Date.now() } });
+                // Fallback: force page reload if React Router doesn't re-render
+                window.dispatchEvent(new PopStateEvent('popstate'));
+            } else {
+                navigate(path, { state });
+            }
+        };
+
         switch (n.type) {
             case 'VISIT_COMPLETED':
             case 'PATIENT_FEEDBACK':
                 if (data.visitId) navigate(`/visits/${data.visitId}`);
-                else navigate('/visit-inbox');
+                else goTo('/visit-inbox');
                 break;
             case 'PRESCRIPTION_SENT':
             case 'REFILL_REQUEST':
             case 'REFILL_RESPONSE':
             case 'MEDICATION_STOPPED':
             case 'DRUG_INTERACTION_ALERT':
-                navigate('/prescriptions');
+                goTo('/prescriptions');
                 break;
             case 'APPOINTMENT_BOOKED':
             case 'APPOINTMENT_CONFIRMED':
@@ -60,27 +72,27 @@ const NotificationCenter = () => {
             case 'NEW_APPOINTMENT_REQUEST':
             case 'PATIENT_ARRIVED':
             case 'INTAKE_NOTE_READY':
-                navigate('/appointments');
+                goTo('/appointments', { highlightAppointment: data.appointmentId });
                 break;
             case 'CONNECTION_REQUEST':
             case 'CONNECTION_ACCEPTED':
-                navigate('/connections');
+                goTo('/connections');
                 break;
             case 'MESSAGE_RECEIVED':
-                navigate('/messages');
+                goTo('/messages');
                 break;
             case 'FOLLOW_UP_REMINDER':
                 if (data.visitId) navigate(`/visits/${data.visitId}`);
-                else navigate('/appointments');
+                else goTo('/appointments');
                 break;
             case 'STAFF_JOINED':
                 if (data.clinicId) navigate(`/clinics/${data.clinicId}`);
                 break;
             case 'LAB_RESULT_UPLOADED':
-                navigate('/health-vault');
+                goTo('/health-vault');
                 break;
             case 'FAMILY_HEALTH_ALERT':
-                navigate('/family');
+                goTo('/family');
                 break;
             default:
                 break;

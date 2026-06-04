@@ -91,12 +91,22 @@ const AppointmentsPage = () => {
     const location = useLocation();
     useEffect(() => {
         const st = location.state;
-        if (!st?.openNew) return;
-        if (isPhysician) {
-            setShowWalkIn(true);
-            if (st.patientName) setWalkInForm(f => ({ ...f, reason: `Follow-up: ${st.patientName}` }));
-        } else {
-            setShowBooking(true);
+        if (!st) return;
+        if (st.openNew) {
+            if (isPhysician) {
+                setShowWalkIn(true);
+                if (st.patientName) setWalkInForm(f => ({ ...f, reason: `Follow-up: ${st.patientName}` }));
+            } else {
+                setShowBooking(true);
+            }
+        }
+        // From notification click: switch to list view to show the appointment
+        if (st.highlightAppointment || st._t) {
+            if (isPhysician) {
+                setViewMode('list');
+                setDateFilter('upcoming');
+            }
+            fetchAppointments();
         }
         window.history.replaceState({}, '');
     }, [location.state, isPhysician]);
