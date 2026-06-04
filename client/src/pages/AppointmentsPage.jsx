@@ -104,7 +104,8 @@ const AppointmentsPage = () => {
         if (st.highlightAppointment || st._t) {
             if (isPhysician) {
                 setViewMode('list');
-                setDateFilter('upcoming');
+                setDateFilter('all');
+                setStatusFilter(null);
             }
             fetchAppointments();
         }
