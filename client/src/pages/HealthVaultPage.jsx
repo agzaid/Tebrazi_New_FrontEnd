@@ -227,7 +227,10 @@ const HealthVaultPage = () => {
             const response = await fetch(`/api/health-vault/${docId}/download`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
-            if (!response.ok) throw new Error('Download failed');
+            if (!response.ok) {
+                const err = await response.json().catch(() => ({}));
+                throw new Error(err.error || `Download failed (${response.status})`);
+            }
             const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -239,18 +242,43 @@ const HealthVaultPage = () => {
             a.click();
             a.remove();
             window.URL.revokeObjectURL(url);
-        } catch {
-            setError('Failed to download file');
+        } catch (err) {
+            setError(err.message || 'Failed to download file');
         }
     };
 
-    // ── View handler (open in new tab for images/PDFs) ──────
-    const handleView = (doc) => {
-        if (doc.fileUrl && doc.fileUrl.startsWith('/uploads/')) {
-            window.open(doc.fileUrl, '_blank');
-        } else if (doc.fileUrl) {
-            window.open(doc.fileUrl, '_blank');
+    // ── View handler (authenticated preview) ──────
+    const [previewDoc, setPreviewDoc] = useState(null);
+    const [previewUrl, setPreviewUrl] = useState(null);
+    const [previewLoading, setPreviewLoading] = useState(false);
+
+    const handleView = async (doc) => {
+        setPreviewDoc(doc);
+        setPreviewLoading(true);
+        try {
+            const token = localStorage.getItem('token');
+            const response = await fetch(`/api/health-vault/${doc.id}/download`, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!response.ok) {
+                const err = await response.json().catch(() => ({}));
+                throw new Error(err.error || 'Failed to load preview');
+            }
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            setPreviewUrl(url);
+        } catch (err) {
+            setError(err.message || 'Failed to load file preview');
+            setPreviewDoc(null);
+        } finally {
+            setPreviewLoading(false);
         }
+    };
+
+    const closePreview = () => {
+        if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+        setPreviewDoc(null);
+        setPreviewUrl(null);
     };
 
     const handleDelete = (id) => { setDeleteTarget(id); };
@@ -888,6 +916,71 @@ const HealthVaultPage = () => {
                                 display: 'flex', alignItems: 'center', gap: 6
                             }}><Check size={14} /> {saving ? 'Saving...' : 'Save'}</button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Preview Modal ─────────────────────── */}
+            {previewDoc && (
+                <div onClick={closePreview} style={{
+                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                    backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 2000,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    padding: '2rem'
+                }}>
+                    <div onClick={e => e.stopPropagation()} style={{
+                        position: 'relative', maxWidth: '90vw', maxHeight: '90vh',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px'
+                    }}>
+                        {/* Header */}
+                        <div style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            width: '100%', paddingBottom: '8px'
+                        }}>
+                            <h3 style={{ color: '#fff', fontSize: '1rem', fontWeight: 600, margin: 0 }}>
+                                {previewDoc.title}
+                            </h3>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                                <button onClick={() => handleDownload(previewDoc.id)} style={{
+                                    padding: '6px 14px', borderRadius: '6px', border: '1px solid rgba(224,170,62,0.4)',
+                                    background: 'rgba(224,170,62,0.1)', color: '#E0AA3E', cursor: 'pointer',
+                                    fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px'
+                                }}><Download size={14} /> Save</button>
+                                <button onClick={closePreview} style={{
+                                    padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)',
+                                    background: 'rgba(255,255,255,0.1)', color: '#fff', cursor: 'pointer',
+                                    fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px'
+                                }}><X size={14} /> Close</button>
+                            </div>
+                        </div>
+
+                        {/* Content */}
+                        {previewLoading ? (
+                            <div style={{ color: '#fff', padding: '4rem', textAlign: 'center' }}>
+                                <div style={{
+                                    width: 32, height: 32, border: '3px solid rgba(255,255,255,0.2)',
+                                    borderTopColor: '#E0AA3E', borderRadius: '50%',
+                                    animation: 'spin 0.8s linear infinite', margin: '0 auto 12px'
+                                }} />
+                                Loading preview...
+                            </div>
+                        ) : previewUrl ? (
+                            previewDoc.mimeType?.includes('pdf') ? (
+                                <iframe src={previewUrl} title={previewDoc.title} style={{
+                                    width: '80vw', height: '80vh', border: 'none', borderRadius: '8px',
+                                    backgroundColor: '#fff'
+                                }} />
+                            ) : (
+                                <img src={previewUrl} alt={previewDoc.title} style={{
+                                    maxWidth: '85vw', maxHeight: '80vh', objectFit: 'contain',
+                                    borderRadius: '8px', boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
+                                }} />
+                            )
+                        ) : (
+                            <div style={{ color: '#ef4444', padding: '2rem', textAlign: 'center' }}>
+                                Unable to load preview. The file may have been moved or deleted.
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
