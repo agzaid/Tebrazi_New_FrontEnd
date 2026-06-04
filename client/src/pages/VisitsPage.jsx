@@ -8,6 +8,7 @@ import {
     Globe, Trash2, Edit3, Save, Pill
 } from 'lucide-react';
 import api from '../services/api';
+import toast from '../utils/toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 import VisitTemplatePicker from '../components/VisitTemplatePicker';
 
@@ -73,6 +74,8 @@ const VisitsPage = () => {
         medications: []
     });
     const [extMedInput, setExtMedInput] = useState({ drugName: '', dosage: '', frequency: '', duration: '' });
+    // Family subprofiles for external visit form
+    const [familySubprofiles, setFamilySubprofiles] = useState([]);
 
     const userType = JSON.parse(localStorage.getItem('user') || '{}').userType;
     const isPhysician = userType === 'PHYSICIAN';
@@ -132,6 +135,10 @@ const VisitsPage = () => {
         if (!isPhysician) {
             api.get('/patients/external-visits')
                 .then(res => setExternalVisits(res.data || []))
+                .catch(() => {});
+            // Fetch family subprofiles for the external visit form
+            api.get('/family/subprofiles')
+                .then(res => setFamilySubprofiles(res.data || []))
                 .catch(() => {});
         }
     }, [isPhysician]);
@@ -395,8 +402,8 @@ const VisitsPage = () => {
                             : t('visits.patSubtitle', 'View your visit summaries and log external visits')}
                     </p>
                 </div>
-                {/* C1: Patient tab bar — Completed only, no In Progress */}
-                {!isPhysician && (
+                {/* C1: Patient tab bar — hide when form is open */}
+                {!isPhysician && !showExternal && (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         {[{ key: 'completed', label: 'Completed' }, { key: 'all', label: 'All' }].map(tab => (
                             <button key={tab.key} onClick={() => setPatientTab(tab.key)} style={{ padding: '6px 16px', borderRadius: 20, border: patientTab === tab.key ? '1px solid rgba(224,170,62,0.3)' : '1px solid var(--border)', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', backgroundColor: patientTab === tab.key ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)', color: patientTab === tab.key ? '#E0AA3E' : 'var(--text-muted)' }}>{tab.label}</button>
@@ -409,8 +416,8 @@ const VisitsPage = () => {
                         </div>
                     </div>
                 )}
-                {/* M1.6: Family member filter */}
-                {!isPhysician && (() => {
+                {/* M1.6: Family member filter — hide when form is open */}
+                {!isPhysician && !showExternal && (() => {
                     const familyMembers = [...new Map(
                         visits.filter(v => v.subprofile).map(v => [v.subprofileId, v.subprofile])
                     ).values()];
@@ -444,19 +451,18 @@ const VisitsPage = () => {
                             <Plus size={18} /> {t('visits.newVisit', 'New Visit')}
                         </button>
                     </div>
-                ) : (
+                ) : !showExternal && (
                     <div style={{ display: 'flex', gap: 8 }}>
-                        <button onClick={() => setShowExternal(!showExternal)} style={{
+                        <button onClick={() => setShowExternal(true)} style={{
                             display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px',
-                            borderRadius: '8px', border: showExternal ? '1px solid rgba(224,170,62,0.4)' : '1px solid var(--border)',
-                            backgroundColor: showExternal ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)',
-                            color: showExternal ? '#E0AA3E' : 'var(--text-primary)',
+                            borderRadius: '8px', border: '1px solid var(--border)',
+                            backgroundColor: 'var(--bg-surface)',
+                            color: 'var(--text-primary)',
                             fontSize: '0.82rem', fontWeight: '600', cursor: 'pointer'
                         }}>
                             <Globe size={15} /> Log External Visit
                         </button>
                     </div>
-                )}
                 )}
             </div>
 
@@ -556,6 +562,32 @@ const VisitsPage = () => {
                         </div>
                     </div>
 
+                    {/* Family member selector */}
+                    {familySubprofiles.length > 0 && (
+                        <div style={{ marginBottom: '12px' }}>
+                            <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>This visit is for</label>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button type="button" onClick={() => setExtForm(p => ({ ...p, subprofileId: '' }))} style={{
+                                    padding: '6px 14px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer',
+                                    border: !extForm.subprofileId ? '1px solid rgba(224,170,62,0.4)' : '1px solid var(--border)',
+                                    backgroundColor: !extForm.subprofileId ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)',
+                                    color: !extForm.subprofileId ? '#E0AA3E' : 'var(--text-muted)'
+                                }}>Myself</button>
+                                {familySubprofiles.map(sp => (
+                                    <button type="button" key={sp.id} onClick={() => setExtForm(p => ({ ...p, subprofileId: sp.id }))} style={{
+                                        padding: '6px 14px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer',
+                                        border: extForm.subprofileId === sp.id ? '1px solid rgba(168,85,247,0.4)' : '1px solid var(--border)',
+                                        backgroundColor: extForm.subprofileId === sp.id ? 'rgba(168,85,247,0.1)' : 'var(--bg-surface)',
+                                        color: extForm.subprofileId === sp.id ? '#a855f7' : 'var(--text-muted)',
+                                        display: 'flex', alignItems: 'center', gap: 5
+                                    }}>
+                                        <Users size={12} /> {sp.name} ({sp.relation})
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                         <div>
                             <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Diagnosis</label>
@@ -630,12 +662,13 @@ const VisitsPage = () => {
                                     ...extForm,
                                     visitDate: extForm.visitDate || undefined,
                                     followUpDate: extForm.followUpDate || undefined,
+                                    subprofileId: extForm.subprofileId || undefined,
                                     medications: extForm.medications.length > 0 ? extForm.medications : undefined
                                 });
-                                const res = await api.get('/patients/external-visits');
-                                setExternalVisits(res.data || []);
+                                toast.success(`Visit with ${extForm.doctorName} saved successfully!`);
                                 setShowExternal(false);
-                                setExtForm({ doctorName: '', clinicName: '', specialty: '', visitDate: new Date().toISOString().split('T')[0], chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '', medications: [] });
+                                setExtForm({ doctorName: '', clinicName: '', specialty: '', visitDate: new Date().toISOString().split('T')[0], chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '', subprofileId: '', medications: [] });
+                                navigate('/visit-inbox');
                             } catch (err) { setError(err.response?.data?.error || 'Failed to save visit'); }
                             finally { setExtCreating(false); }
                         }} disabled={extCreating} style={{
