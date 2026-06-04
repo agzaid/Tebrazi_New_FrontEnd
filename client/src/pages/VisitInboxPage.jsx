@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import {
     FileText, Calendar, Stethoscope, ChevronRight, Download,
     Inbox, CheckCircle, Clock, ClipboardList, Pill, FlaskConical,
-    Eye, Filter, AlertCircle, Search, X, Users
+    Eye, Filter, AlertCircle, Search, X, Users, FilePlus, PenLine
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -19,13 +19,15 @@ const VisitInboxPage = () => {
     const [visits, setVisits] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [filter, setFilter] = useState('all'); // all | recent | has-rx | unread
+    const [filter, setFilter] = useState('all'); // all | recent | has-rx | unread | external
     // V3: Search
     const [searchQuery, setSearchQuery] = useState('');
     // V2: Doctor filter
     const [doctorFilter, setDoctorFilter] = useState(null);
     // V4: Family member filter
     const [memberFilter, setMemberFilter] = useState(null);
+    // External visits
+    const [externalVisits, setExternalVisits] = useState([]);
 
     // PC3: Read/Unread tracking via localStorage
     const [readSet, setReadSet] = useState(() => {
@@ -43,8 +45,22 @@ const VisitInboxPage = () => {
 
     const fetchVisits = useCallback(async () => {
         try {
-            const res = await api.get('/visits');
-            setVisits(res.data);
+            const [visitsRes, externalRes] = await Promise.all([
+                api.get('/visits'),
+                api.get('/patients/external-visits').catch(() => ({ data: [] }))
+            ]);
+            setVisits(visitsRes.data);
+            // Normalize external visits to merge into the unified list
+            const normalized = (externalRes.data || []).map(ev => ({
+                ...ev,
+                _isExternal: true,
+                physician: { user: { displayName: ev.doctorName } },
+                clinic: ev.clinicName ? { name: ev.clinicName } : null,
+                status: 'COMPLETED',
+                diagnosis: ev.diagnosis ? [ev.diagnosis] : [],
+                _count: { prescriptions: (ev.medications && ev.medications.length) || 0, investigations: 0 },
+            }));
+            setExternalVisits(normalized);
         } catch {
             setError('Failed to load visit summaries');
         } finally {
@@ -67,37 +83,41 @@ const VisitInboxPage = () => {
     // V3: Search filter
     const sq = searchQuery.toLowerCase().trim();
 
-    const filteredVisits = visits.filter(v => {
+    // Merge clinical + external visits, sort by date
+    const allVisits = [...visits, ...externalVisits].sort((a, b) => new Date(b.visitDate) - new Date(a.visitDate));
+
+    const filteredVisits = allVisits.filter(v => {
         // V1/V4: Family member filter
         if (memberFilter && v.subprofile?.id !== memberFilter) return false;
         // V2: Doctor filter
-        if (doctorFilter && v.physician?.user?.displayName !== doctorFilter) return false;
+        if (doctorFilter && (v.physician?.user?.displayName || v.doctorName) !== doctorFilter) return false;
         // V3: Search
         if (sq) {
             const complaint = (v.chiefComplaint || '').toLowerCase();
-            const docName = (v.physician?.user?.displayName || '').toLowerCase();
-            const clinicName = (v.clinic?.name || '').toLowerCase();
-            const diagText = (Array.isArray(v.diagnosis) ? v.diagnosis.join(' ') : '').toLowerCase();
+            const docName = (v.physician?.user?.displayName || v.doctorName || '').toLowerCase();
+            const clinicName = (v.clinic?.name || v.clinicName || '').toLowerCase();
+            const diagText = (Array.isArray(v.diagnosis) ? v.diagnosis.join(' ') : (v.diagnosis || '')).toLowerCase();
             const subName = (v.subprofile?.name || '').toLowerCase();
             if (!complaint.includes(sq) && !docName.includes(sq) && !clinicName.includes(sq) && !diagText.includes(sq) && !subName.includes(sq)) return false;
         }
-        // Existing category filters
+        // Category filters
+        if (filter === 'external') return v._isExternal;
         if (filter === 'recent') {
             const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
             return new Date(v.visitDate) >= weekAgo;
         }
         if (filter === 'has-rx') return v._count?.prescriptions > 0;
-        if (filter === 'unread') return !readSet.has(v.id);
+        if (filter === 'unread') return !v._isExternal && !readSet.has(v.id);
         if (filter === 'follow-up') return !!v.followUpDate;
         return true;
     });
     const unreadCount = visits.filter(v => !readSet.has(v.id)).length;
-    const followUpCount = visits.filter(v => v.followUpDate).length;
+    const followUpCount = allVisits.filter(v => v.followUpDate).length;
 
-    // V2: Unique doctors for filter
-    const uniqueDoctors = [...new Set(visits.map(v => v.physician?.user?.displayName).filter(Boolean))];
+    // V2: Unique doctors for filter (merge both sources)
+    const uniqueDoctors = [...new Set(allVisits.map(v => v.physician?.user?.displayName || v.doctorName).filter(Boolean))];
     // V4: Unique family members for filter
-    const uniqueMembers = [...new Map(visits.filter(v => v.subprofile).map(v => [v.subprofile.id, v.subprofile])).values()];
+    const uniqueMembers = [...new Map(allVisits.filter(v => v.subprofile).map(v => [v.subprofile.id, v.subprofile])).values()];
 
     const handleDownloadRx = async (e, visitId) => {
         e.stopPropagation();
@@ -121,12 +141,20 @@ const VisitInboxPage = () => {
             <div style={{ marginBottom: '24px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
                     <Inbox size={28} style={{ color: '#E0AA3E' }} />
-                    <h1 style={{ fontSize: '1.75rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0 }}>
+                    <h1 style={{ fontSize: '1.75rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0, flex: 1 }}>
                         Visit Inbox
                     </h1>
+                    <button onClick={() => navigate('/visits')} style={{
+                        display: 'flex', alignItems: 'center', gap: '6px',
+                        padding: '8px 18px', borderRadius: '10px', border: 'none',
+                        background: '#E0AA3E', color: '#000', fontSize: '0.85rem',
+                        fontWeight: '700', cursor: 'pointer', transition: 'all 0.2s'
+                    }}>
+                        <FilePlus size={16} /> Log Visit
+                    </button>
                 </div>
                 <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', margin: 0 }}>
-                    Visit summaries and clinical records from your doctors
+                    All visit records — from your doctors and self-logged
                 </p>
             </div>
 
@@ -144,10 +172,10 @@ const VisitInboxPage = () => {
                 gap: '12px', marginBottom: '20px'
             }}>
                 {[
-                    { label: 'Total Visits', value: visits.length, icon: FileText, color: '#3b82f6' },
+                    { label: 'Total Visits', value: allVisits.length, icon: FileText, color: '#3b82f6' },
                     { label: 'Unread', value: unreadCount, icon: Inbox, color: '#E0AA3E' },
-                    { label: 'With Prescriptions', value: visits.filter(v => v._count?.prescriptions > 0).length, icon: Pill, color: '#22c55e' },
-                    { label: 'With Investigations', value: visits.filter(v => v._count?.investigations > 0).length, icon: FlaskConical, color: '#a855f7' },
+                    { label: 'Self-Logged', value: externalVisits.length, icon: PenLine, color: '#8b5cf6' },
+                    { label: 'With Prescriptions', value: allVisits.filter(v => v._count?.prescriptions > 0).length, icon: Pill, color: '#22c55e' },
                     { label: 'Pending Follow-ups', value: followUpCount, icon: Clock, color: '#f59e0b' },
                 ].map((s, i) => (
                     <div key={i} style={{
@@ -177,6 +205,7 @@ const VisitInboxPage = () => {
                     { key: 'recent', label: 'This Week' },
                     { key: 'has-rx', label: 'With Prescriptions' },
                     { key: 'follow-up', label: `Follow-ups (${followUpCount})` },
+                    { key: 'external', label: `Self-Logged (${externalVisits.length})` },
                 ].map(f => (
                     <button key={f.key} onClick={() => setFilter(f.key)} style={{
                         padding: '6px 14px', borderRadius: '20px', border: 'none',
@@ -223,7 +252,7 @@ const VisitInboxPage = () => {
             {(doctorFilter || memberFilter || searchQuery) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     <Filter size={13} />
-                    <span>Showing {filteredVisits.length} of {visits.length} visits</span>
+                    <span>Showing {filteredVisits.length} of {allVisits.length} visits</span>
                     <button onClick={() => { setDoctorFilter(null); setMemberFilter(null); setSearchQuery(''); setFilter('all'); }} style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}><X size={11} /> Clear all</button>
                 </div>
             )}
@@ -255,7 +284,7 @@ const VisitInboxPage = () => {
                     return (
                         <div
                             key={visit.id}
-                            onClick={() => { markAsRead(visit.id); navigate(`/visits/${visit.id}`); }}
+                            onClick={() => { if (!visit._isExternal) { markAsRead(visit.id); navigate(`/visits/${visit.id}`); } }}
                             style={{
                                 backgroundColor: 'var(--bg-surface)',
                                 border: readSet.has(visit.id) ? '1px solid var(--border)' : '1px solid rgba(224,170,62,0.3)',
@@ -295,11 +324,11 @@ const VisitInboxPage = () => {
                                     </div>
                                     <div>
                                         <div style={{ fontSize: '0.95rem', fontWeight: readSet.has(visit.id) ? '500' : '700', color: 'var(--text-primary)' }}>
-                                            {visit.physician?.user?.displayName || 'Doctor'}
+                                            {(visit.physician?.user?.displayName || visit.doctorName || 'Doctor')}
                                         </div>
                                         <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                             <Stethoscope size={11} />
-                                            {visit.physician?.specialty || visit.clinic?.specialty || 'General'}
+                                            {visit.physician?.specialty || visit.specialty || visit.clinic?.specialty || 'General'}
                                             {visit.clinic && <span> · {visit.clinic.name}</span>}
                                         </div>
                                     </div>
@@ -312,11 +341,15 @@ const VisitInboxPage = () => {
                                     <div style={{
                                         marginTop: '4px', fontSize: '0.7rem', fontWeight: '600',
                                         padding: '2px 10px', borderRadius: '10px',
-                                        backgroundColor: 'rgba(34,197,94,0.12)', color: '#22c55e',
+                                        backgroundColor: visit._isExternal ? 'rgba(139,92,246,0.12)' : 'rgba(34,197,94,0.12)',
+                                        color: visit._isExternal ? '#8b5cf6' : '#22c55e',
                                         display: 'inline-block'
                                     }}>
-                                        <CheckCircle size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />
-                                        Completed
+                                        {visit._isExternal ? (
+                                            <><PenLine size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />Self-Logged</>
+                                        ) : (
+                                            <><CheckCircle size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />Completed</>
+                                        )}
                                     </div>
                                 </div>
                             </div>
