@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- SEO -->
+  <title>Tebrazi — Healthcare Platform</title>
+  <meta name="description" content="Tebrazi is a physician-first healthcare platform for clinical documentation, prescription management, patient health vaults, and connected care across the MENA region." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://medera.app/" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Tebrazi — Healthcare Platform" />
+  <meta property="og:description" content="Digital infrastructure for connected medicine — clinical documentation, prescriptions, analytics, and patient care." />
+  <meta property="og:image" content="/assets/logo.png" />
+  <meta property="og:url" content="https://medera.app/" />
+  <meta property="og:site_name" content="Tebrazi" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Tebrazi" />
+  <meta name="twitter:description" content="Physician-first healthcare platform for connected medicine." />
+
+  <!-- PWA -->
+  <meta name="theme-color" content="#E0AA3E" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/assets/logo.png" />
+  <link rel="icon" type="image/png" href="/assets/logo.png" />
+
+  <!-- Performance: Preconnect to API origin -->
+  <link rel="preconnect" href="http://localhost:3000" crossorigin />
+  <script type="module" crossorigin src="/assets/index-D88ohXsF.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/vendor-react-D-3Wnvmb.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-utils-DU8h3Ovn.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-docs-CNjQ2BcZ.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-icons-CCJ0kgd5.js">
+  <link rel="stylesheet" crossorigin href="/assets/index-B0C4wIHg.css">
+</head>
+
+<body>
+  <!-- Accessibility: Skip to main content -->
+  <a href="#main-content" class="skip-link" style="
+    position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden;
+    z-index: 10000; padding: 12px 24px; background: #E0AA3E; color: #000; font-weight: 700;
+    text-decoration: none; border-radius: 0 0 8px 0;
+  " onfocus="this.style.left='0'; this.style.width='auto'; this.style.height='auto';"
+     onblur="this.style.left='-9999px'; this.style.width='1px'; this.style.height='1px';">
+    Skip to main content
+  </a>
+
+  <div id="root"></div>
+
+  <!-- Noscript fallback -->
+  <noscript>
+    <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#0F0F0F;color:#F2F3EC;font-family:system-ui,sans-serif;text-align:center;padding:24px;">
+      <div>
+        <h1 style="color:#E0AA3E;margin-bottom:16px;">Tebrazi</h1>
+        <p>JavaScript is required to run this application. Please enable JavaScript in your browser settings.</p>
+      </div>
+    </div>
+  </noscript>
+
+  <script>
+    // Register Service Worker (N2: PWA Support)
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+
+</html>
