@@ -18,3 +18,6 @@ website/
 *.rar
 *.zip
 server/uploads/
+
+# Local Netlify folder
+.netlify
