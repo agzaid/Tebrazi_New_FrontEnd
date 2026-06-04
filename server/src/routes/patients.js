@@ -1224,12 +1224,12 @@ router.get('/external-doctors', async (req, res) => {
 /**
  * POST /api/patients/external-doctors
  * Patient creates a manual doctor record.
- * Body: { name, specialty?, clinicName?, phone?, email?, address?, notes? }
+ * Body: { name, specialty?, clinicName?, phone?, email?, address?, notes?, subprofileId? }
  */
 router.post('/external-doctors', async (req, res) => {
     try {
         const userId = req.user.id;
-        const { name, specialty, clinicName, phone, email, address, notes } = req.body;
+        const { name, specialty, clinicName, phone, email, address, notes, subprofileId } = req.body;
 
         if (!name || !name.trim()) {
             return res.status(400).json({ error: 'Doctor name is required' });
@@ -1238,6 +1238,7 @@ router.post('/external-doctors', async (req, res) => {
         const doctor = await prisma.externalDoctor.create({
             data: {
                 patientUserId: userId,
+                subprofileId: subprofileId || null,
                 name: name.trim(),
                 specialty: specialty?.trim() || null,
                 clinicName: clinicName?.trim() || null,

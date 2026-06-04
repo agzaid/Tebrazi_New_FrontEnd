@@ -423,6 +423,7 @@ model FamilySubprofile {
   connections       DoctorPatientConnection[]
   appointments      Appointment[]
   externalVisits    ExternalVisit[]
+  externalDoctors   ExternalDoctor[]
 
   @@index([patientProfileId])
   @@map("family_subprofiles")
@@ -898,6 +899,7 @@ model ExternalVisit {
 model ExternalDoctor {
   id                String    @id @default(uuid())
   patientUserId     String
+  subprofileId      String?
 
   // Doctor info (free text — not on Medera)
   name              String
@@ -911,7 +913,10 @@ model ExternalDoctor {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
+  subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
+
   @@index([patientUserId])
+  @@index([subprofileId])
   @@map("external_doctors")
 }
 

@@ -49,6 +49,9 @@ const FamilyPage = () => {
     const [myDoctors, setMyDoctors] = useState([]);  // parent-level accepted connections
     const [subDoctorMap, setSubDoctorMap] = useState({});  // { subprofileId: [connections] }
     const [addingDoctor, setAddingDoctor] = useState(null);  // subprofileId being assigned to
+    const [extDoctorMap, setExtDoctorMap] = useState({});  // { subprofileId: [external doctors] }
+    const [addingExternal, setAddingExternal] = useState(null);  // subprofileId for inline external add
+    const [extForm, setExtForm] = useState({ name: '', specialty: '' });
     // PD5: Consolidated medications state
     const [showConsolidated, setShowConsolidated] = useState(false);
     // Inline confirm remove
@@ -88,7 +91,21 @@ const FamilyPage = () => {
         } catch { }
     }, []);
 
-    useEffect(() => { refreshDoctorConnections(); }, [refreshDoctorConnections, members]);
+    // Fetch external doctors
+    const refreshExternalDoctors = useCallback(async () => {
+        try {
+            const res = await api.get('/patients/external-doctors');
+            const all = res.data || [];
+            const map = {};
+            all.filter(d => d.subprofileId).forEach(d => {
+                if (!map[d.subprofileId]) map[d.subprofileId] = [];
+                map[d.subprofileId].push(d);
+            });
+            setExtDoctorMap(map);
+        } catch { }
+    }, []);
+
+    useEffect(() => { refreshDoctorConnections(); refreshExternalDoctors(); }, [refreshDoctorConnections, refreshExternalDoctors, members]);
 
     const handleAssignDoctor = async (subprofileId, physicianUserId) => {
         try {
@@ -106,6 +123,27 @@ const FamilyPage = () => {
             refreshDoctorConnections();
         } catch (err) {
             setError(err.response?.data?.error || 'Failed to unassign doctor');
+        }
+    };
+
+    const handleAddExternal = async (subprofileId) => {
+        if (!extForm.name?.trim()) return;
+        try {
+            await api.post('/patients/external-doctors', { name: extForm.name, specialty: extForm.specialty || null, subprofileId });
+            setAddingExternal(null);
+            setExtForm({ name: '', specialty: '' });
+            refreshExternalDoctors();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to add external doctor');
+        }
+    };
+
+    const handleRemoveExternal = async (id) => {
+        try {
+            await api.delete(`/patients/external-doctors/${id}`);
+            refreshExternalDoctors();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to remove doctor');
         }
     };
 
@@ -604,22 +642,17 @@ const FamilyPage = () => {
                                             </div>
                                         </div>
 
-                                        {/* PD4: Connected Doctors — with assign/unassign */}
+                                        {/* PD4: Connected Doctors — Tebrazi + External */}
                                         <div style={{ gridColumn: '1 / -1' }}>
                                             <h4 style={{ margin: '0 0 8px', fontSize: '0.82rem', fontWeight: '600', color: '#E0AA3E', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                 <Stethoscope size={14} /> Connected Doctors
-                                                <button onClick={() => setAddingDoctor(addingDoctor === member.id ? null : member.id)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#E0AA3E', cursor: 'pointer', padding: 0 }} title="Assign a doctor"><Plus size={14} /></button>
+                                                <button onClick={() => { setAddingDoctor(addingDoctor === member.id ? null : member.id); setAddingExternal(null); }} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#E0AA3E', cursor: 'pointer', padding: 0 }} title="Assign a doctor"><Plus size={14} /></button>
                                             </h4>
 
                                             {/* Assign doctor dropdown */}
                                             {addingDoctor === member.id && (() => {
                                                 const assignedIds = (subDoctorMap[member.id] || []).map(c => c.physicianUserId);
                                                 const available = myDoctors.filter(d => !assignedIds.includes(d.physicianUserId));
-                                                if (available.length === 0) return (
-                                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '6px 0', fontStyle: 'italic' }}>
-                                                        No additional doctors to assign. Connect with more doctors from <span style={{ color: '#E0AA3E', cursor: 'pointer' }} onClick={() => navigate('/my-doctors')}>My Doctors</span>.
-                                                    </div>
-                                                );
                                                 return (
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '8px' }}>
                                                         {available.map(doc => (
@@ -638,17 +671,65 @@ const FamilyPage = () => {
                                                                 <Plus size={12} style={{ marginLeft: 'auto', color: '#22c55e' }} />
                                                             </button>
                                                         ))}
+                                                        {available.length === 0 && (
+                                                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                                                No more Tebrazi doctors to assign.
+                                                            </div>
+                                                        )}
+                                                        {/* Add External option */}
+                                                        {addingExternal !== member.id ? (
+                                                            <button onClick={() => { setAddingExternal(member.id); setExtForm({ name: '', specialty: '' }); }} style={{
+                                                                display: 'flex', alignItems: 'center', gap: '8px',
+                                                                padding: '6px 10px', borderRadius: '6px',
+                                                                border: '1px dashed var(--border)', background: 'none',
+                                                                color: 'var(--text-muted)', fontSize: '0.8rem',
+                                                                cursor: 'pointer', textAlign: 'left'
+                                                            }}>
+                                                                <Plus size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                                                                <span>Add external doctor (not on Tebrazi)</span>
+                                                            </button>
+                                                        ) : (
+                                                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                                                <input placeholder="Doctor name" value={extForm.name} onChange={e => setExtForm({ ...extForm, name: e.target.value })} style={{
+                                                                    flex: 1, minWidth: '120px', padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--border)',
+                                                                    background: 'var(--bg-secondary)', color: 'var(--text-primary)', fontSize: '0.78rem', outline: 'none'
+                                                                }} autoFocus />
+                                                                <input placeholder="Specialty" value={extForm.specialty} onChange={e => setExtForm({ ...extForm, specialty: e.target.value })} style={{
+                                                                    flex: 1, minWidth: '100px', padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--border)',
+                                                                    background: 'var(--bg-secondary)', color: 'var(--text-primary)', fontSize: '0.78rem', outline: 'none'
+                                                                }} />
+                                                                <button onClick={() => handleAddExternal(member.id)} disabled={!extForm.name?.trim()} style={{
+                                                                    padding: '5px 10px', borderRadius: '6px', border: 'none',
+                                                                    background: extForm.name?.trim() ? '#E0AA3E' : 'var(--border)', color: extForm.name?.trim() ? '#000' : 'var(--text-dim)',
+                                                                    fontSize: '0.75rem', fontWeight: 600, cursor: extForm.name?.trim() ? 'pointer' : 'default'
+                                                                }}>Add</button>
+                                                                <button onClick={() => setAddingExternal(null)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: 0 }}><X size={12} /></button>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 );
                                             })()}
 
-                                            {/* Assigned doctors list */}
-                                            {(subDoctorMap[member.id] || []).length > 0 ? (subDoctorMap[member.id] || []).map(conn => (
+                                            {/* Assigned Tebrazi doctors list */}
+                                            {(subDoctorMap[member.id] || []).map(conn => (
                                                 <div key={conn.id} style={{ fontSize: '0.82rem', color: 'var(--text-primary)', padding: '3px 0', display: 'flex', alignItems: 'center', gap: 4 }}>
                                                     • Dr. {conn.physicianUser?.displayName} <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>({conn.physicianUser?.physicianProfile?.specialty})</span>
                                                     <button onClick={() => handleUnassignDoctor(member.id, conn.physicianUserId)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: 0, opacity: 0.5 }}><X size={11} /></button>
                                                 </div>
-                                            )) : <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>No doctors connected</div>}
+                                            ))}
+
+                                            {/* External doctors list */}
+                                            {(extDoctorMap[member.id] || []).map(doc => (
+                                                <div key={doc.id} style={{ fontSize: '0.82rem', color: 'var(--text-primary)', padding: '3px 0', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                    • Dr. {doc.name} <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>({doc.specialty || 'General'})</span>
+                                                    <span style={{ fontSize: '0.65rem', color: '#06b6d4', marginLeft: 2 }}>external</span>
+                                                    <button onClick={() => handleRemoveExternal(doc.id)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: 0, opacity: 0.5 }}><X size={11} /></button>
+                                                </div>
+                                            ))}
+
+                                            {(subDoctorMap[member.id] || []).length === 0 && (extDoctorMap[member.id] || []).length === 0 && (
+                                                <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>No doctors connected</div>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
