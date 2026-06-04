@@ -82,7 +82,7 @@ const HealthVaultPage = () => {
         api.get('/patients/family').then(r => setFamilyMembers(r.data || [])).catch(() => {});
         // Fetch connected doctors for sharing
         api.get('/connections').then(r => {
-            const active = (r.data || []).filter(c => c.status === 'ACTIVE');
+            const active = (r.data || []).filter(c => c.status === 'ACCEPTED');
             setConnectedDoctors(active);
         }).catch(() => {});
         // Fetch shares to show badge counts
@@ -759,7 +759,7 @@ const HealthVaultPage = () => {
                                 <option value="">Select a connected doctor...</option>
                                 {connectedDoctors.map(c => (
                                     <option key={c.physicianUserId || c.id} value={c.physicianUserId}>
-                                        Dr. {c.physicianName || c.physician?.user?.displayName || 'Doctor'}
+                                        Dr. {c.physicianUser?.displayName || 'Doctor'}{c.physicianUser?.physicianProfile?.specialty ? ` — ${c.physicianUser.physicianProfile.specialty}` : ''}
                                     </option>
                                 ))}
                             </select>
