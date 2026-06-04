@@ -4,7 +4,7 @@ import {
     FolderOpen, Plus, X, Check, FileText, Image,
     FlaskConical, Scan, File, Trash2, Filter, Upload,
     Download, Eye, Cloud, Database, Search, ArrowUpDown, Users,
-    Share2, Link2, CheckCircle2, Clock, Shield
+    Share2, Link2, CheckCircle2, Clock, Shield, Edit3, UserCircle
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -38,6 +38,7 @@ const HealthVaultPage = () => {
     const [error, setError] = useState('');
     const [showAdd, setShowAdd] = useState(false);
     const [catFilter, setCatFilter] = useState('');
+    const [memberFilter, setMemberFilter] = useState(''); // '' = All, 'self' = Self, subprofileId = specific member
     const [form, setForm] = useState({ title: '', category: 'LAB_RESULT', description: '', subprofileId: '' });
     const [deleteTarget, setDeleteTarget] = useState(null);
     // V1: search
@@ -53,6 +54,10 @@ const HealthVaultPage = () => {
     const [sharing, setSharing] = useState(false);
     const [docShares, setDocShares] = useState({}); // { docId: shareCount }
     const [myShares, setMyShares] = useState([]); // shared-by-me list
+    // Edit state
+    const [editTarget, setEditTarget] = useState(null); // doc being edited
+    const [editForm, setEditForm] = useState({ title: '', category: '', description: '', subprofileId: '' });
+    const [saving, setSaving] = useState(false);
 
     // File upload state
     const [selectedFile, setSelectedFile] = useState(null);
@@ -99,6 +104,13 @@ const HealthVaultPage = () => {
         // V6: category filter
         if (catFilter) items = items.filter(d => d.category === catFilter);
 
+        // Family member filter
+        if (memberFilter === 'self') {
+            items = items.filter(d => !d.subprofileId);
+        } else if (memberFilter) {
+            items = items.filter(d => d.subprofileId === memberFilter);
+        }
+
         // V1: search
         if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
@@ -119,7 +131,27 @@ const HealthVaultPage = () => {
         }
 
         return items;
-    }, [documents, catFilter, searchQuery, sortBy]);
+    }, [documents, catFilter, memberFilter, searchQuery, sortBy]);
+
+    // Edit handler
+    const handleEdit = async () => {
+        if (!editTarget) return;
+        setSaving(true);
+        try {
+            await api.put(`/health-vault/${editTarget.id}`, {
+                title: editForm.title,
+                category: editForm.category,
+                description: editForm.description,
+                subprofileId: editForm.subprofileId || null
+            });
+            setEditTarget(null);
+            fetchDocs();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to update document');
+        } finally {
+            setSaving(false);
+        }
+    };
 
     // ── File selection handlers ──────────────────
     const handleFileSelect = (file) => {
@@ -474,7 +506,7 @@ const HealthVaultPage = () => {
             )}
 
             {/* Category Filters */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
                 <button onClick={() => setCatFilter('')} style={{
                     padding: '6px 14px', borderRadius: '20px', border: 'none', fontSize: '0.8rem', fontWeight: '600',
                     backgroundColor: !catFilter ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
@@ -493,11 +525,44 @@ const HealthVaultPage = () => {
                 })}
             </div>
 
+            {/* Family Member Filter */}
+            {familyMembers.length > 0 && (
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <UserCircle size={14} style={{ color: 'var(--text-dim)' }} />
+                    <button onClick={() => setMemberFilter('')} style={{
+                        padding: '5px 12px', borderRadius: '16px', border: '1px solid',
+                        fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
+                        borderColor: !memberFilter ? '#E0AA3E' : 'var(--border)',
+                        backgroundColor: !memberFilter ? 'rgba(224,170,62,0.08)' : 'transparent',
+                        color: !memberFilter ? '#E0AA3E' : 'var(--text-muted)'
+                    }}>Everyone</button>
+                    <button onClick={() => setMemberFilter(memberFilter === 'self' ? '' : 'self')} style={{
+                        padding: '5px 12px', borderRadius: '16px', border: '1px solid',
+                        fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
+                        borderColor: memberFilter === 'self' ? '#06b6d4' : 'var(--border)',
+                        backgroundColor: memberFilter === 'self' ? 'rgba(6,182,212,0.08)' : 'transparent',
+                        color: memberFilter === 'self' ? '#06b6d4' : 'var(--text-muted)'
+                    }}>Self ({documents.filter(d => !d.subprofileId).length})</button>
+                    {familyMembers.map(m => {
+                        const count = documents.filter(d => d.subprofileId === m.id).length;
+                        return (
+                            <button key={m.id} onClick={() => setMemberFilter(memberFilter === m.id ? '' : m.id)} style={{
+                                padding: '5px 12px', borderRadius: '16px', border: '1px solid',
+                                fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
+                                borderColor: memberFilter === m.id ? '#a855f7' : 'var(--border)',
+                                backgroundColor: memberFilter === m.id ? 'rgba(168,85,247,0.08)' : 'transparent',
+                                color: memberFilter === m.id ? '#a855f7' : 'var(--text-muted)'
+                            }}>{m.name} ({count})</button>
+                        );
+                    })}
+                </div>
+            )}
+
             {/* Filter status */}
-            {(searchQuery || catFilter) && (
+            {(searchQuery || catFilter || memberFilter) && (
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: 8 }}>
                     Showing {filteredDocs.length} of {documents.length} documents
-                    <button onClick={() => { setSearchQuery(''); setCatFilter(''); }} style={{
+                    <button onClick={() => { setSearchQuery(''); setCatFilter(''); setMemberFilter(''); }} style={{
                         background: 'none', border: '1px solid var(--border)', borderRadius: 6,
                         color: 'var(--text-dim)', cursor: 'pointer', padding: '2px 8px', fontSize: '0.68rem'
                     }}>Clear</button>
@@ -539,6 +604,26 @@ const HealthVaultPage = () => {
                             onMouseEnter={(e) => e.currentTarget.style.borderColor = cat.color + '44'}
                             onMouseLeave={(e) => e.currentTarget.style.borderColor = 'var(--border)'}
                         >
+                            {/* Family Member Badge — prominent */}
+                            {doc.subprofile && (
+                                <div style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '5px',
+                                    padding: '4px 10px', borderRadius: '8px',
+                                    background: 'rgba(168,85,247,0.1)', border: '1px solid rgba(168,85,247,0.2)',
+                                    marginBottom: '8px', width: 'fit-content'
+                                }}>
+                                    <Users size={12} style={{ color: '#a855f7' }} />
+                                    <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#a855f7' }}>
+                                        {doc.subprofile.name}
+                                    </span>
+                                    {doc.subprofile.relation && (
+                                        <span style={{ fontSize: '0.65rem', color: '#a855f7', opacity: 0.7 }}>
+                                            ({doc.subprofile.relation.toLowerCase()})
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Image preview thumbnail */}
                             {isImage && hasFile && (
                                 <div style={{
@@ -567,6 +652,9 @@ const HealthVaultPage = () => {
                                     </div>
                                     <div style={{ fontSize: '0.72rem', color: cat.color, fontWeight: '500' }}>{cat.label}</div>
                                 </div>
+                                <button onClick={() => { setEditTarget(doc); setEditForm({ title: doc.title, category: doc.category, description: doc.description || '', subprofileId: doc.subprofileId || '' }); }} title="Edit" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px' }}>
+                                    <Edit3 size={13} />
+                                </button>
                                 <button onClick={() => handleDelete(doc.id)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px' }}>
                                     <Trash2 size={14} />
                                 </button>
@@ -580,7 +668,6 @@ const HealthVaultPage = () => {
                                 <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
                                     {new Date(doc.createdAt).toLocaleDateString()}
                                     {doc.fileSize && <span> · {formatFileSize(doc.fileSize)}</span>}
-                                    {doc.subprofile && <span> · {doc.subprofile.name}</span>}
                                 </div>
                                 {hasFile && (
                                     <div style={{ display: 'flex', gap: '4px' }}>
@@ -751,6 +838,55 @@ const HealthVaultPage = () => {
                             >
                                 <Share2 size={14} /> {sharing ? 'Sharing...' : 'Share'}
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Edit Modal */}
+            {editTarget && (
+                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={() => setEditTarget(null)}>
+                    <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 440, backgroundColor: 'var(--bg-surface, #1C1C1C)', borderRadius: 16, border: '1px solid var(--border)', padding: 24 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <Edit3 size={18} color="#E0AA3E" /> Edit Document
+                            </h3>
+                            <button onClick={() => setEditTarget(null)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}><X size={18} /></button>
+                        </div>
+                        <div style={{ marginBottom: 12 }}>
+                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Title</label>
+                            <input value={editForm.title} onChange={e => setEditForm(p => ({ ...p, title: e.target.value }))} style={inputStyle} />
+                        </div>
+                        <div style={{ marginBottom: 12 }}>
+                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Category</label>
+                            <select value={editForm.category} onChange={e => setEditForm(p => ({ ...p, category: e.target.value }))} style={{ ...inputStyle, appearance: 'auto' }}>
+                                {CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                            </select>
+                        </div>
+                        <div style={{ marginBottom: 12 }}>
+                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Description</label>
+                            <input value={editForm.description} onChange={e => setEditForm(p => ({ ...p, description: e.target.value }))} style={inputStyle} placeholder="Optional description" />
+                        </div>
+                        {familyMembers.length > 0 && (
+                            <div style={{ marginBottom: 16 }}>
+                                <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                    <Users size={12} /> For Family Member
+                                </label>
+                                <select value={editForm.subprofileId} onChange={e => setEditForm(p => ({ ...p, subprofileId: e.target.value }))} style={{ ...inputStyle, appearance: 'auto' }}>
+                                    <option value="">Self (default)</option>
+                                    {familyMembers.map(m => <option key={m.id} value={m.id}>{m.name} ({m.relation})</option>)}
+                                </select>
+                            </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+                            <button onClick={() => setEditTarget(null)} style={{ padding: '10px 20px', borderRadius: 8, border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+                            <button onClick={handleEdit} disabled={saving || !editForm.title} style={{
+                                padding: '10px 20px', borderRadius: 8, border: 'none',
+                                backgroundColor: saving ? '#555' : '#E0AA3E',
+                                color: saving ? '#999' : '#000',
+                                fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer',
+                                display: 'flex', alignItems: 'center', gap: 6
+                            }}><Check size={14} /> {saving ? 'Saving...' : 'Save'}</button>
                         </div>
                     </div>
                 </div>

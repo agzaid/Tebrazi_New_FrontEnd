@@ -762,7 +762,7 @@ router.get('/:id', async (req, res) => {
 router.put('/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { title, category, description } = req.body;
+        const { title, category, description, subprofileId } = req.body;
 
         const doc = await prisma.healthDocument.findUnique({ where: { id } });
         if (!doc) return res.status(404).json({ error: 'Document not found' });
@@ -774,6 +774,7 @@ router.put('/:id', async (req, res) => {
         if (title !== undefined) updateData.title = title;
         if (category !== undefined) updateData.category = category;
         if (description !== undefined) updateData.description = description;
+        if (subprofileId !== undefined) updateData.subprofileId = subprofileId || null;
 
         const updated = await prisma.healthDocument.update({
             where: { id },
