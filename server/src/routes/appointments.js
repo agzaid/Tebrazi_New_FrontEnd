@@ -298,8 +298,6 @@ router.get('/', async (req, res) => {
             where.appointmentDate = { gte: startOfDay, lte: endOfDay };
         }
 
-        console.log('[Appointments] GET / where:', JSON.stringify(where));
-
         const appointments = await prisma.appointment.findMany({
             where,
             include: {
@@ -311,8 +309,6 @@ router.get('/', async (req, res) => {
             },
             orderBy: { appointmentDate: 'asc' }
         });
-
-        console.log('[Appointments] GET / found:', appointments.length, 'results');
 
         // Enrich with patient name for physicians and clinic staff
         if (userType === 'PHYSICIAN' || where.clinicId) {

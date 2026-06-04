@@ -315,6 +315,98 @@ router.put('/:id/reject', async (req, res) => {
 });
 
 // ============================================================================
+// ASSIGN / UNASSIGN DOCTOR TO FAMILY SUBPROFILE
+// ============================================================================
+
+/**
+ * POST /api/connections/assign-subprofile
+ * Patient assigns one of their connected doctors to a family member.
+ * Body: { physicianUserId, subprofileId }
+ */
+router.post('/assign-subprofile', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { physicianUserId, subprofileId } = req.body;
+
+        if (!physicianUserId || !subprofileId) {
+            return res.status(400).json({ error: 'physicianUserId and subprofileId are required' });
+        }
+
+        // Verify the patient owns this subprofile
+        const profile = await prisma.patientProfile.findUnique({ where: { userId } });
+        if (!profile) return res.status(400).json({ error: 'Patient profile not found' });
+
+        const subprofile = await prisma.familySubprofile.findFirst({
+            where: { id: subprofileId, patientProfileId: profile.id }
+        });
+        if (!subprofile) return res.status(404).json({ error: 'Family member not found' });
+
+        // Verify there's an accepted parent connection with this doctor
+        const parentConn = await prisma.doctorPatientConnection.findFirst({
+            where: { physicianUserId, patientUserId: userId, subprofileId: null, status: 'ACCEPTED' }
+        });
+        if (!parentConn) {
+            return res.status(400).json({ error: 'You must be connected to this doctor first' });
+        }
+
+        // Check if already assigned
+        const existing = await prisma.doctorPatientConnection.findFirst({
+            where: { physicianUserId, patientUserId: userId, subprofileId }
+        });
+        if (existing) {
+            return res.status(409).json({ error: 'This doctor is already assigned to this family member' });
+        }
+
+        const connection = await prisma.doctorPatientConnection.create({
+            data: {
+                physicianUserId,
+                patientUserId: userId,
+                subprofileId,
+                status: 'ACCEPTED',
+                initiatedBy: userId,
+                connectedAt: new Date()
+            },
+            include: {
+                physicianUser: {
+                    select: {
+                        id: true, displayName: true,
+                        physicianProfile: { select: { specialty: true } }
+                    }
+                },
+                subprofile: { select: { id: true, name: true, relation: true } }
+            }
+        });
+
+        return res.status(201).json(connection);
+    } catch (error) {
+        console.error('[Connections] Assign subprofile error:', error);
+        return res.status(500).json({ error: 'Failed to assign doctor to family member' });
+    }
+});
+
+/**
+ * DELETE /api/connections/unassign-subprofile/:subprofileId/:physicianUserId
+ * Patient removes a doctor assignment from a family member.
+ */
+router.delete('/unassign-subprofile/:subprofileId/:physicianUserId', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { subprofileId, physicianUserId } = req.params;
+
+        const conn = await prisma.doctorPatientConnection.findFirst({
+            where: { physicianUserId, patientUserId: userId, subprofileId }
+        });
+        if (!conn) return res.status(404).json({ error: 'Assignment not found' });
+
+        await prisma.doctorPatientConnection.delete({ where: { id: conn.id } });
+        return res.json({ message: 'Doctor unassigned from family member' });
+    } catch (error) {
+        console.error('[Connections] Unassign subprofile error:', error);
+        return res.status(500).json({ error: 'Failed to unassign doctor' });
+    }
+});
+
+// ============================================================================
 // REMOVE CONNECTION
 // ============================================================================
 

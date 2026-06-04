@@ -46,7 +46,9 @@ const FamilyPage = () => {
     });
 
     // PD4: Per-member doctor connections
-    const [doctorMap, setDoctorMap] = useState({});
+    const [myDoctors, setMyDoctors] = useState([]);  // parent-level accepted connections
+    const [subDoctorMap, setSubDoctorMap] = useState({});  // { subprofileId: [connections] }
+    const [addingDoctor, setAddingDoctor] = useState(null);  // subprofileId being assigned to
     // PD5: Consolidated medications state
     const [showConsolidated, setShowConsolidated] = useState(false);
     // Inline confirm remove
@@ -71,18 +73,41 @@ const FamilyPage = () => {
 
     useEffect(() => { fetchFamily(); }, [fetchFamily]);
 
-    // PD4: Fetch dashboard to get doctor-member mapping
-    useEffect(() => {
-        api.get('/patients/dashboard').then(res => {
+    // PD4: Fetch connections and split into parent-level vs subprofile-level
+    const refreshDoctorConnections = useCallback(async () => {
+        try {
+            const res = await api.get('/connections?status=ACCEPTED');
+            const all = res.data || [];
+            setMyDoctors(all.filter(c => !c.subprofileId));
             const map = {};
-            (res.data?.doctors || []).forEach(d => {
-                const key = d.forMember || 'Self';
-                if (!map[key]) map[key] = [];
-                map[key].push(d);
+            all.filter(c => c.subprofileId).forEach(c => {
+                if (!map[c.subprofileId]) map[c.subprofileId] = [];
+                map[c.subprofileId].push(c);
             });
-            setDoctorMap(map);
-        }).catch(() => {});
-    }, [members]);
+            setSubDoctorMap(map);
+        } catch { }
+    }, []);
+
+    useEffect(() => { refreshDoctorConnections(); }, [refreshDoctorConnections, members]);
+
+    const handleAssignDoctor = async (subprofileId, physicianUserId) => {
+        try {
+            await api.post('/connections/assign-subprofile', { physicianUserId, subprofileId });
+            setAddingDoctor(null);
+            refreshDoctorConnections();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to assign doctor');
+        }
+    };
+
+    const handleUnassignDoctor = async (subprofileId, physicianUserId) => {
+        try {
+            await api.delete(`/connections/unassign-subprofile/${subprofileId}/${physicianUserId}`);
+            refreshDoctorConnections();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to unassign doctor');
+        }
+    };
 
     const handleAdd = async () => {
         if (!form.name || !form.relation) {
@@ -579,14 +604,49 @@ const FamilyPage = () => {
                                             </div>
                                         </div>
 
-                                        {/* PD4: Connected Doctors */}
-                                        <div>
+                                        {/* PD4: Connected Doctors — with assign/unassign */}
+                                        <div style={{ gridColumn: '1 / -1' }}>
                                             <h4 style={{ margin: '0 0 8px', fontSize: '0.82rem', fontWeight: '600', color: '#E0AA3E', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                 <Stethoscope size={14} /> Connected Doctors
+                                                <button onClick={() => setAddingDoctor(addingDoctor === member.id ? null : member.id)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#E0AA3E', cursor: 'pointer', padding: 0 }} title="Assign a doctor"><Plus size={14} /></button>
                                             </h4>
-                                            {(doctorMap[member.name] || []).length > 0 ? (doctorMap[member.name] || []).map((doc, i) => (
-                                                <div key={i} style={{ fontSize: '0.82rem', color: 'var(--text-primary)', padding: '3px 0' }}>
-                                                    • Dr. {doc.name} <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>({doc.specialty})</span>
+
+                                            {/* Assign doctor dropdown */}
+                                            {addingDoctor === member.id && (() => {
+                                                const assignedIds = (subDoctorMap[member.id] || []).map(c => c.physicianUserId);
+                                                const available = myDoctors.filter(d => !assignedIds.includes(d.physicianUserId));
+                                                if (available.length === 0) return (
+                                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '6px 0', fontStyle: 'italic' }}>
+                                                        No additional doctors to assign. Connect with more doctors from <span style={{ color: '#E0AA3E', cursor: 'pointer' }} onClick={() => navigate('/my-doctors')}>My Doctors</span>.
+                                                    </div>
+                                                );
+                                                return (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '8px' }}>
+                                                        {available.map(doc => (
+                                                            <button key={doc.id} onClick={() => handleAssignDoctor(member.id, doc.physicianUserId)} style={{
+                                                                display: 'flex', alignItems: 'center', gap: '8px',
+                                                                padding: '6px 10px', borderRadius: '6px',
+                                                                border: '1px solid var(--border)', background: 'rgba(224,170,62,0.04)',
+                                                                color: 'var(--text-primary)', fontSize: '0.8rem',
+                                                                cursor: 'pointer', textAlign: 'left'
+                                                            }}>
+                                                                <Stethoscope size={13} style={{ color: '#E0AA3E', flexShrink: 0 }} />
+                                                                <span style={{ fontWeight: 500 }}>Dr. {doc.physicianUser?.displayName}</span>
+                                                                <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>
+                                                                    {doc.physicianUser?.physicianProfile?.specialty}
+                                                                </span>
+                                                                <Plus size={12} style={{ marginLeft: 'auto', color: '#22c55e' }} />
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                );
+                                            })()}
+
+                                            {/* Assigned doctors list */}
+                                            {(subDoctorMap[member.id] || []).length > 0 ? (subDoctorMap[member.id] || []).map(conn => (
+                                                <div key={conn.id} style={{ fontSize: '0.82rem', color: 'var(--text-primary)', padding: '3px 0', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                    • Dr. {conn.physicianUser?.displayName} <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>({conn.physicianUser?.physicianProfile?.specialty})</span>
+                                                    <button onClick={() => handleUnassignDoctor(member.id, conn.physicianUserId)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: 0, opacity: 0.5 }}><X size={11} /></button>
                                                 </div>
                                             )) : <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>No doctors connected</div>}
                                         </div>
