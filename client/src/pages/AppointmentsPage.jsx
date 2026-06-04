@@ -182,9 +182,11 @@ const AppointmentsPage = () => {
             const params = {};
             // In clinic mode, filter to that clinic's appointments
             if (isPhysician && activeClinicId) params.clinicId = activeClinicId;
+            console.log('[Appointments] Fetching with params:', params, 'activeClinicId:', activeClinicId);
             const res = await api.get('/appointments', { params });
+            console.log('[Appointments] Received:', res.data?.length, 'appointments', res.data);
             setAppointments(res.data);
-        } catch { setError('Failed to load appointments'); }
+        } catch (err) { console.error('[Appointments] Fetch error:', err); setError('Failed to load appointments'); }
         finally { setLoading(false); }
     }, [isPhysician, activeClinicId]);
 
