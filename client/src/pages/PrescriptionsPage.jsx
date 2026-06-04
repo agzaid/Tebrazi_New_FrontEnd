@@ -295,7 +295,7 @@ const PrescriptionsPage = () => {
                     <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', margin: 0 }}>
                         {isPhysician
                             ? t('prescriptions.physSubtitle', 'Manage and send prescriptions')
-                            : t('prescriptions.patSubtitle', 'Prescriptions from your doctors')}
+                            : t('prescriptions.patSubtitle', 'Prescriptions from your doctors and self-logged visits')}
                     </p>
                 </div>
                 {prescriptions.length > 0 && (
@@ -622,7 +622,7 @@ const PrescriptionsPage = () => {
                                     </div>
                                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', gap: '10px', marginTop: '2px', flexWrap: 'wrap' }}>
                                         {isPhysician && rx.patientName && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><User size={11} />{rx.patientName}</span>}
-                                        {!isPhysician && rx.physician && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Stethoscope size={11} />Dr. {rx.physician.user?.displayName}</span>}
+                                        {!isPhysician && rx.physician && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Stethoscope size={11} />{(rx.physician.user?.displayName || '').match(/^dr\.?\s/i) ? rx.physician.user?.displayName : `Dr. ${rx.physician.user?.displayName}`}</span>}
                                         <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Calendar size={11} />{new Date(rx.createdAt).toLocaleDateString()}</span>
                                     </div>
                                     {/* Drug pills preview */}
@@ -650,10 +650,12 @@ const PrescriptionsPage = () => {
                                     {rx._source !== 'EXTERNAL_VISIT' && (rx.status === 'SENT' || rx.status === 'CONFIRMED' || rx.status === 'DISPENSED') && (
                                         <button onClick={e => handleDownloadPDF(rx.id, e)} style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid var(--border)', backgroundColor: 'transparent', color: 'var(--text-primary)', fontSize: '0.73rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}><FileDown size={11} /> PDF</button>
                                     )}
-                                    {rx._source === 'EXTERNAL_VISIT' && (
-                                        <span style={{ fontSize: '0.63rem', fontWeight: 700, padding: '2px 8px', borderRadius: 8, backgroundColor: 'rgba(245,158,11,0.1)', color: '#f59e0b' }}>Self-Logged</span>
+                                    {rx._source !== 'EXTERNAL_VISIT' && (
+                                        <span style={{ fontSize: '0.68rem', fontWeight: '600', padding: '3px 9px', borderRadius: '12px', backgroundColor: `${st.color}15`, color: st.color }}>{st.label}</span>
                                     )}
-                                    <span style={{ fontSize: '0.68rem', fontWeight: '600', padding: '3px 9px', borderRadius: '12px', backgroundColor: `${st.color}15`, color: st.color }}>{st.label}</span>
+                                    {rx._source === 'EXTERNAL_VISIT' && (
+                                        <span style={{ fontSize: '0.68rem', fontWeight: '600', padding: '3px 9px', borderRadius: '12px', backgroundColor: 'rgba(245,158,11,0.12)', color: '#f59e0b' }}>Self-Logged</span>
+                                    )}
                                     {isExpanded ? <ChevronDown size={14} color="var(--text-dim)" /> : <ChevronRight size={14} color="var(--text-dim)" />}
                                 </div>
                             </div>
@@ -664,7 +666,7 @@ const PrescriptionsPage = () => {
                                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                                         <thead>
                                             <tr style={{ color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: '0.65rem' }}>
-                                                {['Drug', 'Dosage', 'Frequency', 'Duration', 'Route', ...(!isPhysician ? [''] : [])].map(h => (
+                                                {['Drug', 'Dosage', 'Frequency', 'Duration', 'Route', ...(!isPhysician && rx._source !== 'EXTERNAL_VISIT' ? [''] : [])].map(h => (
                                                     <th key={h || 'action'} style={{ textAlign: h ? 'left' : 'right', padding: '4px 8px', fontWeight: 700 }}>{h}</th>
                                                 ))}
                                             </tr>
@@ -686,7 +688,7 @@ const PrescriptionsPage = () => {
                                                             <td style={{ padding: '7px 8px', color: 'var(--text-muted)' }}>{m.frequency || '—'}</td>
                                                             <td style={{ padding: '7px 8px', color: 'var(--text-muted)' }}>{m.duration || '—'}</td>
                                                             <td style={{ padding: '7px 8px', color: 'var(--text-muted)' }}>{m.route || '—'}</td>
-                                                            {!isPhysician && (
+                                                            {!isPhysician && rx._source !== 'EXTERNAL_VISIT' && (
                                                                 <td style={{ padding: '7px 4px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                                         {/* Pill reminder bell */}
