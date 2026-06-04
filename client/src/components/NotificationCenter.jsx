@@ -10,6 +10,7 @@ const TYPE_CONFIG = {
     APPOINTMENT_CONFIRMED: { icon: Calendar, color: '#22c55e', label: 'Appointment' },
     APPOINTMENT_CANCELLED: { icon: Calendar, color: '#ef4444', label: 'Appointment' },
     APPOINTMENT_REMINDER: { icon: Calendar, color: '#f59e0b', label: 'Reminder' },
+    NEW_APPOINTMENT_REQUEST: { icon: Calendar, color: '#3b82f6', label: 'Appointment' },
     VISIT_COMPLETED: { icon: FileText, color: '#22c55e', label: 'Visit' },
     PRESCRIPTION_SENT: { icon: Pill, color: '#E0AA3E', label: 'Prescription' },
     REFILL_REQUEST: { icon: Pill, color: '#a855f7', label: 'Refill' },
@@ -56,6 +57,7 @@ const NotificationCenter = () => {
             case 'APPOINTMENT_CONFIRMED':
             case 'APPOINTMENT_CANCELLED':
             case 'APPOINTMENT_REMINDER':
+            case 'NEW_APPOINTMENT_REQUEST':
             case 'PATIENT_ARRIVED':
             case 'INTAKE_NOTE_READY':
                 navigate('/appointments');
