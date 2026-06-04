@@ -547,7 +547,7 @@ const VisitInboxPage = () => {
                                     )}
                                     {/* Edit / Delete actions */}
                                     <div style={{ display: 'flex', gap: 8, marginTop: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-                                        <button onClick={(e) => { e.stopPropagation(); navigate(`/visits?logFor=${encodeURIComponent(visit.doctorName || '')}&specialty=${encodeURIComponent(visit.specialty || '')}&clinic=${encodeURIComponent(visit.clinicName || '')}`); }} style={{
+                                        <button onClick={(e) => { e.stopPropagation(); navigate(`/visits?editId=${visit.id}`); }} style={{
                                             display: 'flex', alignItems: 'center', gap: 5, padding: '5px 14px', borderRadius: 7,
                                             border: '1px solid rgba(59,130,246,0.3)', background: 'rgba(59,130,246,0.06)',
                                             color: '#3b82f6', fontSize: '0.74rem', fontWeight: 600, cursor: 'pointer'

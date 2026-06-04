@@ -68,9 +68,10 @@ const VisitsPage = () => {
     const [externalVisits, setExternalVisits] = useState([]);
     const [showExternal, setShowExternal] = useState(false);
     const [extCreating, setExtCreating] = useState(false);
+    const [editingExternalId, setEditingExternalId] = useState(null); // null = create, string = edit
     const [extForm, setExtForm] = useState({
         doctorName: '', clinicName: '', specialty: '', visitDate: new Date().toISOString().split('T')[0],
-        chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '',
+        chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '', subprofileId: '',
         medications: []
     });
     const [extMedInput, setExtMedInput] = useState({ drugName: '', dosage: '', frequency: '', duration: '' });
@@ -98,8 +99,36 @@ const VisitsPage = () => {
                 specialty: decodeURIComponent(searchParams.get('specialty') || ''),
                 clinicName: decodeURIComponent(searchParams.get('clinic') || ''),
             }));
+            setEditingExternalId(null);
             setShowExternal(true);
-            // Clear URL params so refresh doesn't re-trigger
+            window.history.replaceState({}, '', location.pathname);
+        }
+    }, [searchParams, isPhysician]);
+
+    // Read ?editId= param to load an existing external visit for editing
+    useEffect(() => {
+        const editId = searchParams.get('editId');
+        if (editId && !isPhysician) {
+            api.get('/patients/external-visits').then(res => {
+                const ev = (res.data || []).find(v => v.id === editId);
+                if (ev) {
+                    setExtForm({
+                        doctorName: ev.doctorName || '',
+                        clinicName: ev.clinicName || '',
+                        specialty: ev.specialty || '',
+                        visitDate: ev.visitDate ? new Date(ev.visitDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                        chiefComplaint: ev.chiefComplaint || '',
+                        diagnosis: ev.diagnosis || '',
+                        notes: ev.notes || '',
+                        followUpDate: ev.followUpDate ? new Date(ev.followUpDate).toISOString().split('T')[0] : '',
+                        followUpNotes: ev.followUpNotes || '',
+                        subprofileId: ev.subprofileId || '',
+                        medications: ev.medications || [],
+                    });
+                    setEditingExternalId(editId);
+                    setShowExternal(true);
+                }
+            }).catch(() => {});
             window.history.replaceState({}, '', location.pathname);
         }
     }, [searchParams, isPhysician]);
@@ -522,9 +551,9 @@ const VisitsPage = () => {
                     border: '1px solid rgba(224,170,62,0.25)', padding: '24px', marginBottom: '20px'
                 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-                        <Globe size={18} color="#E0AA3E" />
-                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>Log External Visit</h3>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>Document a visit to a doctor who is not on Tebrazi</span>
+                        <Globe size={18} color={editingExternalId ? '#3b82f6' : '#E0AA3E'} />
+                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>{editingExternalId ? 'Edit External Visit' : 'Log External Visit'}</h3>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>{editingExternalId ? 'Update the details of your self-logged visit' : 'Document a visit to a doctor who is not on Tebrazi'}</span>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
@@ -650,7 +679,7 @@ const VisitsPage = () => {
                     </div>
 
                     <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                        <button onClick={() => { setShowExternal(false); setExtForm({ doctorName: '', clinicName: '', specialty: '', visitDate: new Date().toISOString().split('T')[0], chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '', medications: [] }); }} style={{
+                        <button onClick={() => { setShowExternal(false); setEditingExternalId(null); setExtForm({ doctorName: '', clinicName: '', specialty: '', visitDate: new Date().toISOString().split('T')[0], chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '', subprofileId: '', medications: [] }); }} style={{
                             padding: '10px 20px', borderRadius: '8px', border: '1px solid var(--border)',
                             background: 'none', color: 'var(--text-primary)', fontWeight: '600', cursor: 'pointer'
                         }}>Cancel</button>
@@ -658,15 +687,22 @@ const VisitsPage = () => {
                             if (!extForm.doctorName.trim()) { setError('Doctor name is required'); return; }
                             setExtCreating(true);
                             try {
-                                await api.post('/patients/external-visits', {
+                                const payload = {
                                     ...extForm,
                                     visitDate: extForm.visitDate || undefined,
                                     followUpDate: extForm.followUpDate || undefined,
                                     subprofileId: extForm.subprofileId || undefined,
                                     medications: extForm.medications.length > 0 ? extForm.medications : undefined
-                                });
-                                toast.success(`Visit with ${extForm.doctorName} saved successfully!`);
+                                };
+                                if (editingExternalId) {
+                                    await api.put(`/patients/external-visits/${editingExternalId}`, payload);
+                                    toast.success(`Visit with ${extForm.doctorName} updated!`);
+                                } else {
+                                    await api.post('/patients/external-visits', payload);
+                                    toast.success(`Visit with ${extForm.doctorName} saved successfully!`);
+                                }
                                 setShowExternal(false);
+                                setEditingExternalId(null);
                                 setExtForm({ doctorName: '', clinicName: '', specialty: '', visitDate: new Date().toISOString().split('T')[0], chiefComplaint: '', diagnosis: '', notes: '', followUpDate: '', followUpNotes: '', subprofileId: '', medications: [] });
                                 navigate('/visit-inbox');
                             } catch (err) { setError(err.response?.data?.error || 'Failed to save visit'); }
@@ -676,7 +712,7 @@ const VisitsPage = () => {
                             backgroundColor: '#E0AA3E', color: '#000', fontWeight: '600',
                             cursor: extCreating ? 'not-allowed' : 'pointer', opacity: extCreating ? 0.7 : 1,
                             display: 'flex', alignItems: 'center', gap: 6
-                        }}><Save size={14} /> {extCreating ? 'Saving...' : 'Save Visit Record'}</button>
+                        }}><Save size={14} /> {extCreating ? 'Saving...' : editingExternalId ? 'Update Visit' : 'Save Visit Record'}</button>
                     </div>
                 </div>
             )}
