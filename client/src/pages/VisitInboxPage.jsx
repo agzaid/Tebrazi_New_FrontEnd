@@ -3,9 +3,11 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import {
     FileText, Calendar, Stethoscope, ChevronRight, Download,
     Inbox, CheckCircle, Clock, ClipboardList, Pill, FlaskConical,
-    Eye, Filter, AlertCircle, Search, X, Users, FilePlus, PenLine
+    Eye, Filter, AlertCircle, Search, X, Users, FilePlus, PenLine,
+    Trash2, Edit3, ChevronDown, Briefcase
 } from 'lucide-react';
 import api from '../services/api';
+import toast from '../utils/toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 
 /**
@@ -28,6 +30,8 @@ const VisitInboxPage = () => {
     const [memberFilter, setMemberFilter] = useState(null);
     // External visits
     const [externalVisits, setExternalVisits] = useState([]);
+    // Expanded external visit details
+    const [expandedExternal, setExpandedExternal] = useState(null);
 
     // PC3: Read/Unread tracking via localStorage
     const [readSet, setReadSet] = useState(() => {
@@ -133,6 +137,19 @@ const VisitInboxPage = () => {
         }
     };
 
+    // Delete external visit
+    const handleDeleteExternal = async (e, evId) => {
+        e.stopPropagation();
+        if (!window.confirm('Delete this self-logged visit? This cannot be undone.')) return;
+        try {
+            await api.delete(`/patients/external-visits/${evId}`);
+            toast.success('Visit deleted');
+            fetchVisits();
+        } catch {
+            toast.error('Failed to delete visit');
+        }
+    };
+
     if (loading) return <LoadingSpinner message="Loading your visit inbox..." />;
 
     return (
@@ -144,7 +161,7 @@ const VisitInboxPage = () => {
                     <h1 style={{ fontSize: '1.75rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0, flex: 1 }}>
                         Visit Inbox
                     </h1>
-                    <button onClick={() => navigate('/visits')} style={{
+                    <button onClick={() => navigate('/connections')} style={{
                         display: 'flex', alignItems: 'center', gap: '6px',
                         padding: '8px 18px', borderRadius: '10px', border: 'none',
                         background: '#E0AA3E', color: '#000', fontSize: '0.85rem',
@@ -303,8 +320,8 @@ const VisitInboxPage = () => {
                                 e.currentTarget.style.transform = 'none';
                             }}
                         >
-                            {/* PC3: Unread dot indicator */}
-                            {!readSet.has(visit.id) && (
+                            {/* PC3: Unread dot indicator — only for clinical visits */}
+                            {!visit._isExternal && !readSet.has(visit.id) && (
                                 <div style={{
                                     position: 'absolute', top: '12px', left: '8px',
                                     width: '8px', height: '8px', borderRadius: '50%',
@@ -442,7 +459,8 @@ const VisitInboxPage = () => {
                                     )}
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    {hasRx && (
+                                    {/* Rx PDF — only for clinical visits */}
+                                    {hasRx && !visit._isExternal && (
                                         <button
                                             onClick={(e) => handleDownloadRx(e, visit.id)}
                                             style={{
@@ -457,17 +475,95 @@ const VisitInboxPage = () => {
                                             <Download size={12} /> Rx PDF
                                         </button>
                                     )}
-                                    <button style={{
-                                        display: 'flex', alignItems: 'center', gap: '4px',
-                                        padding: '4px 10px', borderRadius: '6px',
-                                        border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
-                                        color: '#E0AA3E', fontSize: '0.72rem',
-                                        cursor: 'pointer', fontWeight: '600'
-                                    }}>
-                                        <Eye size={12} /> View Details
-                                    </button>
+                                    {/* View Details — clinical visits navigate, external expand inline */}
+                                    {visit._isExternal ? (
+                                        <button onClick={(e) => { e.stopPropagation(); setExpandedExternal(expandedExternal === visit.id ? null : visit.id); }} style={{
+                                            display: 'flex', alignItems: 'center', gap: '4px',
+                                            padding: '4px 10px', borderRadius: '6px',
+                                            border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
+                                            color: '#E0AA3E', fontSize: '0.72rem',
+                                            cursor: 'pointer', fontWeight: '600'
+                                        }}>
+                                            {expandedExternal === visit.id ? <ChevronDown size={12} /> : <Eye size={12} />}
+                                            {expandedExternal === visit.id ? 'Collapse' : 'View Details'}
+                                        </button>
+                                    ) : (
+                                        <button onClick={(e) => { e.stopPropagation(); markAsRead(visit.id); navigate(`/visits/${visit.id}`); }} style={{
+                                            display: 'flex', alignItems: 'center', gap: '4px',
+                                            padding: '4px 10px', borderRadius: '6px',
+                                            border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
+                                            color: '#E0AA3E', fontSize: '0.72rem',
+                                            cursor: 'pointer', fontWeight: '600'
+                                        }}>
+                                            <Eye size={12} /> View Details
+                                        </button>
+                                    )}
                                 </div>
                             </div>
+
+                            {/* Expanded details for external visits */}
+                            {visit._isExternal && expandedExternal === visit.id && (
+                                <div style={{ marginTop: '12px', padding: '14px 16px', borderRadius: '10px', backgroundColor: 'rgba(0,0,0,0.15)', border: '1px solid var(--border)' }}>
+                                    {/* Diagnosis */}
+                                    {visit.diagnosis?.length > 0 && visit.diagnosis[0] && (
+                                        <div style={{ marginBottom: '10px' }}>
+                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Diagnosis</div>
+                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>{visit.diagnosis.join(', ')}</div>
+                                        </div>
+                                    )}
+                                    {/* Notes */}
+                                    {visit.notes && (
+                                        <div style={{ marginBottom: '10px' }}>
+                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Notes</div>
+                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{visit.notes}</div>
+                                        </div>
+                                    )}
+                                    {/* Medications */}
+                                    {visit.medications && visit.medications.length > 0 && (
+                                        <div style={{ marginBottom: '10px' }}>
+                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Medications</div>
+                                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                                {visit.medications.map((m, i) => (
+                                                    <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 8, backgroundColor: 'rgba(34,197,94,0.06)', border: '1px solid rgba(34,197,94,0.15)', fontSize: '0.78rem', color: 'var(--text-primary)' }}>
+                                                        <Pill size={11} color="#22c55e" />
+                                                        <strong>{m.drugName}</strong>
+                                                        {m.dosage && <span style={{ color: 'var(--text-muted)' }}>{m.dosage}</span>}
+                                                        {m.frequency && <span style={{ color: 'var(--text-dim)' }}>· {m.frequency}</span>}
+                                                        {m.duration && <span style={{ color: 'var(--text-dim)' }}>· {m.duration}</span>}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {/* Follow-up info */}
+                                    {visit.followUpDate && (
+                                        <div style={{ marginBottom: '10px' }}>
+                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Follow-up</div>
+                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                                                {new Date(visit.followUpDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                                                {visit.followUpNotes && <span style={{ color: 'var(--text-muted)', marginLeft: 6 }}>— {visit.followUpNotes}</span>}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {/* Edit / Delete actions */}
+                                    <div style={{ display: 'flex', gap: 8, marginTop: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                                        <button onClick={(e) => { e.stopPropagation(); navigate(`/visits?logFor=${encodeURIComponent(visit.doctorName || '')}&specialty=${encodeURIComponent(visit.specialty || '')}&clinic=${encodeURIComponent(visit.clinicName || '')}`); }} style={{
+                                            display: 'flex', alignItems: 'center', gap: 5, padding: '5px 14px', borderRadius: 7,
+                                            border: '1px solid rgba(59,130,246,0.3)', background: 'rgba(59,130,246,0.06)',
+                                            color: '#3b82f6', fontSize: '0.74rem', fontWeight: 600, cursor: 'pointer'
+                                        }}>
+                                            <Edit3 size={12} /> Edit Visit
+                                        </button>
+                                        <button onClick={(e) => handleDeleteExternal(e, visit.id)} style={{
+                                            display: 'flex', alignItems: 'center', gap: 5, padding: '5px 14px', borderRadius: 7,
+                                            border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.06)',
+                                            color: '#ef4444', fontSize: '0.74rem', fontWeight: 600, cursor: 'pointer'
+                                        }}>
+                                            <Trash2 size={12} /> Delete
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     );
                 })}
