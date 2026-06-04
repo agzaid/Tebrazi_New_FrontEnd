@@ -87,7 +87,6 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
         { id: 'appointments', label: t('nav.appointments', 'Appointments'), path: '/appointments', icon: Calendar },
         { id: 'waiting-room', label: t('nav.waitingRoom', 'Waiting Room'), path: '/waiting-room', icon: Clock },
         { id: 'visits', label: t('nav.visitHistory', 'Visit Inbox'), path: '/visit-inbox', icon: FileText },
-        { id: 'log-visit', label: t('nav.logVisit', 'Log Visit'), path: '/visits', icon: FilePlus },
         { id: 'prescriptions', label: t('nav.prescriptions', 'Prescriptions'), path: '/prescriptions', icon: Pill },
         { id: 'telemedicine', label: t('nav.telemedicine', 'Telemedicine'), path: '/telemedicine', icon: Video },
         { id: 'messages', label: t('nav.messages', 'Messages'), path: '/messages', icon: MessageSquare },

@@ -85,6 +85,22 @@ const VisitsPage = () => {
         if (patientParam) setSearchQuery(decodeURIComponent(patientParam));
     }, [searchParams]);
 
+    // Read ?logFor= param to auto-open and pre-fill external visit form
+    useEffect(() => {
+        const logFor = searchParams.get('logFor');
+        if (logFor && !isPhysician) {
+            setExtForm(prev => ({
+                ...prev,
+                doctorName: decodeURIComponent(logFor),
+                specialty: decodeURIComponent(searchParams.get('specialty') || ''),
+                clinicName: decodeURIComponent(searchParams.get('clinic') || ''),
+            }));
+            setShowExternal(true);
+            // Clear URL params so refresh doesn't re-trigger
+            window.history.replaceState({}, '', location.pathname);
+        }
+    }, [searchParams, isPhysician]);
+
     // Handle navigate(..., { state: { openNewVisit, clinicPatientId, clinicPatientName } })
     // sent from PatientFilePage "Start Visit" button
     useEffect(() => {

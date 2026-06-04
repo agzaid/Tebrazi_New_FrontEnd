@@ -6,7 +6,7 @@ import {
     Mail, Phone, MoreHorizontal, Trash2, Pin, Tag as TagIcon, FilterX,
     Stethoscope, Shield, Calendar, ClipboardList, MessageSquare, Pill,
     Heart, AlertCircle, ArrowUpDown, LayoutList, LayoutGrid, ChevronRight, MapPin, Building2, Share2,
-    Globe, Save, Edit3
+    Globe, Save, Edit3, FilePlus
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -1288,6 +1288,11 @@ const ConnectionsPage = () => {
                                                     border: '1px solid rgba(224,170,62,0.25)', background: 'rgba(224,170,62,0.08)',
                                                     color: '#E0AA3E', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
                                                 }}><Calendar size={12} /> Book Appointment</button>
+                                                <button onClick={(e) => { e.stopPropagation(); navigate(`/visits?logFor=${encodeURIComponent(other?.displayName || '')}&specialty=${encodeURIComponent(other?.physicianProfile?.specialty || '')}`); }} style={{
+                                                    display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px',
+                                                    border: '1px solid rgba(34,197,94,0.25)', background: 'rgba(34,197,94,0.08)',
+                                                    color: '#22c55e', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
+                                                }}><FilePlus size={12} /> Log Visit</button>
                                                 <button onClick={(e) => { e.stopPropagation(); navigate(`/messages?userId=${conn.physicianUserId}`); }} style={{
                                                     display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px',
                                                     border: '1px solid rgba(59,130,246,0.25)', background: 'rgba(59,130,246,0.08)',
@@ -1430,6 +1435,14 @@ const ConnectionsPage = () => {
 
                                 {/* Actions */}
                                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                                    <button onClick={() => navigate(`/visits?logFor=${encodeURIComponent(doc.name)}&specialty=${encodeURIComponent(doc.specialty || '')}&clinic=${encodeURIComponent(doc.clinicName || '')}`)} style={{
+                                        display: 'flex', alignItems: 'center', gap: 3, padding: '5px 10px',
+                                        borderRadius: 6, border: '1px solid rgba(34,197,94,0.25)',
+                                        background: 'rgba(34,197,94,0.08)', color: '#22c55e', fontSize: '0.72rem',
+                                        fontWeight: 600, cursor: 'pointer'
+                                    }}>
+                                        <FilePlus size={11} /> Log Visit
+                                    </button>
                                     <button onClick={() => {
                                         setEditingExtDoc(doc.id);
                                         setExtDocForm({ name: doc.name, specialty: doc.specialty || '', clinicName: doc.clinicName || '', phone: doc.phone || '', email: doc.email || '', address: doc.address || '', notes: doc.notes || '' });
