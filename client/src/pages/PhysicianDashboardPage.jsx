@@ -359,7 +359,7 @@ const PhysicianDashboardPage = () => {
 
             {/* Shared documents alert */}
             {sharedDocsCount > 0 && (
-                <div onClick={() => navigate('/patients')} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderRadius: 10, backgroundColor: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.2)', marginBottom: 12, cursor: 'pointer' }}>
+                <div onClick={() => navigate('/shared-documents')} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderRadius: 10, backgroundColor: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.2)', marginBottom: 12, cursor: 'pointer' }}>
                     <Share2 size={15} color="#a855f7" />
                     <span style={{ fontSize: '0.82rem', color: '#a855f7', fontWeight: 600 }}>{sharedDocsCount} new document{sharedDocsCount > 1 ? 's' : ''} shared by patient{sharedDocsCount > 1 ? 's' : ''}</span>
                     <ChevronRight size={14} color="#a855f7" style={{ marginLeft: 'auto' }} />
