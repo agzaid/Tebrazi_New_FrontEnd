@@ -1,9 +1,24 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { MessageSquare, Send, ArrowLeft, Phone, Smartphone, CheckCheck, Check, AlertCircle, ChevronDown, Plus, Search, X, ExternalLink, Zap, Archive, AlertTriangle, ArrowUpDown, Clock, Sparkles, Loader2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { MessageSquare, Send, ArrowLeft, Phone, Smartphone, CheckCheck, Check, AlertCircle, ChevronDown, Plus, Search, X, ExternalLink, Zap, Archive, AlertTriangle, ArrowUpDown, Clock, Sparkles, Loader2, Paperclip, FileText, Download, FolderOpen, Image } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import toast from '../utils/toast';
+
+function formatFileSize(bytes) {
+    if (!bytes) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getFileIcon(type) {
+    if (!type) return '📄';
+    if (type.startsWith('image/')) return '🖼️';
+    if (type === 'application/pdf') return '📕';
+    if (type.includes('word')) return '📝';
+    return '📄';
+}
 
 // Channel config
 const CHANNEL_CONFIG = {
@@ -37,6 +52,7 @@ const PHYSICIAN_TEMPLATES = [
 
 const MessagesPage = () => {
     const navigate = useNavigate();
+    const location = useLocation();
     const [conversations, setConversations] = useState([]);
     const [activeChat, setActiveChat] = useState(null);
     const [messages, setMessages] = useState([]);
@@ -53,8 +69,18 @@ const MessagesPage = () => {
     const chatEndRef = useRef(null);
     const channelPickerRef = useRef(null);  // P0
     const templateRef = useRef(null);        // P0
+    const attachMenuRef = useRef(null);      // Attachment menu ref
+    const fileInputRef = useRef(null);       // Hidden file input
     const currentUserId = (() => { try { return JSON.parse(localStorage.getItem('user'))?.id; } catch { return null; } })();
     const userType = (() => { try { return JSON.parse(localStorage.getItem('user'))?.userType; } catch { return null; } })();
+    // File attachment state
+    const [attachedFile, setAttachedFile] = useState(null);      // File object for upload
+    const [attachedDoc, setAttachedDoc] = useState(null);        // Health Vault doc reference
+    const [showAttachMenu, setShowAttachMenu] = useState(false);  // Attachment popover
+    const [showVaultPicker, setShowVaultPicker] = useState(false); // Health Vault picker modal
+    const [vaultDocs, setVaultDocs] = useState([]);
+    const [vaultLoading, setVaultLoading] = useState(false);
+    const [vaultSearch, setVaultSearch] = useState('');
     const isPhysician = userType === 'PHYSICIAN';
 
     // A1: Conversation search
@@ -98,16 +124,27 @@ const MessagesPage = () => {
         return () => window.removeEventListener('resize', onResize);
     }, []);
 
-    // P0: Click-outside dismiss for channel picker + template popup
+    // P0: Click-outside dismiss for channel picker + template popup + attach menu
     useEffect(() => {
-        if (!showChannelPicker && !showTemplates) return;
+        if (!showChannelPicker && !showTemplates && !showAttachMenu) return;
         const handler = (e) => {
             if (showChannelPicker && channelPickerRef.current && !channelPickerRef.current.contains(e.target)) setShowChannelPicker(false);
             if (showTemplates && templateRef.current && !templateRef.current.contains(e.target)) setShowTemplates(false);
+            if (showAttachMenu && attachMenuRef.current && !attachMenuRef.current.contains(e.target)) setShowAttachMenu(false);
         };
         document.addEventListener('mousedown', handler);
         return () => document.removeEventListener('mousedown', handler);
-    }, [showChannelPicker, showTemplates]);
+    }, [showChannelPicker, showTemplates, showAttachMenu]);
+
+    // Handle incoming attachDocument from Health Vault navigation
+    useEffect(() => {
+        if (location.state?.attachDocument) {
+            const doc = location.state.attachDocument;
+            setAttachedDoc(doc);
+            // Clear the location state so it doesn't persist on refresh
+            window.history.replaceState({}, document.title);
+        }
+    }, [location.state]);
 
     // Fetch conversations
     const fetchConversations = useCallback(async () => {
@@ -277,26 +314,77 @@ const MessagesPage = () => {
     }, [activeChat, channels]);
 
     const handleSend = async () => {
-        if (!input.trim() || !activeChat) return;
+        if ((!input.trim() && !attachedFile && !attachedDoc) || !activeChat) return;
         setSending(true);
         try {
-            const payload = { content: input.trim(), channel: selectedChannel };
-
-            // Determine if it's a clinic patient or app user
-            if (activeChat.clinicPatientId) {
-                payload.clinicPatientId = activeChat.clinicPatientId;
+            let res;
+            if (attachedFile) {
+                // Send with file upload using FormData
+                const formData = new FormData();
+                formData.append('file', attachedFile);
+                if (input.trim()) formData.append('content', input.trim());
+                else formData.append('content', `📎 ${attachedFile.name}`);
+                formData.append('channel', selectedChannel);
+                if (activeChat.clinicPatientId) {
+                    formData.append('clinicPatientId', activeChat.clinicPatientId);
+                } else {
+                    formData.append('receiverUserId', activeChat.otherUser?.id);
+                }
+                res = await api.post('/messages', formData, {
+                    headers: { 'Content-Type': 'multipart/form-data' }
+                });
+            } else if (attachedDoc) {
+                // Send Health Vault doc as attachment — download and re-upload the file
+                const token = localStorage.getItem('token');
+                const dlRes = await fetch(`/api/health-vault/${attachedDoc.id}/download`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (dlRes.ok) {
+                    const blob = await dlRes.blob();
+                    const fileName = attachedDoc.title + (attachedDoc.fileUrl ? attachedDoc.fileUrl.substring(attachedDoc.fileUrl.lastIndexOf('.')) : '.pdf');
+                    const file = new File([blob], fileName, { type: blob.type });
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    if (input.trim()) formData.append('content', input.trim());
+                    else formData.append('content', `📎 ${attachedDoc.title}`);
+                    formData.append('channel', selectedChannel);
+                    if (activeChat.clinicPatientId) {
+                        formData.append('clinicPatientId', activeChat.clinicPatientId);
+                    } else {
+                        formData.append('receiverUserId', activeChat.otherUser?.id);
+                    }
+                    res = await api.post('/messages', formData, {
+                        headers: { 'Content-Type': 'multipart/form-data' }
+                    });
+                } else {
+                    // Fallback: send as text message with doc info
+                    const payload = {
+                        content: input.trim() || `📎 ${attachedDoc.title}`,
+                        channel: selectedChannel
+                    };
+                    if (activeChat.clinicPatientId) payload.clinicPatientId = activeChat.clinicPatientId;
+                    else payload.receiverUserId = activeChat.otherUser?.id;
+                    res = await api.post('/messages', payload);
+                }
             } else {
-                payload.receiverUserId = activeChat.otherUser?.id;
+                // Normal text message
+                const payload = { content: input.trim(), channel: selectedChannel };
+                if (activeChat.clinicPatientId) {
+                    payload.clinicPatientId = activeChat.clinicPatientId;
+                } else {
+                    payload.receiverUserId = activeChat.otherUser?.id;
+                }
+                res = await api.post('/messages', payload);
             }
 
-            const res = await api.post('/messages', payload);
-
             // Show simulated warning
-            if (res.data?.externalResult?.simulated) {
+            if (res?.data?.externalResult?.simulated) {
                 console.log('[Messages] Twilio not configured — message simulated');
             }
 
             setInput('');
+            setAttachedFile(null);
+            setAttachedDoc(null);
             msgPollRef.current = 3000; // P7: Reset poll speed on send
             fetchMessages(activeChat.otherUser?.id);
         } catch (err) {
@@ -486,6 +574,8 @@ const MessagesPage = () => {
                         ) : messages.map(m => {
                             const isMine = m.senderUserId === currentUserId;
                             const ch = CHANNEL_CONFIG[m.channel] || CHANNEL_CONFIG.IN_APP;
+                            const hasAttachment = m.attachmentUrl;
+                            const isImage = m.attachmentType?.startsWith('image/');
                             return (
                                 <div key={m.id} style={{ display: 'flex', justifyContent: isMine ? 'flex-end' : 'flex-start' }}>
                                     <div style={{
@@ -505,9 +595,67 @@ const MessagesPage = () => {
                                                 {ch.icon} {ch.label}
                                             </div>
                                         )}
-                                        <div style={{ fontSize: '0.85rem', color: m.deliveryStatus === 'deleted' ? 'var(--text-dim)' : 'var(--text-primary)', lineHeight: '1.4', whiteSpace: 'pre-wrap', fontStyle: m.deliveryStatus === 'deleted' ? 'italic' : 'normal' }}>
-                                            {m.content}
-                                        </div>
+                                        {/* File attachment card */}
+                                        {hasAttachment && (
+                                            <div style={{
+                                                display: 'flex', alignItems: 'center', gap: '10px',
+                                                padding: '10px 12px', borderRadius: '8px',
+                                                background: isMine ? 'rgba(224,170,62,0.08)' : 'var(--bg-page)',
+                                                border: '1px solid var(--border)',
+                                                marginBottom: m.content && !m.content.startsWith('📎') ? '8px' : '0',
+                                                cursor: 'pointer'
+                                            }} onClick={() => {
+                                                const a = document.createElement('a');
+                                                a.href = m.attachmentUrl;
+                                                a.download = m.attachmentName || 'download';
+                                                a.target = '_blank';
+                                                document.body.appendChild(a);
+                                                a.click();
+                                                a.remove();
+                                            }}>
+                                                {isImage ? (
+                                                    <div style={{
+                                                        width: '42px', height: '42px', borderRadius: '8px',
+                                                        overflow: 'hidden', flexShrink: 0, background: 'var(--bg-page)'
+                                                    }}>
+                                                        <img src={m.attachmentUrl} alt="" style={{
+                                                            width: '100%', height: '100%', objectFit: 'cover'
+                                                        }} />
+                                                    </div>
+                                                ) : (
+                                                    <div style={{
+                                                        width: '42px', height: '42px', borderRadius: '8px',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                        background: 'rgba(224,170,62,0.1)', flexShrink: 0
+                                                    }}>
+                                                        <span style={{ fontSize: '1.2rem' }}>{getFileIcon(m.attachmentType)}</span>
+                                                    </div>
+                                                )}
+                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                    <div style={{
+                                                        fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)',
+                                                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                                                    }}>{m.attachmentName || 'File'}</div>
+                                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                                        {formatFileSize(m.attachmentSize)}
+                                                        {m.attachmentType && ` · ${m.attachmentType.split('/').pop().toUpperCase()}`}
+                                                    </div>
+                                                </div>
+                                                <Download size={16} color="#E0AA3E" style={{ flexShrink: 0 }} />
+                                            </div>
+                                        )}
+                                        {/* Text content — hide if it's just the auto-generated 📎 prefix */}
+                                        {m.content && !(hasAttachment && m.content.startsWith('📎')) && (
+                                            <div style={{ fontSize: '0.85rem', color: m.deliveryStatus === 'deleted' ? 'var(--text-dim)' : 'var(--text-primary)', lineHeight: '1.4', whiteSpace: 'pre-wrap', fontStyle: m.deliveryStatus === 'deleted' ? 'italic' : 'normal', marginTop: hasAttachment ? '6px' : 0 }}>
+                                                {m.content}
+                                            </div>
+                                        )}
+                                        {/* Show content if no attachment */}
+                                        {!hasAttachment && (
+                                            <div style={{ fontSize: '0.85rem', color: m.deliveryStatus === 'deleted' ? 'var(--text-dim)' : 'var(--text-primary)', lineHeight: '1.4', whiteSpace: 'pre-wrap', fontStyle: m.deliveryStatus === 'deleted' ? 'italic' : 'normal' }}>
+                                                {m.content}
+                                            </div>
+                                        )}
                                         <div style={{ fontSize: '0.6rem', color: 'var(--text-dim)', marginTop: '4px', textAlign: isMine ? 'right' : 'left', display: 'flex', alignItems: 'center', gap: '2px', justifyContent: isMine ? 'flex-end' : 'flex-start' }}>
                                             {timeLabel(m.createdAt)}
                                             {isMine && <DeliveryBadge status={m.deliveryStatus} channel={m.channel} />}
@@ -543,6 +691,37 @@ const MessagesPage = () => {
                                 >{s}</button>
                             ))}
                             <button onClick={() => setAiSuggestions([])} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '2px' }}><X size={12} /></button>
+                        </div>
+                    )}
+
+                    {/* Attachment Preview Strip */}
+                    {(attachedFile || attachedDoc) && (
+                        <div style={{
+                            padding: '8px 16px', borderTop: '1px solid var(--border)',
+                            display: 'flex', alignItems: 'center', gap: '10px',
+                            background: 'rgba(224,170,62,0.04)'
+                        }}>
+                            <div style={{
+                                width: '36px', height: '36px', borderRadius: '8px',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                background: 'rgba(224,170,62,0.1)', flexShrink: 0
+                            }}>
+                                <span style={{ fontSize: '1.1rem' }}>{getFileIcon(attachedFile?.type || attachedDoc?.fileType)}</span>
+                            </div>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {attachedFile?.name || attachedDoc?.title || 'File'}
+                                </div>
+                                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                    {attachedFile ? formatFileSize(attachedFile.size) : formatFileSize(attachedDoc?.fileSize)}
+                                    {attachedDoc && ' · From Health Vault'}
+                                </div>
+                            </div>
+                            <button onClick={() => { setAttachedFile(null); setAttachedDoc(null); }} style={{
+                                background: 'none', border: '1px solid var(--border)', borderRadius: '6px',
+                                color: 'var(--text-dim)', cursor: 'pointer', padding: '4px 6px',
+                                display: 'flex', alignItems: 'center'
+                            }}><X size={14} /></button>
                         </div>
                     )}
 
@@ -607,9 +786,80 @@ const MessagesPage = () => {
                             )}
                         </div>
 
+                        {/* 📎 Attachment button */}
+                        <div ref={attachMenuRef} style={{ position: 'relative' }}>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.txt,.dcm"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                        if (file.size > 25 * 1024 * 1024) {
+                                            toast.error('File size exceeds 25 MB limit');
+                                            return;
+                                        }
+                                        setAttachedFile(file);
+                                        setAttachedDoc(null);
+                                        setShowAttachMenu(false);
+                                    }
+                                    e.target.value = '';
+                                }}
+                                style={{ display: 'none' }}
+                            />
+                            <button
+                                onClick={() => setShowAttachMenu(!showAttachMenu)}
+                                title="Attach file"
+                                style={{
+                                    width: '40px', height: '40px', borderRadius: '10px',
+                                    border: '1px solid var(--border)',
+                                    backgroundColor: (attachedFile || attachedDoc) ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
+                                    color: (attachedFile || attachedDoc) ? '#E0AA3E' : 'var(--text-muted)',
+                                    cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                                }}
+                            >
+                                <Paperclip size={18} />
+                            </button>
+                            {showAttachMenu && (
+                                <div style={{
+                                    position: 'absolute', bottom: '100%', left: 0, marginBottom: 6,
+                                    width: 200, backgroundColor: 'var(--bg-surface)',
+                                    border: '1px solid var(--border)', borderRadius: 12,
+                                    overflow: 'hidden', boxShadow: '0 8px 24px rgba(0,0,0,0.2)', zIndex: 20
+                                }}>
+                                    <button onClick={() => { fileInputRef.current?.click(); setShowAttachMenu(false); }} style={{
+                                        width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+                                        padding: '12px 16px', border: 'none', background: 'none',
+                                        color: 'var(--text-primary)', fontSize: '0.85rem', cursor: 'pointer',
+                                        textAlign: 'left', borderBottom: '1px solid var(--border)', transition: 'background 100ms'
+                                    }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(224,170,62,0.05)'}
+                                       onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                                        <FileText size={16} color="#E0AA3E" /> Upload File
+                                    </button>
+                                    {!isPhysician && (
+                                        <button onClick={() => {
+                                            setShowAttachMenu(false);
+                                            setShowVaultPicker(true);
+                                            setVaultLoading(true);
+                                            api.get('/health-vault').then(r => setVaultDocs(r.data || [])).catch(() => setVaultDocs([]));
+                                            setVaultLoading(false);
+                                        }} style={{
+                                            width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+                                            padding: '12px 16px', border: 'none', background: 'none',
+                                            color: 'var(--text-primary)', fontSize: '0.85rem', cursor: 'pointer',
+                                            textAlign: 'left', transition: 'background 100ms'
+                                        }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(224,170,62,0.05)'}
+                                           onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                                            <FolderOpen size={16} color="#3b82f6" /> From Health Vault
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
                         <input
                             value={input} onChange={e => setInput(e.target.value)} onKeyDown={handleKeyDown}
-                            placeholder={`Type a ${CHANNEL_CONFIG[selectedChannel]?.label || ''} message...`}
+                            placeholder={attachedFile || attachedDoc ? 'Add a message (optional)...' : `Type a ${CHANNEL_CONFIG[selectedChannel]?.label || ''} message...`}
                             style={{ flex: 1, padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.88rem', outline: 'none' }}
                         />
                         {/* A2: Quick reply templates (physician only) */}
@@ -651,7 +901,7 @@ const MessagesPage = () => {
                                 {loadingSuggestions ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <Sparkles size={16} />}
                             </button>
                         )}
-                        <button onClick={handleSend} disabled={!input.trim() || sending} style={{ width: '40px', height: '40px', borderRadius: '10px', border: 'none', backgroundColor: input.trim() ? (CHANNEL_CONFIG[selectedChannel]?.color || '#E0AA3E') : 'var(--border)', color: input.trim() ? '#fff' : 'var(--text-dim)', cursor: input.trim() ? 'pointer' : 'default', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Send size={18} /></button>
+                        <button onClick={handleSend} disabled={(!input.trim() && !attachedFile && !attachedDoc) || sending} style={{ width: '40px', height: '40px', borderRadius: '10px', border: 'none', backgroundColor: (input.trim() || attachedFile || attachedDoc) ? (CHANNEL_CONFIG[selectedChannel]?.color || '#E0AA3E') : 'var(--border)', color: (input.trim() || attachedFile || attachedDoc) ? '#fff' : 'var(--text-dim)', cursor: (input.trim() || attachedFile || attachedDoc) ? 'pointer' : 'default', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Send size={18} /></button>
                     </div>
                 </div>
             ) : (
@@ -669,6 +919,102 @@ const MessagesPage = () => {
                         </button>
                     </div>
                 </div>
+            )}
+
+            {/* ===== Health Vault Picker Modal ===== */}
+            {showVaultPicker && (
+                <>
+                    <div onClick={() => { setShowVaultPicker(false); setVaultSearch(''); }} style={{
+                        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                        backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)', zIndex: 998
+                    }} />
+                    <div style={{
+                        position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+                        width: '500px', maxWidth: '95vw', maxHeight: '600px', backgroundColor: 'var(--bg-surface)',
+                        borderRadius: '16px', border: '1px solid var(--border)',
+                        boxShadow: '0 16px 48px rgba(0,0,0,0.3)', zIndex: 999,
+                        display: 'flex', flexDirection: 'column', overflow: 'hidden'
+                    }}>
+                        <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '700', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <FolderOpen size={18} color="#3b82f6" /> Select from Health Vault
+                            </h3>
+                            <button onClick={() => { setShowVaultPicker(false); setVaultSearch(''); }} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px' }}>
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--border)' }}>
+                            <div style={{ position: 'relative' }}>
+                                <Search size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
+                                <input
+                                    value={vaultSearch}
+                                    onChange={e => setVaultSearch(e.target.value)}
+                                    placeholder="Search documents..."
+                                    autoFocus
+                                    style={{
+                                        width: '100%', padding: '10px 14px 10px 36px', borderRadius: '10px',
+                                        border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)',
+                                        color: 'var(--text-primary)', fontSize: '0.85rem', outline: 'none', boxSizing: 'border-box'
+                                    }}
+                                />
+                            </div>
+                        </div>
+                        <div style={{ flex: 1, overflow: 'auto', padding: '8px 0' }}>
+                            {vaultLoading ? (
+                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading documents...</div>
+                            ) : (() => {
+                                const filtered = vaultDocs.filter(d =>
+                                    !vaultSearch || d.title?.toLowerCase().includes(vaultSearch.toLowerCase()) ||
+                                    d.description?.toLowerCase().includes(vaultSearch.toLowerCase())
+                                );
+                                if (filtered.length === 0) return (
+                                    <div style={{ textAlign: 'center', padding: '2rem' }}>
+                                        <FolderOpen size={32} color="var(--text-dim)" style={{ marginBottom: 8 }} />
+                                        <div style={{ fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+                                            {vaultDocs.length === 0 ? 'No documents in your Health Vault' : 'No documents match your search'}
+                                        </div>
+                                    </div>
+                                );
+                                return filtered.map(doc => (
+                                    <button key={doc.id} onClick={() => {
+                                        setAttachedDoc(doc);
+                                        setAttachedFile(null);
+                                        setShowVaultPicker(false);
+                                        setVaultSearch('');
+                                    }} style={{
+                                        width: '100%', display: 'flex', alignItems: 'center', gap: '12px',
+                                        padding: '10px 20px', border: 'none', cursor: 'pointer', textAlign: 'left',
+                                        backgroundColor: 'transparent', transition: 'background 100ms'
+                                    }}
+                                        onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(59,130,246,0.04)'}
+                                        onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+                                    >
+                                        <div style={{
+                                            width: '42px', height: '42px', borderRadius: '10px',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            background: 'rgba(59,130,246,0.08)', flexShrink: 0
+                                        }}>
+                                            <span style={{ fontSize: '1.2rem' }}>{getFileIcon(doc.fileType)}</span>
+                                        </div>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {doc.title}
+                                            </div>
+                                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '1px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                <span style={{
+                                                    padding: '1px 6px', borderRadius: 4, fontSize: '0.62rem', fontWeight: 700,
+                                                    background: 'rgba(59,130,246,0.1)', color: '#3b82f6'
+                                                }}>{(doc.category || '').replace(/_/g, ' ')}</span>
+                                                {doc.fileSize && <span>{formatFileSize(doc.fileSize)}</span>}
+                                                <span>{new Date(doc.createdAt).toLocaleDateString()}</span>
+                                            </div>
+                                        </div>
+                                    </button>
+                                ));
+                            })()}
+                        </div>
+                    </div>
+                </>
             )}
 
             {/* ===== New Message Modal ===== */}

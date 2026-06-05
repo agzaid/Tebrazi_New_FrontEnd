@@ -1619,6 +1619,12 @@ model Message {
   receiverUserId  String?        // nullable: null when sending to external patient
   clinicPatientId String?        // for off-platform patients
   content         String         @db.Text
+
+  // File attachment support
+  attachmentUrl    String?        // file path (e.g. /uploads/messages/userId/file.pdf)
+  attachmentName   String?        // display name
+  attachmentType   String?        // MIME type
+  attachmentSize   Int?           // file size in bytes
   
   // Multi-channel support
   channel         MessageChannel @default(IN_APP)

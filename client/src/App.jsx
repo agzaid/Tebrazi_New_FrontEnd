@@ -55,7 +55,7 @@ const WaitingRoomPage = lazy(() => import('./pages/WaitingRoomPage'));
 const QRConnectPage = lazy(() => import('./pages/QRConnectPage'));
 const ClinicalReferencePage = lazy(() => import('./pages/ClinicalReferencePage'));
 const JoinClinicPage = lazy(() => import('./pages/JoinClinicPage'));
-const SharedDocumentsPage = lazy(() => import('./pages/SharedDocumentsPage'));
+
 
 // Branded loading fallback with Tebrazi logo + golden spinner
 const LoadingFallback = () => (
@@ -231,8 +231,7 @@ function App() {
                         {/* Tebrazi — Clinical Reference (Agent #9) */}
                         <Route path="/clinical-reference" element={<ClinicalReferencePage />} />
 
-                        {/* Tebrazi — Shared Documents (Physician) */}
-                        <Route path="/shared-documents" element={<SharedDocumentsPage />} />
+
                     </Route>
                 </Route>
 

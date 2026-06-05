@@ -10,6 +10,33 @@ const jwt = require('jsonwebtoken');
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const twilioService = require('../services/twilioService');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+
+// File upload config for message attachments
+const msgStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = path.join(__dirname, '../../uploads/messages', req.user.id);
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    cb(null, `${Date.now()}-${Math.random().toString(36).substring(2, 8)}${ext}`);
+  }
+});
+
+const msgUpload = multer({
+  storage: msgStorage,
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowed = /pdf|jpeg|jpg|png|webp|gif|doc|docx|txt|dicom|dcm/;
+    const ext = allowed.test(path.extname(file.originalname).toLowerCase().replace('.', ''));
+    const mime = allowed.test(file.mimetype) || file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf' || file.mimetype.includes('word') || file.mimetype === 'text/plain';
+    cb(null, ext || mime);
+  }
+});
 
 const authCheck = (req, res, next) => {
   try {
@@ -89,7 +116,7 @@ router.get('/conversations', async (req, res) => {
         conversationKey: msg.conversationKey,
         otherUser,
         otherName,
-        lastMessage: msg.content.substring(0, 100),
+        lastMessage: msg.attachmentName ? `📎 ${msg.attachmentName}` : msg.content.substring(0, 100),
         lastMessageAt: msg.createdAt,
         lastChannel: msg.channel,
         unreadCount: unreadMap[msg.conversationKey] || 0,
@@ -168,12 +195,12 @@ router.get('/:otherUserId', async (req, res) => {
 });
 
 // POST /api/messages — send a message (in-app, SMS, or WhatsApp)
-router.post('/', async (req, res) => {
+router.post('/', msgUpload.single('file'), async (req, res) => {
   try {
     const userId = req.user.id;
     const { receiverUserId, clinicPatientId, content, channel = 'IN_APP' } = req.body;
 
-    if (!content) return res.status(400).json({ error: 'Message content is required' });
+    if (!content && !req.file) return res.status(400).json({ error: 'Message content or file attachment is required' });
     if (!receiverUserId && !clinicPatientId) return res.status(400).json({ error: 'receiverUserId or clinicPatientId required' });
 
     // Resolve target phone for external channels
@@ -256,6 +283,10 @@ router.post('/', async (req, res) => {
         externalId: externalResult?.sid || null,
         externalPhone: targetPhone || null,
         deliveryStatus: externalResult ? (externalResult.success ? 'sent' : 'failed') : null,
+        attachmentUrl: req.file ? `/uploads/messages/${userId}/${req.file.filename}` : null,
+        attachmentName: req.file ? req.file.originalname : null,
+        attachmentType: req.file ? req.file.mimetype : null,
+        attachmentSize: req.file ? req.file.size : null,
       }
     });
 
@@ -267,7 +298,7 @@ router.post('/', async (req, res) => {
         userId: resolvedReceiver,
         type: 'MESSAGE_RECEIVED',
         title: 'New message',
-        message: `${sender?.displayName || 'Someone'}: ${content.substring(0, 80)}`,
+        message: `${sender?.displayName || 'Someone'}: ${req.file ? `📎 ${req.file.originalname}` : content.substring(0, 80)}`,
         data: { senderUserId: userId }
       });
     }

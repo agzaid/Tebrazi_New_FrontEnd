@@ -9,7 +9,7 @@ import {
     Home, Users, BarChart3, FileText, HelpCircle,
     GraduationCap, X, BookOpen,
     Stethoscope, ClipboardList, Pill, FolderOpen, Package, Target,
-    Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, MessageSquare, BookOpenCheck, Bot, Shield, UserCog, FilePlus, Share2
+    Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, MessageSquare, BookOpenCheck, Bot, Shield, UserCog, FilePlus
 } from 'lucide-react';
 import './Sidebar.css';
 
@@ -65,7 +65,6 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
         { id: 'telemedicine', label: t('nav.telemedicine', 'Telemedicine'), path: '/telemedicine', icon: Video },
         { id: 'reminders', label: t('nav.reminders', 'Reminders'), path: '/reminders', icon: Bell },
         { id: 'messages', label: t('nav.messages', 'Messages'), path: '/messages', icon: MessageSquare },
-        { id: 'shared-documents', label: t('nav.sharedDocs', 'Shared Documents'), path: '/shared-documents', icon: Share2 },
         // PRACTICE — business management (less frequent)
         { type: 'section', label: t('nav.practice', 'Practice') },
         { id: 'clinics', label: t('nav.myClinics', 'My Clinics'), path: '/clinics', icon: Building2 },

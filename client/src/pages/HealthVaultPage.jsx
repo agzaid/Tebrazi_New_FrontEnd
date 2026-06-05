@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import {
     FolderOpen, Plus, X, Check, FileText, Image,
     FlaskConical, Scan, File, Trash2, Filter, Upload,
     Download, Eye, Cloud, Database, Search, ArrowUpDown, Users,
-    Share2, Link2, CheckCircle2, Clock, Shield, Edit3, UserCircle
+    Clock, Edit3, UserCircle, Send
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -33,6 +34,7 @@ function formatFileSize(bytes) {
 
 const HealthVaultPage = () => {
     const { t } = useTranslation();
+    const navigate = useNavigate();
     const [documents, setDocuments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -47,13 +49,7 @@ const HealthVaultPage = () => {
     const [sortBy, setSortBy] = useState('date-desc');
     // V3: family members for upload tagging
     const [familyMembers, setFamilyMembers] = useState([]);
-    // Sharing state
-    const [shareTarget, setShareTarget] = useState(null); // doc being shared
-    const [connectedDoctors, setConnectedDoctors] = useState([]);
-    const [shareForm, setShareForm] = useState({ physicianUserId: '', accessLevel: 'VIEW', expiresIn: '', message: '' });
-    const [sharing, setSharing] = useState(false);
-    const [docShares, setDocShares] = useState({}); // { docId: shareCount }
-    const [myShares, setMyShares] = useState([]); // shared-by-me list
+
     // Edit state
     const [editTarget, setEditTarget] = useState(null); // doc being edited
     const [editForm, setEditForm] = useState({ title: '', category: '', description: '', subprofileId: '' });
@@ -80,21 +76,7 @@ const HealthVaultPage = () => {
     // V3: Fetch family members for upload selector
     useEffect(() => {
         api.get('/patients/family').then(r => setFamilyMembers(r.data || [])).catch(() => {});
-        // Fetch connected doctors for sharing
-        api.get('/connections').then(r => {
-            const active = (r.data || []).filter(c => c.status === 'ACCEPTED');
-            setConnectedDoctors(active);
-        }).catch(() => {});
-        // Fetch shares to show badge counts
-        api.get('/health-vault/shared-by-me').then(r => {
-            const shares = r.data || [];
-            setMyShares(shares);
-            const counts = {};
-            shares.filter(s => s.status === 'ACTIVE').forEach(s => {
-                counts[s.documentId] = (counts[s.documentId] || 0) + 1;
-            });
-            setDocShares(counts);
-        }).catch(() => {});
+
     }, []);
 
     // V1+V2+V6: Client-side filter, search, sort
@@ -699,13 +681,13 @@ const HealthVaultPage = () => {
                                 </div>
                                 {hasFile && (
                                     <div style={{ display: 'flex', gap: '4px' }}>
-                                        {/* Share button */}
-                                        <button onClick={() => { setShareTarget(doc); setShareForm({ physicianUserId: '', accessLevel: 'VIEW', expiresIn: '', message: '' }); }} title="Share" style={{
+                                        {/* Send to Doctor via Messages */}
+                                        <button onClick={() => { navigate('/messages', { state: { attachDocument: doc } }); }} title="Send to Doctor" style={{
                                             padding: '4px 8px', borderRadius: '6px',
-                                            border: '1px solid rgba(6,182,212,0.3)', background: 'rgba(6,182,212,0.06)',
-                                            color: '#06b6d4', cursor: 'pointer', fontSize: '0.68rem',
+                                            border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
+                                            color: '#E0AA3E', cursor: 'pointer', fontSize: '0.68rem',
                                             display: 'flex', alignItems: 'center', gap: '3px'
-                                        }}><Share2 size={11} /> Share{docShares[doc.id] ? ` (${docShares[doc.id]})` : ''}</button>
+                                        }}><Send size={11} /> Send to Doctor</button>
                                         {(isImage || isPdf) && (
                                             <button onClick={() => handleView(doc)} title="View" style={{
                                                 padding: '4px 8px', borderRadius: '6px',
@@ -737,139 +719,7 @@ const HealthVaultPage = () => {
                 onCancel={() => setDeleteTarget(null)}
             />
 
-            {/* Share Modal */}
-            {shareTarget && (
-                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={() => setShareTarget(null)}>
-                    <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 460, backgroundColor: 'var(--bg-surface, #1C1C1C)', borderRadius: 16, border: '1px solid var(--border)', padding: 24, maxHeight: '85vh', overflowY: 'auto' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Share2 size={18} color="#06b6d4" /> Share Document
-                            </h3>
-                            <button onClick={() => setShareTarget(null)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}><X size={18} /></button>
-                        </div>
-                        <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(6,182,212,0.06)', border: '1px solid rgba(6,182,212,0.15)', marginBottom: 16 }}>
-                            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{shareTarget.title}</div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{(CATEGORIES.find(c => c.value === shareTarget.category) || {}).label || shareTarget.category}</div>
-                        </div>
 
-                        {/* Doctor selector */}
-                        <div style={{ marginBottom: 12 }}>
-                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Share with Doctor *</label>
-                            <select value={shareForm.physicianUserId} onChange={e => setShareForm(p => ({ ...p, physicianUserId: e.target.value }))} style={{ ...inputStyle, appearance: 'auto' }}>
-                                <option value="">Select a connected doctor...</option>
-                                {connectedDoctors.map(c => (
-                                    <option key={c.physicianUserId || c.id} value={c.physicianUserId}>
-                                        Dr. {c.physicianUser?.displayName || 'Doctor'}{c.physicianUser?.physicianProfile?.specialty ? ` — ${c.physicianUser.physicianProfile.specialty}` : ''}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Access level */}
-                        <div style={{ marginBottom: 12 }}>
-                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Access Level</label>
-                            <div style={{ display: 'flex', gap: 8 }}>
-                                {[{ v: 'VIEW', l: 'View Only', i: Eye }, { v: 'DOWNLOAD', l: 'View + Download', i: Download }].map(opt => (
-                                    <button key={opt.v} onClick={() => setShareForm(p => ({ ...p, accessLevel: opt.v }))} style={{
-                                        flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                                        borderColor: shareForm.accessLevel === opt.v ? '#06b6d4' : 'var(--border)',
-                                        background: shareForm.accessLevel === opt.v ? 'rgba(6,182,212,0.08)' : 'none',
-                                        color: shareForm.accessLevel === opt.v ? '#06b6d4' : 'var(--text-muted)'
-                                    }}><opt.i size={13} /> {opt.l}</button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Expiry */}
-                        <div style={{ marginBottom: 12 }}>
-                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Expires</label>
-                            <select value={shareForm.expiresIn} onChange={e => setShareForm(p => ({ ...p, expiresIn: e.target.value }))} style={{ ...inputStyle, appearance: 'auto' }}>
-                                <option value="">Never</option>
-                                <option value="7">7 Days</option>
-                                <option value="30">30 Days</option>
-                                <option value="90">90 Days</option>
-                            </select>
-                        </div>
-
-                        {/* Message */}
-                        <div style={{ marginBottom: 16 }}>
-                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)' }}>Message (optional)</label>
-                            <input value={shareForm.message} onChange={e => setShareForm(p => ({ ...p, message: e.target.value }))} style={inputStyle} placeholder="Please review my recent lab results" />
-                        </div>
-
-                        {/* Existing shares for this document */}
-                        {(() => {
-                            const existingShares = myShares.filter(s => s.documentId === shareTarget.id && s.status === 'ACTIVE');
-                            if (existingShares.length === 0) return null;
-                            return (
-                                <div style={{ marginBottom: 16 }}>
-                                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>Already shared with:</div>
-                                    {existingShares.map(s => (
-                                        <div key={s.shareId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 10px', borderRadius: 8, background: 'var(--bg-page)', marginBottom: 4 }}>
-                                            <div>
-                                                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>Dr. {s.sharedWithName}</span>
-                                                {s.viewedAt ? (
-                                                    <span style={{ marginLeft: 6, fontSize: '0.6rem', color: '#22c55e', fontWeight: 700 }}>✓ Viewed</span>
-                                                ) : (
-                                                    <span style={{ marginLeft: 6, fontSize: '0.6rem', color: '#f59e0b', fontWeight: 700 }}>Pending</span>
-                                                )}
-                                            </div>
-                                            <button onClick={async () => {
-                                                try {
-                                                    await api.delete(`/health-vault/${s.documentId}/share/${s.shareId}`);
-                                                    setMyShares(prev => prev.map(p => p.shareId === s.shareId ? { ...p, status: 'REVOKED' } : p));
-                                                    setDocShares(prev => ({ ...prev, [s.documentId]: Math.max(0, (prev[s.documentId] || 1) - 1) }));
-                                                } catch { setError('Failed to revoke'); }
-                                            }} style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid rgba(239,68,68,0.3)', background: 'none', color: '#ef4444', fontSize: '0.65rem', fontWeight: 600, cursor: 'pointer' }}>Revoke</button>
-                                        </div>
-                                    ))}
-                                </div>
-                            );
-                        })()}
-
-                        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                            <button onClick={() => setShareTarget(null)} style={{ padding: '10px 20px', borderRadius: 8, border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
-                            <button
-                                disabled={sharing || !shareForm.physicianUserId}
-                                onClick={async () => {
-                                    setSharing(true);
-                                    try {
-                                        let expiresAt = null;
-                                        if (shareForm.expiresIn) {
-                                            expiresAt = new Date();
-                                            expiresAt.setDate(expiresAt.getDate() + parseInt(shareForm.expiresIn));
-                                        }
-                                        await api.post(`/health-vault/${shareTarget.id}/share`, {
-                                            physicianUserId: shareForm.physicianUserId,
-                                            accessLevel: shareForm.accessLevel,
-                                            message: shareForm.message || undefined,
-                                            expiresAt: expiresAt?.toISOString()
-                                        });
-                                        // Refresh shares
-                                        const r = await api.get('/health-vault/shared-by-me');
-                                        const shares = r.data || [];
-                                        setMyShares(shares);
-                                        const counts = {};
-                                        shares.filter(s => s.status === 'ACTIVE').forEach(s => { counts[s.documentId] = (counts[s.documentId] || 0) + 1; });
-                                        setDocShares(counts);
-                                        setShareForm({ physicianUserId: '', accessLevel: 'VIEW', expiresIn: '', message: '' });
-                                    } catch (err) { setError(err.response?.data?.error || 'Failed to share'); }
-                                    finally { setSharing(false); }
-                                }}
-                                style={{
-                                    padding: '10px 20px', borderRadius: 8, border: 'none',
-                                    backgroundColor: !shareForm.physicianUserId ? '#555' : '#06b6d4',
-                                    color: !shareForm.physicianUserId ? '#999' : '#fff',
-                                    fontWeight: 600, cursor: !shareForm.physicianUserId ? 'not-allowed' : 'pointer',
-                                    display: 'flex', alignItems: 'center', gap: 6
-                                }}
-                            >
-                                <Share2 size={14} /> {sharing ? 'Sharing...' : 'Share'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
 
             {/* Edit Modal */}
             {editTarget && (

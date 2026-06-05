@@ -4,7 +4,7 @@ import {
     Calendar, Clock, Users, FileText, Pill, Activity, DollarSign,
     MessageSquare, ChevronRight, AlertCircle, Stethoscope, Video,
     BarChart3, StickyNote, Save, UserPlus, Bell, ClipboardList, Building2, X,
-    RefreshCw, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, Microscope, Filter, Package, UserMinus, RotateCcw, Share2,
+    RefreshCw, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, Microscope, Filter, Package, UserMinus, RotateCcw,
     Lightbulb, FlaskConical, Newspaper, Send, PenLine, Eye, MapPin, BookOpen
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -47,8 +47,7 @@ const PhysicianDashboardPage = () => {
     const [inactivePatientCount, setInactivePatientCount] = useState(0);
     // G3: Pending refill requests
     const [pendingRefills, setPendingRefills] = useState(0);
-    // Shared documents from patients
-    const [sharedDocsCount, setSharedDocsCount] = useState(0);
+
     // Virtual Waiting Room
     const [queueWaiting, setQueueWaiting] = useState(0);
 
@@ -111,8 +110,7 @@ const PhysicianDashboardPage = () => {
             try { const crmR = await api.get('/crm/overview'); setInactivePatientCount(crmR.data?.inactivePatients || 0); } catch {}
             // G3: Fetch pending refill count
             try { const rfR = await api.get('/prescriptions?refillStatus=PENDING'); setPendingRefills(Array.isArray(rfR.data) ? rfR.data.length : 0); } catch {}
-            // Shared documents from patients
-            try { const sdR = await api.get('/health-vault/shared-with-me'); const unviewed = (sdR.data || []).filter(d => !d.viewedAt); setSharedDocsCount(unviewed.length); } catch {}
+
             // Waiting room count (sum across all clinics)
             try {
                 const cl = clinicsR.status === 'fulfilled' ? (clinicsR.value.data || []) : [];
@@ -357,14 +355,7 @@ const PhysicianDashboardPage = () => {
                 </div>
             )}
 
-            {/* Shared documents alert */}
-            {sharedDocsCount > 0 && (
-                <div onClick={() => navigate('/shared-documents')} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderRadius: 10, backgroundColor: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.2)', marginBottom: 12, cursor: 'pointer' }}>
-                    <Share2 size={15} color="#a855f7" />
-                    <span style={{ fontSize: '0.82rem', color: '#a855f7', fontWeight: 600 }}>{sharedDocsCount} new document{sharedDocsCount > 1 ? 's' : ''} shared by patient{sharedDocsCount > 1 ? 's' : ''}</span>
-                    <ChevronRight size={14} color="#a855f7" style={{ marginLeft: 'auto' }} />
-                </div>
-            )}
+
 
             {/* Waiting Room alert */}
             {queueWaiting > 0 && (
