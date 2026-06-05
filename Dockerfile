@@ -10,7 +10,7 @@ WORKDIR /app/client
 
 # Install dependencies first (cache layer)
 COPY client/package.json client/package-lock.json* ./
-RUN npm ci --production=false
+RUN npm install
 
 # Copy source and build
 COPY client/ ./
@@ -26,7 +26,7 @@ RUN apk add --no-cache dumb-init
 
 # Copy server package files and install production deps
 COPY server/package.json server/package-lock.json* ./
-RUN npm ci --production
+RUN npm install --production
 
 # Copy Prisma schema and generate client
 COPY server/prisma ./prisma
