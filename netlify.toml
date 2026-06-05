@@ -5,7 +5,13 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "https://tebrazi-server.onrender.com/api/:splat"
+  to = "https://tebrazi-production.up.railway.app/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/uploads/*"
+  to = "https://tebrazi-production.up.railway.app/uploads/:splat"
   status = 200
   force = true
 
