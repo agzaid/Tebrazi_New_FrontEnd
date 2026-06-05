@@ -21,12 +21,12 @@ FROM node:18-alpine AS production
 
 WORKDIR /app
 
-# Install dumb-init for proper signal handling
-RUN apk add --no-cache dumb-init
+# Install dumb-init + native build tools (bcrypt needs python3, make, g++)
+RUN apk add --no-cache dumb-init python3 make g++
 
 # Copy server package files and install production deps
 COPY server/package.json server/package-lock.json* ./
-RUN npm install --production
+RUN npm install --omit=dev
 
 # Copy Prisma schema and generate client
 COPY server/prisma ./prisma
