@@ -171,7 +171,7 @@ const TodayScheduleWidget = () => {
             {/* Footer */}
             <button onClick={() => navigate('/appointments')} style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
-                width: '100%', padding: '10px', borderTop: '1px solid var(--border)',
+                width: '100%', padding: '10px',
                 border: 'none', borderTop: '1px solid var(--border)',
                 backgroundColor: 'transparent', color: '#E0AA3E',
                 fontSize: '0.78rem', fontWeight: '600', cursor: 'pointer',

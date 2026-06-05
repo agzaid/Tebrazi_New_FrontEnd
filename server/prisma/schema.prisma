@@ -1,4 +1,4 @@
-// Medera — Prisma Schema
+// Tebrazi — Prisma Schema
 // Physician-first healthcare infrastructure platform
 // Built on MicroMind Base SAAS Template
 
@@ -33,7 +33,7 @@ model Organization {
   documents       Document[]
   chatHistory     ChatHistory[]
 
-  // Relations — Medera
+  // Relations — Tebrazi
   clinics         Clinic[]
   visits          Visit[]
   
@@ -120,7 +120,7 @@ model User {
   dashboards            Dashboard[]
   reports               Report[]
 
-  // Relations — Medera
+  // Relations — Tebrazi
   physicianProfile      PhysicianProfile?
   patientProfile        PatientProfile?
   clinicStaffRoles      ClinicStaff[]
@@ -265,7 +265,7 @@ model ChatHistory {
 }
 
 // ============================================================================
-// MEDERA — PHYSICIAN & CLINIC
+// TEBRAZI — PHYSICIAN & CLINIC
 // ============================================================================
 
 model PhysicianProfile {
@@ -373,7 +373,7 @@ model StaffPin {
 }
 
 // ============================================================================
-// MEDERA — PATIENT & HEALTH PROFILE
+// TEBRAZI — PATIENT & HEALTH PROFILE
 // ============================================================================
 
 model PatientProfile {
@@ -486,7 +486,7 @@ model CurrentMedication {
 }
 
 // ============================================================================
-// MEDERA — SOCIAL GRAPH (DOCTOR-PATIENT CONNECTIONS)
+// TEBRAZI — SOCIAL GRAPH (DOCTOR-PATIENT CONNECTIONS)
 // ============================================================================
 
 model DoctorPatientConnection {
@@ -529,7 +529,7 @@ model ConnectionPin {
 }
 
 // ============================================================================
-// MEDERA — CLINIC PATIENT (Physician-Owned Patient Chart)
+// TEBRAZI — CLINIC PATIENT (Physician-Owned Patient Chart)
 // ============================================================================
 
 model ClinicPatient {
@@ -551,7 +551,7 @@ model ClinicPatient {
   allergies         String[]  @default([])
   chronicConditions String[]  @default([])
 
-  // Optional link to real Medera patient account
+  // Optional link to real Tebrazi patient account
   linkedUserId      String?
   linkedAt          DateTime?
 
@@ -577,7 +577,7 @@ model ClinicPatient {
 }
 
 // ============================================================================
-// MEDERA — CLINICAL VISITS & DOCUMENTATION
+// TEBRAZI — CLINICAL VISITS & DOCUMENTATION
 // ============================================================================
 
 model Visit {
@@ -679,7 +679,7 @@ model InteractionAlert {
 }
 
 // ============================================================================
-// MEDERA — CLINIC INVENTORY
+// TEBRAZI — CLINIC INVENTORY
 // ============================================================================
 
 model InventoryItem {
@@ -756,7 +756,7 @@ enum TransactionType {
 }
 
 // ============================================================================
-// MEDERA — CLINICAL CRM
+// TEBRAZI — CLINICAL CRM
 // ============================================================================
 
 model PatientSegment {
@@ -859,7 +859,7 @@ model Investigation {
 }
 
 // ============================================================================
-// MEDERA — EXTERNAL VISITS (Patient Self-Documented)
+// TEBRAZI — EXTERNAL VISITS (Patient Self-Documented)
 // ============================================================================
 
 model ExternalVisit {
@@ -867,7 +867,7 @@ model ExternalVisit {
   patientUserId     String
   subprofileId      String?
 
-  // Doctor / Clinic info (free text — non-Medera)
+  // Doctor / Clinic info (free text — non-Tebrazi)
   doctorName        String
   clinicName        String?
   specialty         String?
@@ -893,7 +893,7 @@ model ExternalVisit {
 }
 
 // ============================================================================
-// MEDERA — EXTERNAL DOCTORS (Patient-Managed, Non-Medera)
+// TEBRAZI — EXTERNAL DOCTORS (Patient-Managed, Non-Tebrazi)
 // ============================================================================
 
 model ExternalDoctor {
@@ -901,7 +901,7 @@ model ExternalDoctor {
   patientUserId     String
   subprofileId      String?
 
-  // Doctor info (free text — not on Medera)
+  // Doctor info (free text — not on Tebrazi)
   name              String
   specialty         String?
   clinicName        String?
@@ -921,7 +921,7 @@ model ExternalDoctor {
 }
 
 // ============================================================================
-// MEDERA — HEALTH DOCUMENTS & TIMELINE
+// TEBRAZI — HEALTH DOCUMENTS & TIMELINE
 // ============================================================================
 
 model HealthDocument {
@@ -973,7 +973,7 @@ model DocumentShare {
 }
 
 // ============================================================================
-// MEDERA — AI HEALTH INTELLIGENCE
+// TEBRAZI — AI HEALTH INTELLIGENCE
 // ============================================================================
 
 model DrugInteraction {
@@ -1056,7 +1056,7 @@ enum DocumentType {
 }
 
 // ============================================================================
-// ENUMS — Medera
+// ENUMS — Tebrazi
 // ============================================================================
 
 enum UserType {
@@ -1144,7 +1144,7 @@ enum MessageChannel {
 }
 
 // ============================================================================
-// MEDERA — APPOINTMENT BOOKING (Phase 2)
+// TEBRAZI — APPOINTMENT BOOKING (Phase 2)
 // ============================================================================
 
 model TimeSlot {
@@ -1254,7 +1254,7 @@ enum PaymentMethod {
 }
 
 // ============================================================================
-// MEDERA — PAYMENTS & INVOICES (Phase 2)
+// TEBRAZI — PAYMENTS & INVOICES (Phase 2)
 // ============================================================================
 
 model Payment {
@@ -1307,7 +1307,7 @@ model Invoice {
 }
 
 // ============================================================================
-// MEDERA — WOMEN'S HEALTH TRACKING (Phase 2)
+// TEBRAZI — WOMEN'S HEALTH TRACKING (Phase 2)
 // ============================================================================
 
 model CycleLog {
@@ -1401,7 +1401,7 @@ model VaccinationRecord {
 }
 
 // ============================================================================
-// MEDERA — PHYSICIAN NEWSFEED (Phase 2)
+// TEBRAZI — PHYSICIAN NEWSFEED (Phase 2)
 // ============================================================================
 
 model NewsArticle {
@@ -1448,7 +1448,7 @@ model NewsComment {
 }
 
 // ============================================================================
-// MEDERA — FOLLOW-UP REMINDERS (Phase 2)
+// TEBRAZI — FOLLOW-UP REMINDERS (Phase 2)
 // ============================================================================
 
 enum ReminderType {
@@ -1494,7 +1494,7 @@ model Reminder {
 }
 
 // ============================================================================
-// MEDERA — PHYSICIAN NOTES & TAGS (Phase V1)
+// TEBRAZI — PHYSICIAN NOTES & TAGS (Phase V1)
 // ============================================================================
 
 model PatientNote {
@@ -1536,7 +1536,7 @@ model PatientTag {
 }
 
 // ============================================================================
-// MEDERA — TEMPLATES (Phase V1)
+// TEBRAZI — TEMPLATES (Phase V1)
 // ============================================================================
 
 model VisitTemplate {
@@ -1591,7 +1591,7 @@ model InvestigationTemplate {
 }
 
 // ============================================================================
-// MEDERA — NOTIFICATIONS & MESSAGES (Phase V1)
+// TEBRAZI — NOTIFICATIONS & MESSAGES (Phase V1)
 // ============================================================================
 
 model Notification {
@@ -1646,7 +1646,7 @@ model Message {
 }
 
 // ============================================================================
-// MEDERA — SPECIALTY CLUBS (Phase V1)
+// TEBRAZI — SPECIALTY CLUBS (Phase V1)
 // ============================================================================
 
 model SpecialtyClub {
@@ -1678,7 +1678,7 @@ model ClubMembership {
 }
 
 // ============================================================================
-// MEDERA — STAFF INVITATION (Phase 4)
+// TEBRAZI — STAFF INVITATION (Phase 4)
 // ============================================================================
 
 model StaffInvitation {
@@ -1711,7 +1711,7 @@ enum StaffInvitationStatus {
 }
 
 // ============================================================================
-// MEDERA — VIRTUAL WAITING ROOM
+// TEBRAZI — VIRTUAL WAITING ROOM
 // ============================================================================
 
 model WaitingQueue {

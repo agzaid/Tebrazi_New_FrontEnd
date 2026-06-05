@@ -96,7 +96,7 @@ const NotificationCenter = () => {
                 break;
             case 'DOCUMENT_SHARED':
             case 'DOCUMENT_UPLOADED':
-                goTo('/shared-documents');
+                goTo('/messages');
                 break;
             case 'DOCUMENT_VIEWED':
                 goTo('/health-vault');

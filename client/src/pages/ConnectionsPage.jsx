@@ -5,7 +5,7 @@ import {
     Users, Search, UserPlus, Check, X, Clock,
     Mail, Phone, MoreHorizontal, Trash2, Pin, Tag as TagIcon, FilterX,
     Stethoscope, Shield, Calendar, ClipboardList, MessageSquare, Pill,
-    Heart, AlertCircle, ArrowUpDown, LayoutList, LayoutGrid, ChevronRight, MapPin, Building2, Share2,
+    Heart, AlertCircle, ArrowUpDown, LayoutList, LayoutGrid, ChevronRight, MapPin, Building2,
     Globe, Save, Edit3, FilePlus
 } from 'lucide-react';
 import api from '../services/api';
@@ -56,8 +56,6 @@ const ConnectionsPage = () => {
     const [clinicDirectory, setClinicDirectory] = useState([]); // M4.1: clinic directory
     // D4: patient-side doctor search
     const [doctorFilter, setDoctorFilter] = useState('');
-    // D5/D10: shared documents counts per user
-    const [sharedDocsCounts, setSharedDocsCounts] = useState({});
     // D1: last visit per doctor
     const [lastVisitMap, setLastVisitMap] = useState({});
 
@@ -159,19 +157,6 @@ const ConnectionsPage = () => {
         fetchAvailability();
     }, [connections, isPhysician]);
 
-    // D5/D10: Fetch shared docs counts
-    useEffect(() => {
-        if (connections.length === 0) return;
-        const endpoint = isPhysician ? '/health-vault/shared-with-me' : '/health-vault/shared-by-me';
-        api.get(endpoint).then(r => {
-            const counts = {};
-            (r.data || []).forEach(s => {
-                const key = isPhysician ? s.sharedByUserId : s.sharedWithUserId;
-                counts[key] = (counts[key] || 0) + 1;
-            });
-            setSharedDocsCounts(counts);
-        }).catch(() => {});
-    }, [connections, isPhysician]);
 
     // D1: Fetch last visit per connected doctor (patient only)
     useEffect(() => {
@@ -1242,10 +1227,6 @@ const ConnectionsPage = () => {
                                             {isPinned && <Pin size={13} color="#E0AA3E" fill="#E0AA3E" />}
                                             {cs.hasOverdueFollowUp && <span style={{ fontSize: '0.63rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontWeight: 700 }}>F/U overdue</span>}
                                             {cs.familyCount > 0 && <span style={{ fontSize: '0.63rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(168,85,247,0.1)', color: '#a855f7', fontWeight: 600 }}>{cs.familyCount} family</span>}
-                                            {/* D10: Shared docs badge (physician view) */}
-                                            {isPhysician && sharedDocsCounts[conn.patientUserId] > 0 && <span style={{ fontSize: '0.63rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(6,182,212,0.1)', color: '#06b6d4', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}><Share2 size={10} /> {sharedDocsCounts[conn.patientUserId]} shared</span>}
-                                            {/* D5: Shared docs badge (patient view) */}
-                                            {!isPhysician && sharedDocsCounts[conn.physicianUserId] > 0 && <span style={{ fontSize: '0.63rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(6,182,212,0.1)', color: '#06b6d4', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}><Share2 size={10} /> {sharedDocsCounts[conn.physicianUserId]} shared</span>}
                                         </div>
                                         {isPhysician && (
                                             <div style={{ display: 'flex', gap: '10px', marginTop: '4px', fontSize: '0.73rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>

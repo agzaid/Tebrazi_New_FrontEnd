@@ -312,21 +312,12 @@ const PatientFilePage = () => {
                                 ))}
                                 {documents.map(doc => (
                                     <div key={doc.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)', position: 'relative', cursor: 'pointer', transition: 'border-color 120ms' }}
-                                        onMouseEnter={e => e.currentTarget.style.borderColor = doc.isShared ? '#a855f740' : '#3b82f640'}
+                                        onMouseEnter={e => e.currentTarget.style.borderColor = '#3b82f640'}
                                         onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
-                                        onClick={() => {
-                                            // Mark shared docs as viewed on first open
-                                            if (doc.isShared && doc.shareId && !doc.viewedAt) {
-                                                api.patch(`/health-vault/shares/${doc.shareId}/viewed`).catch(() => {});
-                                            }
-                                            setSelectedDoc(doc);
-                                        }}
+                                        onClick={() => setSelectedDoc(doc)}
                                     >
                                         <div style={{ display: 'flex', gap: 4, marginBottom: '4px', alignItems: 'center' }}>
                                             <span style={{ fontSize: '0.72rem', color: '#3b82f6', fontWeight: 600 }}>{doc.category?.replace('_', ' ')}</span>
-                                            {doc.isShared && (
-                                                <span style={{ fontSize: '0.55rem', padding: '1px 5px', borderRadius: 6, backgroundColor: 'rgba(168,85,247,0.08)', color: '#a855f7', fontWeight: 700 }}>📎 Shared</span>
-                                            )}
                                         </div>
                                         <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.title}</div>
                                         <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginBottom: '8px' }}>
@@ -491,10 +482,7 @@ const PatientFilePage = () => {
                                 <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{selectedDoc.title}</h3>
                                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '4px' }}>
                                     <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: 6, background: 'rgba(59,130,246,0.08)', color: '#3b82f6', fontWeight: 600 }}>{selectedDoc.category?.replace('_', ' ')}</span>
-                                    {selectedDoc.isShared && (
-                                        <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: 6, background: 'rgba(168,85,247,0.08)', color: '#a855f7', fontWeight: 600 }}>📎 Shared by Patient</span>
-                                    )}
-                                    <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{fmtDate(selectedDoc.sharedAt || selectedDoc.createdAt)}</span>
+                                    <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{fmtDate(selectedDoc.createdAt)}</span>
                                 </div>
                             </div>
                             <button onClick={() => setSelectedDoc(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}><X size={20} /></button>
@@ -539,7 +527,6 @@ const PatientFilePage = () => {
                             <div style={{ display: 'flex', gap: '16px', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '16px', flexWrap: 'wrap' }}>
                                 {selectedDoc.fileType && <span>Type: {selectedDoc.fileType.split('/').pop()?.toUpperCase()}</span>}
                                 {selectedDoc.fileSize && <span>Size: {(selectedDoc.fileSize / 1024).toFixed(0)} KB</span>}
-                                {selectedDoc.isShared && selectedDoc.sharedAt && <span>Shared: {fmtDate(selectedDoc.sharedAt)}</span>}
                             </div>
 
                             {/* Action buttons */}

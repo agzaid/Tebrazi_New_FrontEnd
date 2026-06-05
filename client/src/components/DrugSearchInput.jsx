@@ -102,8 +102,8 @@ const DrugSearchInput = ({ value = '', onChange, placeholder = 'Search drug name
                     type="text"
                     value={query}
                     onChange={handleInputChange}
-                    onFocus={() => results.length > 0 && setShowDropdown(true)}
-                    onBlur={handleBlur}
+                    onFocus={(e) => { e.target.style.borderColor = '#E0AA3E'; results.length > 0 && setShowDropdown(true); }}
+                    onBlur={(e) => { e.target.style.borderColor = 'var(--border)'; handleBlur(); }}
                     placeholder={placeholder}
                     autoFocus={autoFocus}
                     style={{
@@ -112,8 +112,6 @@ const DrugSearchInput = ({ value = '', onChange, placeholder = 'Search drug name
                         color: 'var(--text-primary)', fontSize: '0.85rem', outline: 'none',
                         boxSizing: 'border-box', transition: 'border-color 150ms ease'
                     }}
-                    onFocus={(e) => { e.target.style.borderColor = '#E0AA3E'; results.length > 0 && setShowDropdown(true); }}
-                    onBlur={(e) => { e.target.style.borderColor = 'var(--border)'; setTimeout(() => setShowDropdown(false), 200); }}
                 />
                 {loading && (
                     <div style={{

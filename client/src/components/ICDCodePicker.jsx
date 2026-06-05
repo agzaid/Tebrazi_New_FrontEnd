@@ -144,7 +144,7 @@ const ICDCodePicker = ({ value = [], onChange, readOnly = false }) => {
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    onFocus={() => results.length > 0 && setShowDropdown(true)}
+                    onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; results.length > 0 && setShowDropdown(true); }}
                     placeholder="Search ICD-10 codes... (e.g. diabetes, E11, headache)"
                     style={{
                         width: '100%', padding: '10px 12px 10px 36px', borderRadius: '8px',
@@ -152,7 +152,6 @@ const ICDCodePicker = ({ value = [], onChange, readOnly = false }) => {
                         color: 'var(--text-primary)', fontSize: '0.88rem', outline: 'none',
                         boxSizing: 'border-box', transition: 'border-color 150ms ease'
                     }}
-                    onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; results.length > 0 && setShowDropdown(true); }}
                     onBlur={(e) => e.target.style.borderColor = 'var(--border)'}
                 />
                 {loading && (

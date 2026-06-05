@@ -444,7 +444,7 @@ const HealthVaultPage = () => {
                     {/* V3: Family member selector */}
                     {familyMembers.length > 0 && (
                         <div style={{ marginBottom: '16px' }}>
-                            <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <label style={{ marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                                 <Users size={12} /> For Family Member
                             </label>
                             <select
@@ -747,7 +747,7 @@ const HealthVaultPage = () => {
                         </div>
                         {familyMembers.length > 0 && (
                             <div style={{ marginBottom: 16 }}>
-                                <label style={{ display: 'block', marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                <label style={{ marginBottom: 4, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                                     <Users size={12} /> For Family Member
                                 </label>
                                 <select value={editForm.subprofileId} onChange={e => setEditForm(p => ({ ...p, subprofileId: e.target.value }))} style={{ ...inputStyle, appearance: 'auto' }}>

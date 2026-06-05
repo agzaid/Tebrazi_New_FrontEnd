@@ -137,14 +137,38 @@ const MessagesPage = () => {
     }, [showChannelPicker, showTemplates, showAttachMenu]);
 
     // Handle incoming attachDocument from Health Vault navigation
+    const [pendingAttachNav, setPendingAttachNav] = useState(false);
     useEffect(() => {
         if (location.state?.attachDocument) {
             const doc = location.state.attachDocument;
             setAttachedDoc(doc);
+            setPendingAttachNav(true);
             // Clear the location state so it doesn't persist on refresh
             window.history.replaceState({}, document.title);
         }
     }, [location.state]);
+
+    // Auto-select doctor conversation when arriving from Health Vault with attachment
+    useEffect(() => {
+        if (!pendingAttachNav || loading) return;
+        // Only trigger once
+        setPendingAttachNav(false);
+
+        // Find the best doctor conversation to auto-select
+        // Priority: first non-archived PHYSICIAN conversation (most recent = first in list)
+        const doctorConv = conversations.find(c =>
+            c.otherUser?.userType === 'PHYSICIAN' && !archivedKeys.has(c.conversationKey)
+        );
+
+        if (doctorConv) {
+            setActiveChat(doctorConv);
+            toast.info(`Ready to send to Dr. ${doctorConv.otherName || doctorConv.otherUser?.displayName}. Press Send when ready.`);
+        } else {
+            // No existing doctor conversation — open new message picker
+            openNewMessage();
+            toast.info('Select a doctor to send this document to.');
+        }
+    }, [pendingAttachNav, loading, conversations, archivedKeys]);
 
     // Fetch conversations
     const fetchConversations = useCallback(async () => {

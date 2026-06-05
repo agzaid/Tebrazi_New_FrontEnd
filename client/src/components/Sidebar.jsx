@@ -7,7 +7,7 @@ import ContextSwitcher from './ContextSwitcher';
 import { useUserContext } from '../contexts/UserContextProvider';
 import {
     Home, Users, BarChart3, FileText, HelpCircle,
-    GraduationCap, X, BookOpen,
+    GraduationCap, X, BookOpen, LayoutDashboard,
     Stethoscope, ClipboardList, Pill, FolderOpen, Package, Target,
     Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, MessageSquare, BookOpenCheck, Bot, Shield, UserCog, FilePlus
 } from 'lucide-react';
@@ -72,6 +72,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
         { id: 'payments', label: t('nav.payments', 'Payments'), path: '/payments', icon: CreditCard },
         { id: 'crm', label: t('nav.crm', 'Patient CRM'), path: '/crm', icon: Target },
         { id: 'inventory', label: t('nav.inventory', 'Inventory'), path: '/inventory', icon: Package },
+        { id: 'dashboards', label: t('nav.dashboards', 'Dashboards'), path: '/analytics/dashboards', icon: LayoutDashboard },
 
         // COMMUNITY
         { type: 'section', label: t('nav.community', 'Community') },

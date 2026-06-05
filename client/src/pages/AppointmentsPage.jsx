@@ -865,7 +865,7 @@ const AppointmentsPage = () => {
                 <div style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
                     {[{ key: 'today', label: 'Today' }, { key: 'week', label: 'This Week' }, { key: 'all', label: 'All' }].map(f => (
                         <button key={f.key} onClick={() => setDateFilter(f.key)} style={{
-                            padding: '5px 14px', borderRadius: 14, border: 'none', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer',
+                            padding: '5px 14px', borderRadius: 14, fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer',
                             backgroundColor: dateFilter === f.key ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
                             color: dateFilter === f.key ? '#E0AA3E' : 'var(--text-muted)',
                             border: dateFilter === f.key ? '1px solid rgba(224,170,62,0.3)' : '1px solid var(--border)'

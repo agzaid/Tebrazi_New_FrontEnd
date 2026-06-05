@@ -411,6 +411,7 @@ const InvestigationPanel = ({ visitId, investigations = [], isPhysician, isCompl
                     })}
                 </div>
             )}
+            <ConfirmModal
                 isOpen={!!deleteTarget}
                 title="Remove Investigation?"
                 message="This investigation order will be removed from the visit. This action cannot be undone."

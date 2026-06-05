@@ -327,8 +327,6 @@ router.put('/:otherUserId/read', async (req, res) => {
   }
 });
 
-module.exports = router;
-
 // P4: DELETE /api/messages/:id — soft-delete a message (sender only, within 10 min)
 router.delete('/:id', async (req, res) => {
   try {
@@ -350,4 +348,6 @@ router.delete('/:id', async (req, res) => {
     return res.status(500).json({ error: 'Failed to delete message' });
   }
 });
+
+module.exports = router;
 
