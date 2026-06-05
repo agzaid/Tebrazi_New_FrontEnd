@@ -197,21 +197,23 @@ const MessagesPage = () => {
     const fetchContacts = useCallback(async () => {
         setLoadingContacts(true);
         try {
-            const [connRes, cpRes] = await Promise.all([
-                api.get('/connections?status=ACCEPTED'),
-                api.get('/connections/clinic-patients')
-            ]);
+            const requests = [api.get('/connections?status=ACCEPTED')];
+            // Only physicians have clinic patients
+            if (isPhysician) requests.push(api.get('/connections/clinic-patients'));
+            const results = await Promise.all(requests);
+            const connRes = results[0];
             const connected = (connRes.data || []).map(c => {
                 const other = c.physicianUserId === currentUserId ? c.patientUser : c.physicianUser;
-                return { id: c.patientUserId || c.physicianUserId, name: other?.displayName || 'Unknown', email: other?.email, phone: other?.phone, type: 'APP_USER' };
-            }).filter(c => c.id !== currentUserId);
-            const clinicPats = (cpRes.data || []).map(cp => ({
+                const otherId = c.physicianUserId === currentUserId ? c.patientUserId : c.physicianUserId;
+                return { id: otherId, name: other?.displayName || 'Unknown', email: other?.email, phone: other?.phone, type: 'APP_USER' };
+            }).filter(c => c.id && c.id !== currentUserId);
+            const clinicPats = isPhysician ? (results[1]?.data || []).map(cp => ({
                 id: cp.id, name: cp.name, email: cp.email, phone: cp.phone, type: 'CLINIC_PATIENT'
-            }));
+            })) : [];
             setContacts([...connected, ...clinicPats]);
         } catch { }
         finally { setLoadingContacts(false); }
-    }, [currentUserId]);
+    }, [currentUserId, isPhysician]);
 
     // A3: Toggle urgency
     const toggleUrgent = (key) => {
@@ -1070,7 +1072,7 @@ const MessagesPage = () => {
                                 <input
                                     value={contactSearch}
                                     onChange={e => setContactSearch(e.target.value)}
-                                    placeholder="Search patients by name..."
+                                    placeholder={isPhysician ? 'Search patients by name...' : 'Search doctors by name...'}
                                     autoFocus
                                     style={{
                                         width: '100%', padding: '10px 14px 10px 36px', borderRadius: '10px',
@@ -1086,9 +1088,9 @@ const MessagesPage = () => {
                         {/* Contact List */}
                         <div style={{ flex: 1, overflow: 'auto', padding: '8px 0' }}>
                             {loadingContacts ? (
-                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>Loading patients...</div>
+                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>{isPhysician ? 'Loading patients...' : 'Loading contacts...'}</div>
                             ) : contacts.filter(c => c.name?.toLowerCase().includes(contactSearch.toLowerCase())).length === 0 ? (
-                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>No patients found</div>
+                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>{isPhysician ? 'No patients found' : 'No contacts found'}</div>
                             ) : contacts.filter(c => c.name?.toLowerCase().includes(contactSearch.toLowerCase())).map(c => (
                                 <button key={c.id} onClick={() => startConversation(c)} style={{
                                     width: '100%', display: 'flex', alignItems: 'center', gap: '12px',
