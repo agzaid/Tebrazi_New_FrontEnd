@@ -631,20 +631,32 @@ const MessagesPage = () => {
                                                 marginBottom: m.content && !m.content.startsWith('📎') ? '8px' : '0',
                                                 cursor: 'pointer'
                                             }} onClick={() => {
-                                                const a = document.createElement('a');
-                                                a.href = m.attachmentUrl;
-                                                a.download = m.attachmentName || 'download';
-                                                a.target = '_blank';
-                                                document.body.appendChild(a);
-                                                a.click();
-                                                a.remove();
+                                                // Authenticated download via fetch → blob
+                                                const token = localStorage.getItem('token');
+                                                const serverBase = (api.defaults.baseURL || '').replace(/\/api\/?$/, '');
+                                                const url = `${serverBase}${m.attachmentUrl}`;
+                                                fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+                                                    .then(r => r.blob())
+                                                    .then(blob => {
+                                                        const a = document.createElement('a');
+                                                        a.href = URL.createObjectURL(blob);
+                                                        a.download = m.attachmentName || 'download';
+                                                        document.body.appendChild(a);
+                                                        a.click();
+                                                        a.remove();
+                                                        URL.revokeObjectURL(a.href);
+                                                    })
+                                                    .catch(() => {
+                                                        // Fallback: open in new tab
+                                                        window.open(url, '_blank');
+                                                    });
                                             }}>
                                                 {isImage ? (
                                                     <div style={{
                                                         width: '42px', height: '42px', borderRadius: '8px',
                                                         overflow: 'hidden', flexShrink: 0, background: 'var(--bg-page)'
                                                     }}>
-                                                        <img src={m.attachmentUrl} alt="" style={{
+                                                        <img src={`${(api.defaults.baseURL || '').replace(/\/api\/?$/, '')}${m.attachmentUrl}`} alt="" style={{
                                                             width: '100%', height: '100%', objectFit: 'cover'
                                                         }} />
                                                     </div>
