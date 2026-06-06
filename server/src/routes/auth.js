@@ -66,6 +66,7 @@ router.post('/login', async (req, res) => {
         // Auto-detect phone vs email
         const isPhone = /^\+?\d[\d\s\-]{6,}$/.test(identifier);
         const normalizedPhone = isPhone ? identifier.replace(/[\s\-]/g, '') : null;
+        const normalizedEmail = isPhone ? null : identifier.toLowerCase();
 
         // Find user by phone or email
         let user;
@@ -75,10 +76,10 @@ router.post('/login', async (req, res) => {
                 include: { memberships: { include: { organization: true } } }
             });
         }
-        // If not found by phone (or wasn't a phone), try by email
-        if (!user) {
-            user = await prisma.user.findUnique({
-                where: { email: identifier },
+        // If not found by phone (or wasn't a phone), try by email (case-insensitive)
+        if (!user && normalizedEmail) {
+            user = await prisma.user.findFirst({
+                where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
                 include: { memberships: { include: { organization: true } } }
             });
         }
