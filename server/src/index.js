@@ -82,11 +82,25 @@ app.use((req, res, next) => {
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
+    const fs = require('fs');
+    const uploadsDir = path.join(__dirname, '../uploads');
+    const messagesDir = path.join(__dirname, '../uploads/messages');
+    let uploadsExists = false, messagesDirContents = [];
+    try { uploadsExists = fs.existsSync(uploadsDir); } catch {}
+    try { messagesDirContents = fs.readdirSync(messagesDir); } catch {}
     res.json({
         status: 'ok',
         timestamp: new Date().toISOString(),
         service: 'Tebrazi API',
-        version: '1.0.0'
+        version: '1.0.1',
+        debug: {
+            cwd: process.cwd(),
+            dirname: __dirname,
+            uploadsDir,
+            uploadsExists,
+            messagesDir,
+            messagesDirContents
+        }
     });
 });
 
