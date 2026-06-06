@@ -1,19 +1,15 @@
 /**
- * Medera Service Worker
- * Minimal offline-first caching for the app shell.
+ * Tebrazi Service Worker
+ * Network-first for pages, cache-first for static assets only.
  */
-const CACHE_NAME = 'medera-v1';
-const SHELL_ASSETS = ['/', '/index.html'];
+const CACHE_NAME = 'tebrazi-v2';
 
-// Install: cache app shell
+// Install: skip waiting immediately to activate new SW
 self.addEventListener('install', (event) => {
-    event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
-    );
     self.skipWaiting();
 });
 
-// Activate: clean old caches
+// Activate: clean ALL old caches
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) =>
@@ -23,30 +19,42 @@ self.addEventListener('activate', (event) => {
     self.clients.claim();
 });
 
-// Fetch: network-first for API, cache-first for static assets
+// Fetch handler
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
-    // API calls: always network
-    if (url.pathname.startsWith('/api/')) {
+    // API calls: always network (don't intercept)
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) {
         return;
     }
 
-    // Static assets: cache-first
-    event.respondWith(
-        caches.match(event.request).then((cached) => {
-            return cached || fetch(event.request).then((response) => {
-                if (response.ok && event.request.method === 'GET') {
+    // Navigation requests (page loads): NETWORK-FIRST
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            fetch(event.request)
+                .then((response) => {
+                    // Cache the latest page
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-                }
-                return response;
-            });
-        }).catch(() => {
-            // Fallback to cached index.html for navigation requests
-            if (event.request.mode === 'navigate') {
-                return caches.match('/index.html');
-            }
-        })
-    );
+                    return response;
+                })
+                .catch(() => caches.match('/index.html'))
+        );
+        return;
+    }
+
+    // Static assets (JS, CSS, images): cache-first
+    if (event.request.method === 'GET') {
+        event.respondWith(
+            caches.match(event.request).then((cached) => {
+                return cached || fetch(event.request).then((response) => {
+                    if (response.ok) {
+                        const clone = response.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    }
+                    return response;
+                });
+            }).catch(() => {})
+        );
+    }
 });
