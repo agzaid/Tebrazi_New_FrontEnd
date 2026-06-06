@@ -84,23 +84,26 @@ app.use((req, res, next) => {
 app.get('/api/health', (req, res) => {
     const fs = require('fs');
     const uploadsDir = path.join(__dirname, '../uploads');
-    const messagesDir = path.join(__dirname, '../uploads/messages');
-    let uploadsExists = false, messagesDirContents = [];
+    let uploadsExists = false, allFiles = [];
     try { uploadsExists = fs.existsSync(uploadsDir); } catch {}
-    try { messagesDirContents = fs.readdirSync(messagesDir); } catch {}
+    // Recursively list all files
+    const walk = (dir, prefix = '') => {
+        try {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            entries.forEach(e => {
+                const rel = prefix ? `${prefix}/${e.name}` : e.name;
+                if (e.isDirectory()) walk(path.join(dir, e.name), rel);
+                else allFiles.push({ path: rel, size: fs.statSync(path.join(dir, e.name)).size });
+            });
+        } catch {}
+    };
+    if (uploadsExists) walk(uploadsDir);
     res.json({
         status: 'ok',
         timestamp: new Date().toISOString(),
         service: 'Tebrazi API',
-        version: '1.0.1',
-        debug: {
-            cwd: process.cwd(),
-            dirname: __dirname,
-            uploadsDir,
-            uploadsExists,
-            messagesDir,
-            messagesDirContents
-        }
+        version: '1.0.2',
+        debug: { cwd: process.cwd(), dirname: __dirname, uploadsDir, uploadsExists, allFiles }
     });
 });
 
