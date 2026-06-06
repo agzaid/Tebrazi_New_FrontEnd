@@ -631,15 +631,11 @@ const MessagesPage = () => {
                                                 marginBottom: m.content && !m.content.startsWith('📎') ? '8px' : '0',
                                                 cursor: 'pointer'
                                             }} onClick={() => {
-                                                // Authenticated download via fetch → blob
-                                                const token = localStorage.getItem('token');
-                                                const serverBase = (api.defaults.baseURL || '').replace(/\/api\/?$/, '');
-                                                const url = `${serverBase}${m.attachmentUrl}`;
-                                                fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-                                                    .then(r => r.blob())
-                                                    .then(blob => {
+                                                // Download via API endpoint (goes through /api/* proxy)
+                                                api.get(`/messages/${m.id}/attachment`, { responseType: 'blob' })
+                                                    .then(res => {
                                                         const a = document.createElement('a');
-                                                        a.href = URL.createObjectURL(blob);
+                                                        a.href = URL.createObjectURL(res.data);
                                                         a.download = m.attachmentName || 'download';
                                                         document.body.appendChild(a);
                                                         a.click();
@@ -647,8 +643,7 @@ const MessagesPage = () => {
                                                         URL.revokeObjectURL(a.href);
                                                     })
                                                     .catch(() => {
-                                                        // Fallback: open in new tab
-                                                        window.open(url, '_blank');
+                                                        toast.error('Failed to download file');
                                                     });
                                             }}>
                                                 {isImage ? (
@@ -656,7 +651,7 @@ const MessagesPage = () => {
                                                         width: '42px', height: '42px', borderRadius: '8px',
                                                         overflow: 'hidden', flexShrink: 0, background: 'var(--bg-page)'
                                                     }}>
-                                                        <img src={`${(api.defaults.baseURL || '').replace(/\/api\/?$/, '')}${m.attachmentUrl}`} alt="" style={{
+                                                        <img src={`${api.defaults.baseURL}/messages/${m.id}/attachment`} alt="" style={{
                                                             width: '100%', height: '100%', objectFit: 'cover'
                                                         }} />
                                                     </div>

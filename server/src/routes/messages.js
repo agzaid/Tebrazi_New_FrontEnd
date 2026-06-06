@@ -349,5 +349,29 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+// ── Download message attachment ────────────────────────────
+router.get('/:id/attachment', async (req, res) => {
+  try {
+    const msg = await prisma.message.findUnique({ where: { id: req.params.id } });
+    if (!msg || !msg.attachmentUrl) return res.status(404).json({ error: 'Attachment not found' });
+
+    // Verify the user is part of the conversation
+    const userId = req.user.id;
+    if (msg.senderUserId !== userId && msg.recipientUserId !== userId) {
+      return res.status(403).json({ error: 'Not authorized' });
+    }
+
+    const filePath = path.join(__dirname, '../..', msg.attachmentUrl);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found on server' });
+
+    res.setHeader('Content-Disposition', `attachment; filename="${msg.attachmentName || 'download'}"`);
+    if (msg.attachmentType) res.setHeader('Content-Type', msg.attachmentType);
+    return res.sendFile(path.resolve(filePath));
+  } catch (error) {
+    console.error('[Messages] Attachment download error:', error);
+    return res.status(500).json({ error: 'Failed to download attachment' });
+  }
+});
+
 module.exports = router;
 
