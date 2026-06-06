@@ -54,4 +54,14 @@ api.interceptors.response.use(
     }
 );
 
+/**
+ * Rewrite /uploads/... paths to /api/files/... so they go through the Netlify proxy.
+ * Use this for any URL that starts with /uploads/ (profile pics, health vault, etc.)
+ */
+export const fileUrl = (url) => {
+    if (!url) return url;
+    if (url.startsWith('/uploads/')) return url.replace('/uploads/', '/api/files/');
+    return url;
+};
+
 export default api;

@@ -53,6 +53,9 @@ app.use((req, res, next) => {
 const path = require('path');
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
+// Also serve uploads through /api/files/* for Netlify proxy compatibility
+app.use('/api/files', express.static(path.join(__dirname, '../uploads')));
+
 // Global rate limiter — 100 requests per minute per IP
 const globalLimiter = rateLimit({
     windowMs: 60 * 1000,

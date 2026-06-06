@@ -10,7 +10,7 @@ import {
     Stethoscope, ClipboardList, Pill, FolderOpen, Package, Target,
     Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, BookOpenCheck, Bot, Shield, UserCog
 } from 'lucide-react';
-import api from '../services/api';
+import api, { fileUrl } from '../services/api';
 import './TopHeader.css';
 
 /**
@@ -229,7 +229,7 @@ const TopHeader = ({ onOpenSidebar, researchMode }) => {
                     >
                         <div className="header-user-avatar">
                             {userData.profilePictureUrl
-                                ? <img src={userData.profilePictureUrl} alt="" />
+                                ? <img src={fileUrl(userData.profilePictureUrl)} alt="" />
                                 : userData.name.charAt(0).toUpperCase()
                             }
                         </div>

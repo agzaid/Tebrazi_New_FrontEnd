@@ -8,7 +8,7 @@ import {
     Lightbulb, FlaskConical, Newspaper, Send, PenLine, Eye, MapPin, BookOpen
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import api from '../services/api';
+import api, { fileUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 
 const PhysicianDashboardPage = () => {
@@ -242,7 +242,7 @@ const PhysicianDashboardPage = () => {
             <div style={S.header}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                     {user?.profilePictureUrl ? (
-                        <img src={user.profilePictureUrl} alt="" style={{ width: 52, height: 52, borderRadius: '50%', objectFit: 'cover', border: '3px solid rgba(224,170,62,0.25)', flexShrink: 0 }} />
+                        <img src={fileUrl(user.profilePictureUrl)} alt="" style={{ width: 52, height: 52, borderRadius: '50%', objectFit: 'cover', border: '3px solid rgba(224,170,62,0.25)', flexShrink: 0 }} />
                     ) : (
                         <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'linear-gradient(135deg, rgba(224,170,62,0.15), rgba(224,170,62,0.05))', border: '3px solid rgba(224,170,62,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', fontWeight: 700, color: '#E0AA3E', flexShrink: 0 }}>
                             {(user?.displayName || 'D').charAt(0).toUpperCase()}

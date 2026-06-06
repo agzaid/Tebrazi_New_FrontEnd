@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { CheckCircle, MapPin, Calendar, MessageSquare, UserPlus, Heart, Eye, MessageCircle, Stethoscope, Clock, Lightbulb, FlaskConical, Building2, Phone } from 'lucide-react';
-import api from '../services/api';
+import api, { fileUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import toast from '../utils/toast';
 
@@ -74,7 +74,7 @@ const DoctorProfilePage = () => {
             <div style={{ padding: 24, borderRadius: 16, backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', marginBottom: 24 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 16 }}>
                     {doctor.profilePictureUrl ? (
-                        <img src={doctor.profilePictureUrl} alt="" style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover', border: '3px solid rgba(224,170,62,0.25)', flexShrink: 0 }} />
+                        <img src={fileUrl(doctor.profilePictureUrl)} alt="" style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover', border: '3px solid rgba(224,170,62,0.25)', flexShrink: 0 }} />
                     ) : (
                         <div style={{ width: 64, height: 64, borderRadius: 16, background: 'linear-gradient(135deg, #E0AA3E, #c4922e)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '1.5rem', fontWeight: 700, flexShrink: 0 }}>
                             {doctor.displayName?.charAt(0) || 'D'}
