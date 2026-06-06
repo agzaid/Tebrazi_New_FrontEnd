@@ -41,10 +41,14 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response && error.response.status === 401) {
-            // Token expired or invalid - clear storage and redirect to login
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            window.location.href = '/login';
+            // Don't redirect on login/signup 401s — let the form handle the error
+            const url = error.config?.url || '';
+            if (!url.includes('/auth/login') && !url.includes('/auth/signup') && !url.includes('/auth/register')) {
+                // Token expired or invalid - clear storage and redirect to login
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                window.location.href = '/login';
+            }
         }
         return Promise.reject(error);
     }
