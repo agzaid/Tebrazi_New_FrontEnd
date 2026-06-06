@@ -357,7 +357,7 @@ router.get('/:id/attachment', async (req, res) => {
 
     // Verify the user is part of the conversation
     const userId = req.user.id;
-    if (msg.senderUserId !== userId && msg.recipientUserId !== userId) {
+    if (msg.senderUserId !== userId && msg.receiverUserId !== userId) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
