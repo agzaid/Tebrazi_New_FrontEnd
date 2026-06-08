@@ -679,7 +679,7 @@ router.get('/dashboard', async (req, res) => {
         const recentVisits = await prisma.visit.findMany({
             where: {
                 patientUserId: userId,
-                status: 'COMPLETED'
+                status: { in: ['COMPLETED', 'IN_PROGRESS'] }
             },
             include: {
                 physician: {
@@ -820,7 +820,7 @@ router.get('/health-summary', async (req, res) => {
 
         // Recent visits with SOAP
         const visits = await prisma.visit.findMany({
-            where: { patientUserId: userId, status: 'COMPLETED' },
+            where: { patientUserId: userId, status: { in: ['COMPLETED', 'IN_PROGRESS'] } },
             include: {
                 physician: { select: { specialty: true, user: { select: { displayName: true } } } },
                 clinic: { select: { name: true } },

@@ -69,7 +69,7 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
 
         // Recent visits (last 5)
         const recentVisits = await prisma.visit.findMany({
-            where: { patientUserId: userId, status: 'COMPLETED' },
+            where: { patientUserId: userId, status: { in: ['COMPLETED', 'IN_PROGRESS'] } },
             include: {
                 physician: { select: { specialty: true, user: { select: { displayName: true } } } },
             },
