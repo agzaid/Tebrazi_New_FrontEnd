@@ -883,7 +883,7 @@ router.get('/health-summary', async (req, res) => {
         }
         lines.push('');
 
-        // Recent visits
+        // Recent visits (platform)
         if (visits.length > 0) {
             lines.push('## Recent Visits');
             visits.forEach(v => {
@@ -897,6 +897,27 @@ router.get('/health-summary', async (req, res) => {
                 if (v.plan) lines.push(`- Plan: ${v.plan}`);
                 if (v.prescriptions?.length > 0) {
                     lines.push(`- Prescriptions: ${v.prescriptions.map(p => p.drugName).join(', ')}`);
+                }
+                lines.push('');
+            });
+        }
+
+        // External visits (self-logged by patient)
+        const externalVisits = await prisma.externalVisit.findMany({
+            where: { patientUserId: userId },
+            orderBy: { visitDate: 'desc' },
+            take: 5
+        });
+        if (externalVisits.length > 0) {
+            if (visits.length === 0) lines.push('## Recent Visits');
+            externalVisits.forEach(v => {
+                const date = new Date(v.visitDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+                lines.push(`### ${date} — Dr. ${v.doctorName}${v.specialty ? ` (${v.specialty})` : ''}${v.clinicName ? ` at ${v.clinicName}` : ''}`);
+                if (v.chiefComplaint) lines.push(`- Chief Complaint: ${v.chiefComplaint}`);
+                if (v.diagnosis) lines.push(`- Diagnosis: ${v.diagnosis}`);
+                if (v.notes) lines.push(`- Notes: ${v.notes}`);
+                if (v.medications && Array.isArray(v.medications) && v.medications.length > 0) {
+                    lines.push(`- Medications: ${v.medications.map(m => m.drugName || 'Unknown').join(', ')}`);
                 }
                 lines.push('');
             });
@@ -920,7 +941,7 @@ router.get('/health-summary', async (req, res) => {
                 allergies: myAllergies.length,
                 conditions: myConditions.length,
                 medications: myMedications.length,
-                recentVisits: visits.length,
+                recentVisits: visits.length + externalVisits.length,
                 familyMembers: familyMembers.length
             }
         });
