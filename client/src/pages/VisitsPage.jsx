@@ -152,7 +152,7 @@ const VisitsPage = () => {
         try {
             const url = statusFilter ? `/visits?status=${statusFilter}` : '/visits';
             const res = await api.get(url);
-            setVisits(res.data);
+            setVisits(Array.isArray(res.data) ? res.data : []);
         } catch { setError('Failed to load visits'); }
         finally { setLoading(false); }
     }, [statusFilter]);
@@ -166,8 +166,8 @@ const VisitsPage = () => {
                 .then(res => setExternalVisits(res.data || []))
                 .catch(() => {});
             // Fetch family subprofiles for the external visit form
-            api.get('/family/subprofiles')
-                .then(res => setFamilySubprofiles(res.data || []))
+            api.get('/patients/family')
+                .then(res => setFamilySubprofiles(Array.isArray(res.data) ? res.data : []))
                 .catch(() => {});
         }
     }, [isPhysician]);
