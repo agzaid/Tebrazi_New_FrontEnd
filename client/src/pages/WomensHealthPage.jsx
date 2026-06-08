@@ -639,8 +639,8 @@ const WomensHealthPage = () => {
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             {pregnancies.map(p => {
-                                const week = p.isActive ? getPregnancyWeek(p.dueDate) : null;
-                                const progress = week ? Math.min((week / 40) * 100, 100) : 100;
+                                const week = getPregnancyWeek(p.dueDate);
+                                const progress = p.isActive ? Math.min((week / 40) * 100, 100) : 100;
                                 return (
                                     <div key={p.id} style={{
                                         padding: '20px', backgroundColor: 'var(--bg-surface)', borderRadius: '12px',
@@ -679,13 +679,12 @@ const WomensHealthPage = () => {
                                                 )}
                                             </div>
                                         </div>
-                                        {p.isActive && (
-                                            <div style={{ width: '100%', height: '6px', backgroundColor: 'rgba(244,114,182,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
-                                                <div style={{ width: `${progress}%`, height: '100%', backgroundColor: '#f472b6', borderRadius: '3px', transition: 'width 300ms ease' }} />
-                                            </div>
-                                        )}
+                                        {/* Progress bar */}
+                                        <div style={{ width: '100%', height: '6px', backgroundColor: 'rgba(244,114,182,0.1)', borderRadius: '3px', overflow: 'hidden' }}>
+                                            <div style={{ width: `${p.isActive ? progress : 100}%`, height: '100%', backgroundColor: p.isActive ? '#f472b6' : '#22c55e', borderRadius: '3px', transition: 'width 300ms ease' }} />
+                                        </div>
 
-                                        {/* Trimester + Baby Size */}
+                                        {/* Trimester + Baby Size (active only) */}
                                         {p.isActive && week > 0 && (() => {
                                             const wd = getWeekData(week);
                                             return (
@@ -703,16 +702,50 @@ const WomensHealthPage = () => {
                                             );
                                         })()}
 
-                                        {/* Weekly Journal */}
-                                        {p.isActive && (
+                                        {/* Completed Pregnancy Summary */}
+                                        {!p.isActive && (() => {
+                                            const journalLogs = Array.isArray(p.weeklyLogs) ? p.weeklyLogs.filter(l => !l._type) : [];
+                                            const antenatalTracker = Array.isArray(p.weeklyLogs) ? p.weeklyLogs.filter(l => l._type === 'antenatal').pop() : null;
+                                            const completedVisits = antenatalTracker?.completed?.length || 0;
+                                            return (
+                                                <div style={{ marginTop: '12px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                                    <div style={{ padding: '6px 12px', borderRadius: '8px', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.15)', fontSize: '0.75rem', fontWeight: 600, color: '#22c55e' }}>
+                                                        ✓ Completed
+                                                    </div>
+                                                    {p.lastPeriodDate && (
+                                                        <div style={{ padding: '6px 12px', borderRadius: '8px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.12)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                                            LMP: {new Date(p.lastPeriodDate).toLocaleDateString()}
+                                                        </div>
+                                                    )}
+                                                    {completedVisits > 0 && (
+                                                        <div style={{ padding: '6px 12px', borderRadius: '8px', background: 'rgba(244,114,182,0.06)', border: '1px solid rgba(244,114,182,0.12)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                                            📋 {completedVisits}/{ANTENATAL_SCHEDULE.length} antenatal visits
+                                                        </div>
+                                                    )}
+                                                    {journalLogs.length > 0 && (
+                                                        <div style={{ padding: '6px 12px', borderRadius: '8px', background: 'rgba(167,139,250,0.06)', border: '1px solid rgba(167,139,250,0.12)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                                            📝 {journalLogs.length} journal entries
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
+
+                                        {/* Weekly Journal — show for both active and completed */}
+                                        {(() => {
+                                            const hasLogs = Array.isArray(p.weeklyLogs) && p.weeklyLogs.filter(l => !l._type).length > 0;
+                                            if (!p.isActive && !hasLogs) return null;
+                                            return (
                                             <div style={{ marginTop: '14px', borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                                                     <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Weekly Journal</span>
-                                                    <button onClick={() => setShowWeeklyLog(showWeeklyLog === p.id ? null : p.id)} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid rgba(244,114,182,0.3)', background: 'none', color: '#f472b6', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}>
-                                                        {showWeeklyLog === p.id ? 'Cancel' : '+ Log This Week'}
-                                                    </button>
+                                                    {p.isActive && (
+                                                        <button onClick={() => setShowWeeklyLog(showWeeklyLog === p.id ? null : p.id)} style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid rgba(244,114,182,0.3)', background: 'none', color: '#f472b6', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}>
+                                                            {showWeeklyLog === p.id ? 'Cancel' : '+ Log This Week'}
+                                                        </button>
+                                                    )}
                                                 </div>
-                                                {showWeeklyLog === p.id && (
+                                                {p.isActive && showWeeklyLog === p.id && (
                                                     <div style={{ background: 'rgba(244,114,182,0.04)', borderRadius: '8px', padding: '12px', marginBottom: '8px', border: '1px solid rgba(244,114,182,0.1)' }}>
                                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '8px' }}>
                                                             <input value={weeklyForm.weight} onChange={e => setWeeklyForm(f => ({ ...f, weight: e.target.value }))} placeholder="Weight (kg)" style={inputStyle} />
@@ -737,7 +770,7 @@ const WomensHealthPage = () => {
                                                 )}
                                                 {Array.isArray(p.weeklyLogs) && p.weeklyLogs.filter(l => !l._type).length > 0 && (
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                                        {p.weeklyLogs.filter(l => !l._type).slice().reverse().slice(0, 5).map((log, i) => (
+                                                        {p.weeklyLogs.filter(l => !l._type).slice().reverse().slice(0, p.isActive ? 5 : 50).map((log, i) => (
                                                             <div key={i} style={{ display: 'flex', gap: '8px', alignItems: 'center', padding: '6px 10px', borderRadius: '6px', background: 'rgba(244,114,182,0.03)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                                                                 <span style={{ fontWeight: 600, color: '#f472b6', minWidth: '40px' }}>W{log.week}</span>
                                                                 {log.weight && <span>⚖️ {log.weight}kg</span>}
@@ -750,19 +783,21 @@ const WomensHealthPage = () => {
                                                     </div>
                                                 )}
                                             </div>
-                                        )}
+                                            );
+                                        })()}
 
-                                        {/* ═══ ANTENATAL CARE CARD — COLLAPSED ═══ */}
-                                        {p.isActive && (() => {
+                                        {/* ═══ ANTENATAL CARE CARD ═══ */}
+                                        {(() => {
                                             const completed = getAntenatalCompleted(p);
                                             const allVisitData = getAntenatalVisitData(p);
                                             const lmp = p.lastPeriodDate ? new Date(p.lastPeriodDate) : null;
                                             const completedCount = completed.length;
                                             const totalVisits = ANTENATAL_SCHEDULE.length;
+                                            if (!p.isActive && completedCount === 0) return null; // hide for completed with no visits
 
-                                            // Find the next upcoming visit
-                                            const nextVisit = ANTENATAL_SCHEDULE.find(v => !completed.includes(v.week) && week <= v.week + 2);
-                                            const currentVisit = ANTENATAL_SCHEDULE.find(v => week >= v.week && week < (ANTENATAL_SCHEDULE[ANTENATAL_SCHEDULE.indexOf(v) + 1]?.week || 42));
+                                            // Find the next upcoming visit (only relevant for active)
+                                            const nextVisit = p.isActive ? ANTENATAL_SCHEDULE.find(v => !completed.includes(v.week) && week <= v.week + 2) : null;
+                                            const currentVisit = p.isActive ? ANTENATAL_SCHEDULE.find(v => week >= v.week && week < (ANTENATAL_SCHEDULE[ANTENATAL_SCHEDULE.indexOf(v) + 1]?.week || 42)) : null;
 
                                             return (
                                                 <div style={{ marginTop: '16px', borderTop: '1px solid var(--border)', paddingTop: '14px' }}>
@@ -784,8 +819,13 @@ const WomensHealthPage = () => {
                                                         </button>
                                                     </div>
 
-                                                    {/* Next/Current Visit Preview (always shown) */}
-                                                    {!showAllAntenatal && (nextVisit || currentVisit) && (() => {
+                                                    {/* Next/Current Visit Preview (active only — completed shows full list) */}
+                                                    {!showAllAntenatal && !p.isActive && completedCount > 0 && (
+                                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '8px 14px', borderRadius: '8px', background: 'rgba(34,197,94,0.04)', border: '1px solid rgba(34,197,94,0.1)' }}>
+                                                            ✓ {completedCount} visits completed during this pregnancy. <span onClick={() => setShowAllAntenatal(true)} style={{ color: '#f472b6', cursor: 'pointer', fontWeight: 600 }}>View details →</span>
+                                                        </div>
+                                                    )}
+                                                    {!showAllAntenatal && p.isActive && (nextVisit || currentVisit) && (() => {
                                                         const visit = nextVisit || currentVisit;
                                                         const isDone = completed.includes(visit.week);
                                                         const isCurrent = week >= visit.week && week < (ANTENATAL_SCHEDULE[ANTENATAL_SCHEDULE.indexOf(visit) + 1]?.week || 42);
