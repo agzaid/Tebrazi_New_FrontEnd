@@ -419,14 +419,28 @@ router.delete('/:id', async (req, res) => {
         const { id } = req.params;
         const userId = req.user.id;
 
-        const conn = await prisma.doctorPatientConnection.findUnique({ where: { id } });
+        let conn = await prisma.doctorPatientConnection.findUnique({ where: { id } });
+
+        // Fallback: if id looks like a user ID (not a connection ID),
+        // try to find the connection by physician+patient user IDs
+        if (!conn) {
+            conn = await prisma.doctorPatientConnection.findFirst({
+                where: {
+                    OR: [
+                        { physicianUserId: userId, patientUserId: id },
+                        { patientUserId: userId, physicianUserId: id }
+                    ]
+                }
+            });
+        }
+
         if (!conn) return res.status(404).json({ error: 'Connection not found' });
 
         if (conn.physicianUserId !== userId && conn.patientUserId !== userId) {
             return res.status(403).json({ error: 'Access denied' });
         }
 
-        await prisma.doctorPatientConnection.delete({ where: { id } });
+        await prisma.doctorPatientConnection.delete({ where: { id: conn.id } });
         return res.json({ message: 'Connection removed' });
     } catch (error) {
         console.error('[Connections] Delete error:', error);
