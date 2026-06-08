@@ -334,6 +334,29 @@ ${patientContext ? `Patient context: ${patientContext}` : ''}`,
 });
 
 // ============================================================================
+// CHAT HISTORY
+// ============================================================================
+
+/**
+ * GET /api/v1/ai/chat-history
+ * Returns the user's last 20 health assistant conversations.
+ */
+router.get('/chat-history', authCheck, async (req, res) => {
+    try {
+        const history = await prisma.chatHistory.findMany({
+            where: { userId: req.user.id, agentType: 'health_assistant' },
+            orderBy: { createdAt: 'asc' },
+            take: 20,
+            select: { id: true, message: true, response: true, createdAt: true, metadata: true }
+        });
+        return res.json(history);
+    } catch (error) {
+        console.error('[AI] Chat history fetch error:', error.message);
+        return res.json([]);
+    }
+});
+
+// ============================================================================
 // LEGACY: MicroMind Proxy (kept as fallback)
 // ============================================================================
 

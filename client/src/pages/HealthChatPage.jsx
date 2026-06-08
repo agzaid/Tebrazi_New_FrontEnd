@@ -2,15 +2,16 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
     Bot, Send, User, Pill, FileText, Heart,
     ClipboardList, Download, Copy, Check, Sparkles,
-    AlertTriangle, Stethoscope, RefreshCw
+    AlertTriangle, Stethoscope, RefreshCw, Plus, RotateCcw,
+    MessageSquare, ChevronRight
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
-import LoadingSpinner from '../components/LoadingSpinner';
 
 /**
  * HealthChatPage — Phase P6: Health Chat AI
  * PF1: Chat interface, PF2: NL health queries, PF3: Med lookup, PF4: Summary generation
+ * Enhanced: Markdown rendering, conversation persistence, follow-up suggestions
  */
 
 const QUICK_ACTIONS = [
@@ -22,6 +23,163 @@ const QUICK_ACTIONS = [
     { label: 'Family Overview', icon: Stethoscope, color: '#a855f7', prompt: 'Give me a health overview of my family members.' },
 ];
 
+// Context-aware follow-up suggestions based on the topic
+const FOLLOW_UP_MAP = {
+    medication: [
+        'What are the side effects of my medications?',
+        'Are there any drug interactions I should know about?',
+        'When should I take each medication?'
+    ],
+    allergy: [
+        'What should I do if I have an allergic reaction?',
+        'Are there any cross-reactive allergens I should avoid?',
+        'Should I carry an EpiPen?'
+    ],
+    visit: [
+        'What was the treatment plan from my last visit?',
+        'When is my next follow-up appointment?',
+        'Can you summarize the lab results from my visits?'
+    ],
+    condition: [
+        'How should I manage my conditions day-to-day?',
+        'What lifestyle changes would help my conditions?',
+        'Are my conditions under control based on my records?'
+    ],
+    family: [
+        'Are any conditions hereditary in my family?',
+        'Which family members have upcoming vaccinations?',
+        'Does anyone in my family have medication allergies?'
+    ],
+    general: [
+        'What vaccinations am I due for?',
+        'Can you create a health summary for my new doctor?',
+        'Are there any health risks I should be aware of?'
+    ]
+};
+
+function getFollowUps(query) {
+    const q = query.toLowerCase();
+    if (q.includes('medication') || q.includes('medicine') || q.includes('drug') || q.includes('prescri')) return FOLLOW_UP_MAP.medication;
+    if (q.includes('allerg')) return FOLLOW_UP_MAP.allergy;
+    if (q.includes('visit') || q.includes('appointment') || q.includes('doctor')) return FOLLOW_UP_MAP.visit;
+    if (q.includes('condition') || q.includes('chronic') || q.includes('diagnosis')) return FOLLOW_UP_MAP.condition;
+    if (q.includes('family') || q.includes('child') || q.includes('spouse')) return FOLLOW_UP_MAP.family;
+    return FOLLOW_UP_MAP.general;
+}
+
+/**
+ * Simple markdown renderer — handles bold, italic, bullets, headers, code
+ */
+function renderMarkdown(text) {
+    if (!text) return null;
+
+    const lines = text.split('\n');
+    const elements = [];
+    let listItems = [];
+    let listKey = 0;
+
+    const flushList = () => {
+        if (listItems.length > 0) {
+            elements.push(
+                <ul key={`list-${listKey++}`} style={{ margin: '6px 0', paddingLeft: '18px' }}>
+                    {listItems.map((item, i) => (
+                        <li key={i} style={{ marginBottom: '3px', fontSize: '0.88rem', lineHeight: '1.55' }}>
+                            {renderInline(item)}
+                        </li>
+                    ))}
+                </ul>
+            );
+            listItems = [];
+        }
+    };
+
+    lines.forEach((line, i) => {
+        const trimmed = line.trim();
+
+        // Headers
+        if (trimmed.startsWith('### ')) {
+            flushList();
+            elements.push(<div key={i} style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', margin: '10px 0 4px' }}>{renderInline(trimmed.slice(4))}</div>);
+            return;
+        }
+        if (trimmed.startsWith('## ')) {
+            flushList();
+            elements.push(<div key={i} style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)', margin: '12px 0 4px' }}>{renderInline(trimmed.slice(3))}</div>);
+            return;
+        }
+        if (trimmed.startsWith('# ')) {
+            flushList();
+            elements.push(<div key={i} style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)', margin: '12px 0 6px' }}>{renderInline(trimmed.slice(2))}</div>);
+            return;
+        }
+
+        // Horizontal rule
+        if (trimmed === '---' || trimmed === '***') {
+            flushList();
+            elements.push(<hr key={i} style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '8px 0' }} />);
+            return;
+        }
+
+        // Bullet list
+        if (trimmed.startsWith('- ') || trimmed.startsWith('• ') || trimmed.match(/^\d+\.\s/)) {
+            const content = trimmed.replace(/^[-•]\s/, '').replace(/^\d+\.\s/, '');
+            listItems.push(content);
+            return;
+        }
+
+        // Empty line
+        if (trimmed === '') {
+            flushList();
+            elements.push(<div key={i} style={{ height: '6px' }} />);
+            return;
+        }
+
+        // Normal paragraph
+        flushList();
+        elements.push(<div key={i} style={{ fontSize: '0.88rem', lineHeight: '1.6', marginBottom: '2px' }}>{renderInline(trimmed)}</div>);
+    });
+
+    flushList();
+    return elements;
+}
+
+function renderInline(text) {
+    if (!text) return text;
+
+    // Split on markdown patterns and render
+    const parts = [];
+    let remaining = text;
+    let key = 0;
+
+    // Process bold: **text**
+    while (remaining.length > 0) {
+        const boldMatch = remaining.match(/\*\*(.+?)\*\*/);
+        if (boldMatch) {
+            const before = remaining.slice(0, boldMatch.index);
+            if (before) parts.push(<span key={key++}>{processItalic(before)}</span>);
+            parts.push(<strong key={key++} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{processItalic(boldMatch[1])}</strong>);
+            remaining = remaining.slice(boldMatch.index + boldMatch[0].length);
+        } else {
+            parts.push(<span key={key++}>{processItalic(remaining)}</span>);
+            break;
+        }
+    }
+
+    return parts.length === 1 ? parts[0] : parts;
+}
+
+function processItalic(text) {
+    if (!text) return text;
+    // Process inline code: `code`
+    const parts = text.split(/`([^`]+)`/);
+    if (parts.length === 1) return text;
+    return parts.map((part, i) =>
+        i % 2 === 1
+            ? <code key={i} style={{ background: 'rgba(224,170,62,0.1)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.82rem', fontFamily: 'monospace', color: '#E0AA3E' }}>{part}</code>
+            : part
+    );
+}
+
 const HealthChatPage = () => {
     const navigate = useNavigate();
     const [messages, setMessages] = useState([]);
@@ -30,11 +188,40 @@ const HealthChatPage = () => {
     const [healthContext, setHealthContext] = useState(null);
     const [copied, setCopied] = useState(null);
     const [sessionId, setSessionId] = useState(null);
+    const [historyLoaded, setHistoryLoaded] = useState(false);
+    const [error, setError] = useState(null);
     const chatEndRef = useRef(null);
 
-    // Load health context once
+    // Load health context + conversation history
     useEffect(() => {
         api.get('/patients/health-summary').then(r => setHealthContext(r.data)).catch(() => {});
+
+        // Load previous conversation history
+        api.get('/v1/ai/chat-history').then(r => {
+            if (Array.isArray(r.data) && r.data.length > 0) {
+                const restored = [];
+                r.data.forEach(h => {
+                    restored.push({
+                        role: 'user',
+                        content: h.message,
+                        time: new Date(h.createdAt),
+                        restored: true
+                    });
+                    restored.push({
+                        role: 'assistant',
+                        content: h.response,
+                        time: new Date(h.createdAt),
+                        source: h.metadata?.provider ? 'ai' : 'local',
+                        provider: h.metadata?.provider,
+                        action: h.metadata?.action,
+                        restored: true
+                    });
+                });
+                setMessages(restored);
+                setSessionId(r.data[0]?.userId || null);
+            }
+            setHistoryLoaded(true);
+        }).catch(() => setHistoryLoaded(true));
     }, []);
 
     useEffect(() => {
@@ -42,12 +229,11 @@ const HealthChatPage = () => {
     }, [messages]);
 
     const processQuery = useCallback(async (query) => {
-        // Add user message
         setMessages(prev => [...prev, { role: 'user', content: query, time: new Date() }]);
         setLoading(true);
+        setError(null);
 
         try {
-            // Use new RAG-powered health chat endpoint (Phase 2)
             const aiRes = await api.post('/v1/ai/health-chat', {
                 question: query,
                 sessionId,
@@ -61,6 +247,7 @@ const HealthChatPage = () => {
                     source: aiRes.data.source || 'ai',
                     provider: aiRes.data.provider,
                     action: aiRes.data.action,
+                    followUps: getFollowUps(query),
                 }]);
                 if (aiRes.data.sessionId) setSessionId(aiRes.data.sessionId);
                 setLoading(false);
@@ -71,13 +258,26 @@ const HealthChatPage = () => {
         }
 
         // Local fallback: answer from health context
-        const answer = generateLocalAnswer(query, healthContext);
-        setMessages(prev => [...prev, {
-            role: 'assistant',
-            content: answer,
-            time: new Date(),
-            source: 'local'
-        }]);
+        if (healthContext) {
+            const answer = generateLocalAnswer(query, healthContext);
+            setMessages(prev => [...prev, {
+                role: 'assistant',
+                content: answer,
+                time: new Date(),
+                source: 'local',
+                followUps: getFollowUps(query),
+            }]);
+        } else {
+            // Both failed
+            setMessages(prev => [...prev, {
+                role: 'assistant',
+                content: null,
+                time: new Date(),
+                isError: true,
+                retryQuery: query,
+            }]);
+            setError('Unable to process your request. Please try again.');
+        }
         setLoading(false);
     }, [healthContext, sessionId]);
 
@@ -110,6 +310,37 @@ const HealthChatPage = () => {
         } catch { /* silent */ }
     };
 
+    const handleNewConversation = () => {
+        setMessages([]);
+        setSessionId(null);
+        setError(null);
+    };
+
+    const handleRetry = (query) => {
+        // Remove error message and retry
+        setMessages(prev => prev.filter(m => !m.isError));
+        setError(null);
+        processQuery(query);
+    };
+
+    // Group messages by date for date separators
+    const getDateLabel = (date) => {
+        const today = new Date();
+        const d = new Date(date);
+        if (d.toDateString() === today.toDateString()) return 'Today';
+        const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
+        if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    };
+
+    // Determine if we should show a date separator before this message
+    const shouldShowDateSep = (i) => {
+        if (i === 0) return true;
+        const prev = messages[i - 1];
+        const curr = messages[i];
+        return getDateLabel(prev.time) !== getDateLabel(curr.time);
+    };
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)', maxWidth: '800px', margin: '0 auto' }}>
 
@@ -133,13 +364,24 @@ const HealthChatPage = () => {
                             </p>
                         </div>
                     </div>
-                    <button onClick={handleDownloadSummary} style={{
-                        display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px',
-                        borderRadius: '8px', border: '1px solid var(--border)', background: 'none',
-                        color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: '500', cursor: 'pointer'
-                    }}>
-                        <Download size={14} /> Export Summary
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                        {messages.length > 0 && (
+                            <button onClick={handleNewConversation} style={{
+                                display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px',
+                                borderRadius: '8px', border: '1px solid var(--border)', background: 'none',
+                                color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: '500', cursor: 'pointer'
+                            }}>
+                                <Plus size={14} /> New Chat
+                            </button>
+                        )}
+                        <button onClick={handleDownloadSummary} style={{
+                            display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px',
+                            borderRadius: '8px', border: '1px solid var(--border)', background: 'none',
+                            color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: '500', cursor: 'pointer'
+                        }}>
+                            <Download size={14} /> Export Summary
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -147,7 +389,7 @@ const HealthChatPage = () => {
             <div style={{ flex: 1, overflow: 'auto', padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
 
                 {/* Welcome + Quick Actions if no messages */}
-                {messages.length === 0 && (
+                {messages.length === 0 && historyLoaded && (
                     <div style={{ textAlign: 'center', padding: '2rem 0' }}>
                         <div style={{
                             width: '60px', height: '60px', borderRadius: '16px', margin: '0 auto 16px',
@@ -188,88 +430,165 @@ const HealthChatPage = () => {
                     </div>
                 )}
 
+                {/* Restored history indicator */}
+                {messages.length > 0 && messages[0]?.restored && (
+                    <div style={{ textAlign: 'center', padding: '6px 0', marginBottom: '4px' }}>
+                        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)', background: 'var(--bg-surface)', padding: '4px 12px', borderRadius: '12px', border: '1px solid var(--border)' }}>
+                            <MessageSquare size={10} style={{ display: 'inline', verticalAlign: '-1px', marginRight: '4px' }} />
+                            Previous conversation restored
+                        </span>
+                    </div>
+                )}
+
                 {/* Messages */}
                 {messages.map((msg, i) => (
-                    <div key={i} style={{
-                        display: 'flex',
-                        justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                        gap: '10px'
-                    }}>
-                        {msg.role === 'assistant' && (
-                            <div style={{
-                                width: '32px', height: '32px', borderRadius: '10px', flexShrink: 0,
-                                background: 'linear-gradient(135deg, #E0AA3E, #c4922e)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '2px'
-                            }}>
-                                <Bot size={16} color="#fff" />
+                    <React.Fragment key={i}>
+                        {/* Date separator */}
+                        {shouldShowDateSep(i) && (
+                            <div style={{ textAlign: 'center', padding: '8px 0 4px' }}>
+                                <span style={{ fontSize: '0.65rem', color: 'var(--text-dim)', background: 'var(--bg-surface)', padding: '3px 10px', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                                    {getDateLabel(msg.time)}
+                                </span>
                             </div>
                         )}
-                        <div style={{
-                            maxWidth: '75%', padding: '12px 16px', borderRadius: '12px',
-                            backgroundColor: msg.role === 'user' ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
-                            border: msg.role === 'user' ? '1px solid rgba(224,170,62,0.2)' : '1px solid var(--border)',
-                            borderBottomRightRadius: msg.role === 'user' ? '4px' : '12px',
-                            borderBottomLeftRadius: msg.role === 'user' ? '12px' : '4px',
-                            position: 'relative'
-                        }}>
-                            <div style={{
-                                fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: '1.6',
-                                whiteSpace: 'pre-wrap'
-                            }}>
-                                {msg.content}
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                                <span style={{ fontSize: '0.6rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                    {msg.time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                    {msg.source === 'local' && ' · from your records'}
-                                    {msg.source === 'ai' && msg.provider && <span style={{ color: '#22c55e' }}>· ✨ AI ({msg.provider})</span>}
-                                </span>
-                                {msg.role === 'assistant' && (
-                                    <button onClick={() => handleCopy(msg.content, i)} style={{
-                                        background: 'none', border: 'none', color: 'var(--text-dim)',
-                                        cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center', gap: '3px',
-                                        fontSize: '0.65rem'
+
+                        {/* Error message */}
+                        {msg.isError ? (
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                <div style={{
+                                    width: '32px', height: '32px', borderRadius: '10px', flexShrink: 0,
+                                    background: 'rgba(239,68,68,0.12)',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '2px'
+                                }}>
+                                    <AlertTriangle size={16} color="#ef4444" />
+                                </div>
+                                <div style={{
+                                    padding: '12px 16px', borderRadius: '12px',
+                                    backgroundColor: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)',
+                                    borderBottomLeftRadius: '4px'
+                                }}>
+                                    <div style={{ fontSize: '0.88rem', color: '#fca5a5', lineHeight: '1.6' }}>
+                                        Sorry, I couldn't process your request right now. This could be a temporary issue with the AI service.
+                                    </div>
+                                    <button onClick={() => handleRetry(msg.retryQuery)} style={{
+                                        marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px',
+                                        padding: '6px 12px', borderRadius: '8px',
+                                        border: '1px solid rgba(239,68,68,0.3)',
+                                        background: 'rgba(239,68,68,0.08)',
+                                        color: '#ef4444', fontSize: '0.75rem', fontWeight: 600,
+                                        cursor: 'pointer'
                                     }}>
-                                        {copied === i ? <><Check size={11} color="#22c55e" /> Copied</> : <><Copy size={11} /> Copy</>}
+                                        <RotateCcw size={12} /> Try Again
                                     </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={{
+                                display: 'flex',
+                                justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                                gap: '10px'
+                            }}>
+                                {msg.role === 'assistant' && (
+                                    <div style={{
+                                        width: '32px', height: '32px', borderRadius: '10px', flexShrink: 0,
+                                        background: 'linear-gradient(135deg, #E0AA3E, #c4922e)',
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '2px'
+                                    }}>
+                                        <Bot size={16} color="#fff" />
+                                    </div>
+                                )}
+                                <div style={{ maxWidth: '75%', display: 'flex', flexDirection: 'column', gap: '0' }}>
+                                    <div style={{
+                                        padding: '12px 16px', borderRadius: '12px',
+                                        backgroundColor: msg.role === 'user' ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
+                                        border: msg.role === 'user' ? '1px solid rgba(224,170,62,0.2)' : '1px solid var(--border)',
+                                        borderBottomRightRadius: msg.role === 'user' ? '4px' : '12px',
+                                        borderBottomLeftRadius: msg.role === 'user' ? '12px' : '4px',
+                                    }}>
+                                        {/* Render content — markdown for assistant, plain for user */}
+                                        <div style={{ color: 'var(--text-primary)' }}>
+                                            {msg.role === 'assistant' ? renderMarkdown(msg.content) : (
+                                                <div style={{ fontSize: '0.88rem', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                                            )}
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                                            <span style={{ fontSize: '0.6rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                {msg.time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                                                {msg.source === 'local' && ' · from your records'}
+                                                {msg.source === 'ai' && msg.provider && <span style={{ color: '#22c55e' }}>· ✨ AI ({msg.provider})</span>}
+                                                {msg.restored && <span style={{ color: 'var(--text-dim)' }}>· restored</span>}
+                                            </span>
+                                            {msg.role === 'assistant' && (
+                                                <button onClick={() => handleCopy(msg.content, i)} style={{
+                                                    background: 'none', border: 'none', color: 'var(--text-dim)',
+                                                    cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center', gap: '3px',
+                                                    fontSize: '0.65rem'
+                                                }}>
+                                                    {copied === i ? <><Check size={11} color="#22c55e" /> Copied</> : <><Copy size={11} /> Copy</>}
+                                                </button>
+                                            )}
+                                        </div>
+                                        {/* Action trigger buttons */}
+                                        {msg.action && (
+                                            <button onClick={() => {
+                                                const actionRoutes = {
+                                                    'BOOK_APPOINTMENT': '/appointments',
+                                                    'SEND_MESSAGE': '/messages',
+                                                    'VIEW_MEDICATIONS': '/health',
+                                                    'VIEW_VISITS': '/visits',
+                                                };
+                                                const route = actionRoutes[msg.action.type];
+                                                if (route) navigate(route);
+                                            }} style={{
+                                                marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px',
+                                                padding: '6px 12px', borderRadius: '8px',
+                                                border: '1px solid rgba(224,170,62,0.3)',
+                                                background: 'rgba(224,170,62,0.06)',
+                                                color: '#E0AA3E', fontSize: '0.75rem', fontWeight: 600,
+                                                cursor: 'pointer', width: 'fit-content'
+                                            }}>
+                                                {msg.action.type === 'BOOK_APPOINTMENT' && '📅 Book Appointment'}
+                                                {msg.action.type === 'SEND_MESSAGE' && '💬 Message Doctor'}
+                                                {msg.action.type === 'VIEW_MEDICATIONS' && '💊 View Medications'}
+                                                {msg.action.type === 'VIEW_VISITS' && '📋 View Visits'}
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {/* Follow-up suggestions — only on last assistant message, not restored */}
+                                    {msg.role === 'assistant' && msg.followUps && i === messages.length - 1 && !msg.restored && (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '8px' }}>
+                                            {msg.followUps.map((fu, fi) => (
+                                                <button key={fi} onClick={() => processQuery(fu)} style={{
+                                                    display: 'flex', alignItems: 'center', gap: '6px',
+                                                    padding: '7px 12px', borderRadius: '8px',
+                                                    border: '1px solid var(--border)', background: 'none',
+                                                    color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 500,
+                                                    cursor: 'pointer', textAlign: 'left',
+                                                    transition: 'all 0.15s ease'
+                                                }}
+                                                onMouseEnter={e => { e.currentTarget.style.borderColor = '#E0AA3E55'; e.currentTarget.style.color = '#E0AA3E'; }}
+                                                onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}
+                                                >
+                                                    <ChevronRight size={12} style={{ flexShrink: 0 }} />
+                                                    {fu}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                                {msg.role === 'user' && (
+                                    <div style={{
+                                        width: '32px', height: '32px', borderRadius: '10px', flexShrink: 0,
+                                        background: 'rgba(224,170,62,0.12)',
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '2px'
+                                    }}>
+                                        <User size={16} color="#E0AA3E" />
+                                    </div>
                                 )}
                             </div>
-                            {/* Phase 2: Action trigger buttons */}
-                            {msg.action && (
-                                <button onClick={() => {
-                                    const actionRoutes = {
-                                        'BOOK_APPOINTMENT': '/appointments',
-                                        'SEND_MESSAGE': '/messages',
-                                        'VIEW_MEDICATIONS': '/health',
-                                        'VIEW_VISITS': '/visits',
-                                    };
-                                    const route = actionRoutes[msg.action.type];
-                                    if (route) navigate(route);
-                                }} style={{
-                                    marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px',
-                                    padding: '6px 12px', borderRadius: '8px',
-                                    border: '1px solid rgba(224,170,62,0.3)',
-                                    background: 'rgba(224,170,62,0.06)',
-                                    color: '#E0AA3E', fontSize: '0.75rem', fontWeight: 600,
-                                    cursor: 'pointer', width: 'fit-content'
-                                }}>
-                                    {msg.action.type === 'BOOK_APPOINTMENT' && '📅 Book Appointment'}
-                                    {msg.action.type === 'SEND_MESSAGE' && '💬 Message Doctor'}
-                                    {msg.action.type === 'VIEW_MEDICATIONS' && '💊 View Medications'}
-                                    {msg.action.type === 'VIEW_VISITS' && '📋 View Visits'}
-                                </button>
-                            )}
-                        </div>
-                        {msg.role === 'user' && (
-                            <div style={{
-                                width: '32px', height: '32px', borderRadius: '10px', flexShrink: 0,
-                                background: 'rgba(224,170,62,0.12)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '2px'
-                            }}>
-                                <User size={16} color="#E0AA3E" />
-                            </div>
                         )}
-                    </div>
+                    </React.Fragment>
                 ))}
 
                 {/* Typing indicator */}
@@ -296,9 +615,16 @@ const HealthChatPage = () => {
                 <div ref={chatEndRef} />
             </div>
 
+            {/* Medical Disclaimer */}
+            <div style={{ padding: '0 24px', textAlign: 'center' }}>
+                <span style={{ fontSize: '0.6rem', color: 'var(--text-dim)' }}>
+                    ⚕️ This is not medical advice. Always consult your healthcare provider for medical decisions.
+                </span>
+            </div>
+
             {/* Input Bar */}
             <div style={{
-                padding: '12px 24px 16px', borderTop: '1px solid var(--border)',
+                padding: '10px 24px 16px', borderTop: '1px solid var(--border)',
                 display: 'flex', alignItems: 'center', gap: '10px'
             }}>
                 <input
@@ -399,7 +725,7 @@ function generateLocalAnswer(query, ctx) {
     }
 
     // Default
-    return `Based on your records:\n\n• ${stats.allergies} allergy(ies)\n• ${stats.conditions} chronic condition(s)\n• ${stats.medications} active medication(s)\n• ${stats.recentVisits} recent visit(s)\n• ${stats.familyMembers} family member(s)\n\nTry asking about specific topics like "my medications", "my allergies", "recent visits", or "health summary".`;
+    return `Based on your records:\n\n- ${stats.allergies} allergy(ies)\n- ${stats.conditions} chronic condition(s)\n- ${stats.medications} active medication(s)\n- ${stats.recentVisits} recent visit(s)\n- ${stats.familyMembers} family member(s)\n\nTry asking about specific topics like "my medications", "my allergies", "recent visits", or "health summary".`;
 }
 
 export default HealthChatPage;
