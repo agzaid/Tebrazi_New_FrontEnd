@@ -185,7 +185,8 @@ const FamilyPage = () => {
             setForm({ name: '', dateOfBirth: '', gender: '', relation: 'CHILD', bloodType: '' });
             fetchFamily();
         } catch (err) {
-            setError(err.response?.data?.error || 'Failed to add family member');
+            const detail = err.response?.data?.detail || '';
+            setError(err.response?.data?.error || 'Failed to add family member' + (detail ? `: ${detail}` : ''));
         }
     };
 

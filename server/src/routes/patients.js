@@ -179,7 +179,7 @@ router.post('/family', async (req, res) => {
                 patientProfileId: profile.id,
                 name,
                 dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-                gender: gender || null,
+                gender: gender ? gender.toUpperCase() : null,
                 relation,
                 bloodType: bloodType || null
             },
@@ -193,7 +193,7 @@ router.post('/family', async (req, res) => {
         return res.status(201).json(subprofile);
     } catch (error) {
         console.error('[Patients] Create family member error:', error);
-        return res.status(500).json({ error: 'Failed to create family member' });
+        return res.status(500).json({ error: 'Failed to create family member', detail: error.message });
     }
 });
 
