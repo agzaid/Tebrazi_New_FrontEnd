@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
     AlertTriangle, Shield, Pill, Check, X, ChevronDown, ChevronUp,
     Heart, Activity, Eye, Stethoscope, Calendar, Info, CheckCircle,
-    Bell, Search, Share2, MessageSquare, Clock
+    Bell, Search, Share2, MessageSquare, Clock, UserCog, ExternalLink
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -14,9 +14,6 @@ import toast from '../utils/toast';
  * PG1: Drug interaction alerts, PG2: Per-profile, PG3: Acknowledge,
  * PG4: Screening recommendations, PG5: Complete/dismiss, PG6: Proactive alerts
  */
-
-// P0: Interaction checking now uses backend POST /prescriptions/check-interactions
-// The hardcoded INTERACTION_DB has been removed in favor of the backend's clinical database.
 
 // ─── Screening Recommendations by Age/Gender ───────────────────────────────
 const SCREENING_DB = [
@@ -38,16 +35,36 @@ const SEVERITY_CONFIG = {
     MILD: { label: 'Mild', color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
 };
 
+/** Calculate next due date from a screening's completion date and frequency */
+function calcNextDue(completedDate, freq) {
+    if (!completedDate) return null;
+    const d = new Date(completedDate);
+    const f = freq.toLowerCase();
+    if (f.includes('6 month')) d.setMonth(d.getMonth() + 6);
+    else if (f.includes('annual') || f.includes('every 1')) d.setFullYear(d.getFullYear() + 1);
+    else if (f.includes('2 year') || f.includes('1-2')) d.setFullYear(d.getFullYear() + 2);
+    else if (f.includes('3 year')) d.setFullYear(d.getFullYear() + 3);
+    else if (f.includes('5 year')) d.setFullYear(d.getFullYear() + 5);
+    else if (f.includes('10 year')) d.setFullYear(d.getFullYear() + 10);
+    return d;
+}
+
+function isOverdue(completedDate, freq) {
+    const next = calcNextDue(completedDate, freq);
+    return next ? next < new Date() : false;
+}
+
 const DrugScreeningsPage = () => {
     const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
     const [interactions, setInteractions] = useState([]);
     const [screenings, setScreenings] = useState([]);
+    const [profileComplete, setProfileComplete] = useState(true);
     const [dismissed, setDismissed] = useState(() => {
         try { return JSON.parse(localStorage.getItem('tebrazi_dismissed') || '{}'); } catch { return {}; }
     });
     const [expandedInt, setExpandedInt] = useState(null);
-    const [tab, setTab] = useState('interactions'); // interactions | screenings
+    const [tab, setTab] = useState(null); // null = auto-detect on load
     // Screening actions
     const [expandedScreening, setExpandedScreening] = useState(null);
     const [reminderDate, setReminderDate] = useState('');
@@ -111,13 +128,18 @@ const DrugScreeningsPage = () => {
             const age = selfMember?.dateOfBirth
                 ? Math.floor((Date.now() - new Date(selfMember.dateOfBirth)) / 31557600000)
                 : 30;
-            // P7: Default to 'ALL' when gender unknown
             const gender = selfMember?.gender || 'ALL';
+
+            // Check if profile is complete enough for accurate screenings
+            setProfileComplete(!!(selfMember?.dateOfBirth && selfMember?.gender));
 
             const applicable = SCREENING_DB.filter(s =>
                 age >= s.minAge && (s.gender === 'ALL' || s.gender === gender)
             );
             setScreenings(applicable);
+
+            // Smart default tab: show screenings if no interactions
+            setTab(allInteractions.length > 0 ? 'interactions' : 'screenings');
         } catch { /* silent */ }
         finally { setLoading(false); }
     };
@@ -159,14 +181,15 @@ const DrugScreeningsPage = () => {
 
     // Share screening recommendation with a doctor via messages
     const handleShareWithDoctor = (screening) => {
-        // Navigate to messages with pre-filled content
         navigate('/messages', { state: { prefillMessage: `I'd like to schedule a ${screening.name}. Recommended frequency: ${screening.freq}. Could you advise on timing?` } });
     };
 
     const activeInteractions = interactions.filter(i => !dismissed[i.id]);
     const dismissedInteractions = interactions.filter(i => dismissed[i.id]);
+    // Split screenings into: active (not done), completed-current (done & not overdue), overdue (done but past due)
     const activeScreenings = screenings.filter(s => !dismissed[s.id]);
-    const completedScreenings = screenings.filter(s => dismissed[s.id]);
+    const completedScreenings = screenings.filter(s => dismissed[s.id] && !isOverdue(dismissed[s.id], s.freq));
+    const overdueScreenings = screenings.filter(s => dismissed[s.id] && isOverdue(dismissed[s.id], s.freq));
 
     if (loading) return <LoadingSpinner message="Analyzing your health data..." />;
 
@@ -183,12 +206,35 @@ const DrugScreeningsPage = () => {
                 </p>
             </div>
 
+            {/* Profile Incomplete Prompt */}
+            {!profileComplete && (
+                <div style={{
+                    display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px',
+                    padding: '12px 16px', borderRadius: '10px',
+                    backgroundColor: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)'
+                }}>
+                    <UserCog size={20} style={{ color: '#f59e0b', flexShrink: 0 }} />
+                    <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: '0.85rem', fontWeight: '600', color: '#f59e0b' }}>Complete Your Profile</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                            Add your date of birth and gender in your Health Profile for more accurate screening recommendations.
+                        </div>
+                    </div>
+                    <button onClick={() => navigate('/health')} style={{
+                        padding: '6px 14px', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.3)',
+                        background: 'none', color: '#f59e0b', fontSize: '0.75rem', fontWeight: 600,
+                        cursor: 'pointer', whiteSpace: 'nowrap'
+                    }}>Update Profile</button>
+                </div>
+            )}
+
             {/* Summary Stats */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginBottom: '20px' }}>
                 {[
                     { label: 'Active Alerts', value: activeInteractions.length, icon: AlertTriangle, color: activeInteractions.length > 0 ? '#ef4444' : '#22c55e' },
-                    { label: 'Due Screenings', value: activeScreenings.length, icon: Calendar, color: '#3b82f6' },
-                    { label: 'Completed', value: completedScreenings.length, icon: CheckCircle, color: '#22c55e' },
+                    { label: 'Due Screenings', value: activeScreenings.length + overdueScreenings.length, icon: Calendar, color: overdueScreenings.length > 0 ? '#ef4444' : '#3b82f6' },
+                    { label: 'Overdue', value: overdueScreenings.length, icon: Clock, color: overdueScreenings.length > 0 ? '#ef4444' : '#22c55e' },
+                    { label: 'Up to Date', value: completedScreenings.length, icon: CheckCircle, color: '#22c55e' },
                 ].map((s, i) => (
                     <div key={i} style={{
                         display: 'flex', alignItems: 'center', gap: '10px',
@@ -277,17 +323,29 @@ const DrugScreeningsPage = () => {
                                         <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', lineHeight: '1.5', margin: '12px 0' }}>
                                             {int.description}
                                         </p>
-                                        <div style={{ display: 'flex', gap: '8px' }}>
+                                        {int.recommendation && (
+                                            <div style={{
+                                                display: 'flex', alignItems: 'flex-start', gap: '6px', padding: '8px 12px',
+                                                borderRadius: '8px', backgroundColor: 'rgba(59,130,246,0.06)',
+                                                border: '1px solid rgba(59,130,246,0.12)', marginBottom: '10px'
+                                            }}>
+                                                <Info size={13} color="#3b82f6" style={{ flexShrink: 0, marginTop: '2px' }} />
+                                                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4' }}>
+                                                    {int.recommendation}
+                                                </span>
+                                            </div>
+                                        )}
+                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                             <button onClick={() => handleDismiss(int.id)} style={{
                                                 display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px',
                                                 borderRadius: '6px', border: 'none', backgroundColor: 'var(--bg-surface)',
                                                 color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: '600', cursor: 'pointer'
                                             }}><Check size={13} /> Acknowledge</button>
-                                            {int.recommendation && (
-                                                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                    <Info size={12} /> {int.recommendation}
-                                                </span>
-                                            )}
+                                            <button onClick={() => navigate('/health')} style={{
+                                                display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px',
+                                                borderRadius: '6px', border: '1px solid var(--border)', backgroundColor: 'transparent',
+                                                color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: '600', cursor: 'pointer'
+                                            }}><Pill size={13} /> View Medications</button>
                                             <button onClick={() => navigate('/health-chat')} style={{
                                                 display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px',
                                                 borderRadius: '6px', border: 'none', backgroundColor: '#E0AA3E',
@@ -330,7 +388,7 @@ const DrugScreeningsPage = () => {
             {/* ═══ Screenings Tab ═══ */}
             {tab === 'screenings' && (
                 <div>
-                    {activeScreenings.length === 0 && completedScreenings.length === 0 && (
+                    {activeScreenings.length === 0 && completedScreenings.length === 0 && overdueScreenings.length === 0 && (
                         <div style={{
                             textAlign: 'center', padding: '3rem 2rem', backgroundColor: 'var(--bg-surface)',
                             borderRadius: '12px', border: '1px solid var(--border)'
@@ -343,6 +401,55 @@ const DrugScreeningsPage = () => {
                         </div>
                     )}
 
+                    {/* Overdue Screenings — shown first with urgency */}
+                    {overdueScreenings.length > 0 && (
+                        <div style={{ marginBottom: '24px' }}>
+                            <h3 style={{ fontSize: '0.85rem', fontWeight: '600', color: '#ef4444', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <AlertTriangle size={14} /> Overdue Screenings ({overdueScreenings.length})
+                            </h3>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                {overdueScreenings.map(s => {
+                                    const Icon = s.icon;
+                                    const completedDate = dismissed[s.id];
+                                    const nextDue = calcNextDue(completedDate, s.freq);
+                                    const daysOverdue = nextDue ? Math.floor((Date.now() - nextDue) / 86400000) : 0;
+                                    return (
+                                        <div key={s.id} style={{
+                                            display: 'flex', alignItems: 'center', gap: '14px',
+                                            padding: '14px 18px', borderRadius: '12px',
+                                            backgroundColor: 'rgba(239,68,68,0.04)', border: '1px solid rgba(239,68,68,0.2)'
+                                        }}>
+                                            <div style={{
+                                                width: '40px', height: '40px', borderRadius: '10px',
+                                                background: 'rgba(239,68,68,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                                            }}>
+                                                <Icon size={20} style={{ color: '#ef4444' }} />
+                                            </div>
+                                            <div style={{ flex: 1 }}>
+                                                <div style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-primary)' }}>{s.name}</div>
+                                                <div style={{ fontSize: '0.72rem', color: '#ef4444', fontWeight: '600', marginTop: '2px' }}>
+                                                    Overdue by {daysOverdue} days · Was due {nextDue?.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+                                                </div>
+                                            </div>
+                                            <div style={{ display: 'flex', gap: '6px' }}>
+                                                <button onClick={() => handleUndismiss(s.id)} style={{
+                                                    padding: '5px 12px', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.3)',
+                                                    background: 'none', color: '#ef4444', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
+                                                }}>Reschedule</button>
+                                                <button onClick={() => handleDismiss(s.id)} style={{
+                                                    padding: '5px 12px', borderRadius: '6px', border: 'none',
+                                                    backgroundColor: '#22c55e', color: '#fff',
+                                                    fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
+                                                }}>Done Today</button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Active / Due Screenings */}
                     {activeScreenings.length > 0 && (
                         <div style={{ marginBottom: '24px' }}>
                             <h3 style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-muted)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -407,11 +514,12 @@ const DrugScreeningsPage = () => {
                                                             <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>
                                                                 Look for a <strong>{s.specialty}</strong> specialist
                                                             </p>
-                                                            <button onClick={() => navigate(`/doctors?specialty=${encodeURIComponent(s.specialty)}`)} style={{
+                                                            <button onClick={() => navigate('/connections')} style={{
                                                                 width: '100%', padding: '6px', borderRadius: '6px', border: `1px solid ${s.color}30`,
                                                                 backgroundColor: 'transparent', color: s.color,
-                                                                fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
-                                                            }}>Browse {s.specialty}</button>
+                                                                fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer',
+                                                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px'
+                                                            }}><ExternalLink size={11} /> My Doctors</button>
                                                         </div>
 
                                                         {/* Ask Your Doctor */}
@@ -466,27 +574,17 @@ const DrugScreeningsPage = () => {
                         </div>
                     )}
 
+                    {/* Completed / Up to date */}
                     {completedScreenings.length > 0 && (
                         <div>
                             <h3 style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-dim)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <CheckCircle size={14} /> Completed ({completedScreenings.length})
+                                <CheckCircle size={14} /> Up to Date ({completedScreenings.length})
                             </h3>
                             {completedScreenings.map(s => {
                                 const completedDate = dismissed[s.id];
                                 const completedStr = completedDate ? new Date(completedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-                                // P3: Calculate next due date from frequency
-                                let nextDue = null;
-                                if (completedDate) {
-                                    const d = new Date(completedDate);
-                                    const freq = s.freq.toLowerCase();
-                                    if (freq.includes('6 month')) d.setMonth(d.getMonth() + 6);
-                                    else if (freq.includes('annual') || freq.includes('every 1')) d.setFullYear(d.getFullYear() + 1);
-                                    else if (freq.includes('2 year') || freq.includes('1-2')) d.setFullYear(d.getFullYear() + 2);
-                                    else if (freq.includes('3 year')) d.setFullYear(d.getFullYear() + 3);
-                                    else if (freq.includes('5 year')) d.setFullYear(d.getFullYear() + 5);
-                                    else if (freq.includes('10 year')) d.setFullYear(d.getFullYear() + 10);
-                                    nextDue = d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-                                }
+                                const nextDue = calcNextDue(completedDate, s.freq);
+                                const nextDueStr = nextDue ? nextDue.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
                                 return (
                                     <div key={s.id} style={{
                                         display: 'flex', alignItems: 'center', gap: '10px',
@@ -498,7 +596,7 @@ const DrugScreeningsPage = () => {
                                         <div style={{ flex: 1 }}>
                                             <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{s.name}</span>
                                             {completedStr && <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginLeft: 8 }}>Done: {completedStr}</span>}
-                                            {nextDue && <span style={{ fontSize: '0.68rem', color: '#3b82f6', marginLeft: 6, fontWeight: 600 }}>Next due: {nextDue}</span>}
+                                            {nextDueStr && <span style={{ fontSize: '0.68rem', color: '#3b82f6', marginLeft: 6, fontWeight: 600 }}>Next due: {nextDueStr}</span>}
                                         </div>
                                         <button onClick={() => handleUndismiss(s.id)} style={{
                                             background: 'none', border: 'none', color: 'var(--text-dim)',
