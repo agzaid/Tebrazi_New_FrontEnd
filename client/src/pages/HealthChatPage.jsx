@@ -722,13 +722,28 @@ function generateLocalAnswer(query, ctx) {
         return `You have ${stats.conditions} chronic condition(s) on file.`;
     }
 
-    // Visit queries
-    if (q.includes('visit') || q.includes('appointment') || q.includes('consult')) {
+    // Visit queries — with optional doctor name filtering
+    if (q.includes('visit') || q.includes('appointment') || q.includes('consult') || q.includes('summarize') || q.includes('summary')) {
         const visitSection = summary.split('## Recent Visits')[1]?.split('## Family')[0]?.trim();
-        if (visitSection) {
-            return `📋 **Your Recent Visits:**\n\n${visitSection}\n\nShowing your last ${stats.recentVisits} visit(s).`;
+        if (!visitSection) {
+            return `You have ${stats.recentVisits} visit(s) on file. Check your **Visit Inbox** for details.`;
         }
-        return `You have ${stats.recentVisits} recent visit(s) on file.`;
+
+        // Check if user is asking about a specific doctor
+        const drMatch = query.match(/(?:dr\.?\s*|doctor\s+)([a-z]+(?:\s+[a-z]+)?)/i);
+        if (drMatch) {
+            const drName = drMatch[1].toLowerCase();
+            // Filter visit entries by doctor name
+            const visitBlocks = visitSection.split('###').filter(b => b.trim());
+            const matched = visitBlocks.filter(b => b.toLowerCase().includes(drName));
+            if (matched.length > 0) {
+                const filtered = matched.map(b => '###' + b).join('\n');
+                return `📋 **Visits with Dr. ${drMatch[1]}:**\n\n${filtered}`;
+            }
+            return `I couldn't find any visits with **Dr. ${drMatch[1]}** in your recent records.\n\nYour recent visits are with:\n\n${visitSection}\n\n💡 If this was an external visit, make sure you've logged it in your **Visit Inbox**.`;
+        }
+
+        return `📋 **Your Recent Visits:**\n\n${visitSection}\n\nShowing your last ${stats.recentVisits} visit(s).`;
     }
 
     // Family queries
