@@ -208,6 +208,18 @@ router.put('/pregnancy/:id', async (req, res) => {
     }
 });
 
+// DELETE /api/womens-health/pregnancy/:id
+router.delete('/pregnancy/:id', async (req, res) => {
+    try {
+        const tracker = await prisma.pregnancyTracker.findUnique({ where: { id: req.params.id } });
+        if (!tracker || tracker.userId !== req.user.id) return res.status(404).json({ error: 'Not found' });
+        await prisma.pregnancyTracker.delete({ where: { id: req.params.id } });
+        return res.json({ message: 'Deleted' });
+    } catch (error) {
+        return res.status(500).json({ error: 'Failed to delete pregnancy' });
+    }
+});
+
 // ============================================================================
 // BABY PROFILES
 // ============================================================================
@@ -273,6 +285,20 @@ router.put('/babies/:id', async (req, res) => {
         return res.json(updated);
     } catch (error) {
         return res.status(500).json({ error: 'Failed to update' });
+    }
+});
+
+// DELETE /api/womens-health/babies/:id
+router.delete('/babies/:id', async (req, res) => {
+    try {
+        const baby = await prisma.babyProfile.findUnique({ where: { id: req.params.id } });
+        if (!baby || baby.userId !== req.user.id) return res.status(404).json({ error: 'Not found' });
+        // Delete associated vaccinations first
+        await prisma.vaccinationRecord.deleteMany({ where: { babyProfileId: req.params.id } });
+        await prisma.babyProfile.delete({ where: { id: req.params.id } });
+        return res.json({ message: 'Deleted' });
+    } catch (error) {
+        return res.status(500).json({ error: 'Failed to delete baby profile' });
     }
 });
 
