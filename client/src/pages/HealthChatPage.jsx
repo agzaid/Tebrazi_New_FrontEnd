@@ -257,27 +257,25 @@ const HealthChatPage = () => {
             // AI unavailable — fall back to local health data lookup
         }
 
-        // Local fallback: answer from health context
-        if (healthContext) {
-            const answer = generateLocalAnswer(query, healthContext);
-            setMessages(prev => [...prev, {
-                role: 'assistant',
-                content: answer,
-                time: new Date(),
-                source: 'local',
-                followUps: getFollowUps(query),
-            }]);
-        } else {
-            // Both failed
-            setMessages(prev => [...prev, {
-                role: 'assistant',
-                content: null,
-                time: new Date(),
-                isError: true,
-                retryQuery: query,
-            }]);
-            setError('Unable to process your request. Please try again.');
+        // Local fallback: try to reload health context if missing
+        let ctx = healthContext;
+        if (!ctx) {
+            try {
+                const r = await api.get('/patients/health-summary');
+                ctx = r.data;
+                setHealthContext(ctx);
+            } catch { /* still null */ }
         }
+
+        // Always provide an answer — use generateLocalAnswer which handles null ctx
+        const answer = generateLocalAnswer(query, ctx);
+        setMessages(prev => [...prev, {
+            role: 'assistant',
+            content: answer,
+            time: new Date(),
+            source: 'local',
+            followUps: getFollowUps(query),
+        }]);
         setLoading(false);
     }, [healthContext, sessionId]);
 
@@ -668,11 +666,34 @@ const HealthChatPage = () => {
  * Local fallback: parse health context to answer common questions
  */
 function generateLocalAnswer(query, ctx) {
-    if (!ctx?.summary) return "I'm still loading your health records. Please try again in a moment.";
-
     const q = query.toLowerCase();
+
+    // If no health context loaded at all, give a helpful but honest response
+    if (!ctx?.summary) {
+        // Still try to answer common questions with a helpful redirect
+        if (q.includes('doctor') || q.includes('physician')) {
+            return `🩺 **Your Doctors**\n\nI'm having trouble loading your full health records right now, but you can see all your connected doctors on the **My Doctors** page.\n\n💡 Go to **My Doctors** from the sidebar to see your full list of physicians.`;
+        }
+        if (q.includes('medication') || q.includes('medicine')) {
+            return `💊 **Your Medications**\n\nI'm having trouble loading your records right now. You can view your current medications in your **Health Profile**.\n\n💡 Go to **Health Profile** from the sidebar to see all your medications.`;
+        }
+        if (q.includes('allerg')) {
+            return `⚠️ **Your Allergies**\n\nI'm having trouble loading your records right now. You can check your allergies in your **Health Profile**.\n\n💡 Go to **Health Profile** from the sidebar.`;
+        }
+        return `I'm having trouble loading your health records at the moment. In the meantime, you can:\n\n- Go to **My Doctors** to see your connected physicians\n- Go to **Health Profile** to view medications, allergies, and conditions\n- Go to **Appointments** to check upcoming visits\n\nPlease try again in a moment — the AI assistant may need a few seconds to connect.`;
+    }
+
     const summary = ctx.summary;
     const stats = ctx.stats;
+
+    // Doctors / physicians query (must be before generic 'doctor' match)
+    if (q.includes('doctor') && (q.includes('who') || q.includes('my') || q.includes('list'))) {
+        const visitSection = summary.split('## Recent Visits')[1]?.split('## Family')[0]?.trim();
+        if (visitSection) {
+            return `🩺 **Your Doctors (from recent visits):**\n\n${visitSection}\n\nYou can see all your connected doctors on the **My Doctors** page in the sidebar.`;
+        }
+        return `You can see all your connected doctors on the **My Doctors** page.\n\n💡 Go to **My Doctors** from the sidebar for your full physician list.`;
+    }
 
     // Medication queries
     if (q.includes('medication') || q.includes('medicine') || q.includes('drug') || q.includes('prescri')) {
@@ -702,7 +723,7 @@ function generateLocalAnswer(query, ctx) {
     }
 
     // Visit queries
-    if (q.includes('visit') || q.includes('doctor') || q.includes('appointment') || q.includes('consult')) {
+    if (q.includes('visit') || q.includes('appointment') || q.includes('consult')) {
         const visitSection = summary.split('## Recent Visits')[1]?.split('## Family')[0]?.trim();
         if (visitSection) {
             return `📋 **Your Recent Visits:**\n\n${visitSection}\n\nShowing your last ${stats.recentVisits} visit(s).`;
@@ -725,7 +746,8 @@ function generateLocalAnswer(query, ctx) {
     }
 
     // Default
-    return `Based on your records:\n\n- ${stats.allergies} allergy(ies)\n- ${stats.conditions} chronic condition(s)\n- ${stats.medications} active medication(s)\n- ${stats.recentVisits} recent visit(s)\n- ${stats.familyMembers} family member(s)\n\nTry asking about specific topics like "my medications", "my allergies", "recent visits", or "health summary".`;
+    return `Based on your records:\n\n- ${stats.allergies} allergy(ies)\n- ${stats.conditions} chronic condition(s)\n- ${stats.medications} active medication(s)\n- ${stats.recentVisits} recent visit(s)\n- ${stats.familyMembers} family member(s)\n\nTry asking about specific topics like "my medications", "my allergies", "recent visits", or "who are my doctors".`;
 }
+
 
 export default HealthChatPage;
