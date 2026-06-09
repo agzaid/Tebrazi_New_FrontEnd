@@ -148,6 +148,31 @@ router.get('/family', async (req, res) => {
 });
 
 /**
+ * GET /api/patients/:userId/family-members
+ * Physician-accessible: fetch a patient's family subprofiles by their userId.
+ */
+router.get('/:userId/family-members', async (req, res) => {
+    try {
+        const profile = await prisma.patientProfile.findUnique({
+            where: { userId: req.params.userId }
+        });
+
+        if (!profile) return res.json([]);
+
+        const subprofiles = await prisma.familySubprofile.findMany({
+            where: { patientProfileId: profile.id, isActive: true, relation: { not: 'SELF' } },
+            select: { id: true, name: true, relation: true, dateOfBirth: true, gender: true },
+            orderBy: { createdAt: 'asc' }
+        });
+
+        return res.json(subprofiles);
+    } catch (error) {
+        console.error('[Patients] Fetch family members error:', error);
+        return res.status(500).json({ error: 'Failed to load family members' });
+    }
+});
+
+/**
  * POST /api/patients/family
  * Creates a new family subprofile.
  */

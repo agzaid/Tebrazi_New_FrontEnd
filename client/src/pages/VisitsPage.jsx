@@ -34,8 +34,9 @@ const VisitsPage = () => {
     const [newVisitMode, setNewVisitMode] = useState('app'); // 'app' | 'clinic'
     const [cpSearch, setCpSearch] = useState('');
     const [cpDropOpen, setCpDropOpen] = useState(false);
-    const [newVisit, setNewVisit] = useState({ clinicId: '', patientUserId: '', clinicPatientId: '', chiefComplaint: '' });
+    const [newVisit, setNewVisit] = useState({ clinicId: '', patientUserId: '', clinicPatientId: '', chiefComplaint: '', subprofileId: '' });
     const [creating, setCreating] = useState(false);
+    const [visitSubprofiles, setVisitSubprofiles] = useState([]);
 
     // Phase 4 — Template support
     const [showTemplatePicker, setShowTemplatePicker] = useState(false);
@@ -221,6 +222,7 @@ const VisitsPage = () => {
             const payload = {
                 clinicId: newVisit.clinicId,
                 chiefComplaint: newVisit.chiefComplaint,
+                subprofileId: newVisit.subprofileId || undefined,
                 ...(newVisitMode === 'app'
                     ? { patientUserId: newVisit.patientUserId }
                     : { clinicPatientId: newVisit.clinicPatientId }
@@ -346,7 +348,9 @@ const VisitsPage = () => {
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', gap: '12px', marginTop: '2px', flexWrap: 'wrap', alignItems: 'center' }}>
                         {isPhysician && visit.patientUser && (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><User size={12} /> {visit.patientUser.displayName}</span>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><User size={12} /> {visit.patientUser.displayName}
+                                {visit.subprofile && <span style={{ fontSize: '0.68rem', fontWeight: 600, padding: '1px 6px', borderRadius: 4, backgroundColor: 'rgba(168,85,247,0.1)', color: '#a855f7', marginLeft: 3 }}>→ {visit.subprofile.name}</span>}
+                            </span>
                         )}
                         {!isPhysician && visit.physician && (
                             <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Stethoscope size={12} /> Dr. {visit.physician.user?.displayName}</span>
@@ -760,7 +764,7 @@ const VisitsPage = () => {
                                     {patientDropOpen && patientSearch.length > 0 && (
                                         <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100, backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, marginTop: 4, maxHeight: 180, overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.3)' }}>
                                             {patients.filter(p => p.name.toLowerCase().includes(patientSearch.toLowerCase())).slice(0, 8).map(p => (
-                                                <div key={p.id} onClick={() => { setNewVisit(prev => ({ ...prev, patientUserId: p.id })); setPatientSearch(p.name); setPatientDropOpen(false); }}
+                                                <div key={p.id} onClick={async () => { setNewVisit(prev => ({ ...prev, patientUserId: p.id, subprofileId: '' })); setPatientSearch(p.name); setPatientDropOpen(false); try { const spRes = await api.get(`/patients/${p.id}/family-members`); setVisitSubprofiles(spRes.data || []); } catch { setVisitSubprofiles([]); } }}
                                                     style={{ padding: '10px 14px', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-primary)', borderBottom: '1px solid var(--border)' }}
                                                     onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.06)'}
                                                     onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}>
@@ -801,6 +805,29 @@ const VisitsPage = () => {
                             )}
                         </div>
                     </div>
+                    {/* Family member selector — shown when patient has subprofiles */}
+                    {newVisitMode === 'app' && newVisit.patientUserId && visitSubprofiles.length > 0 && (
+                        <div style={{ marginBottom: '12px' }}>
+                            <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: '#a855f7' }}>👨‍👧 Who is this visit for?</label>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button type="button" onClick={() => setNewVisit(p => ({ ...p, subprofileId: '' }))} style={{
+                                    padding: '7px 16px', borderRadius: 8, fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
+                                    border: !newVisit.subprofileId ? '1.5px solid rgba(224,170,62,0.5)' : '1px solid var(--border)',
+                                    backgroundColor: !newVisit.subprofileId ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)',
+                                    color: !newVisit.subprofileId ? '#E0AA3E' : 'var(--text-muted)'
+                                }}>{patientSearch || 'The patient'} (self)</button>
+                                {visitSubprofiles.map(sp => (
+                                    <button type="button" key={sp.id} onClick={() => setNewVisit(p => ({ ...p, subprofileId: sp.id }))} style={{
+                                        padding: '7px 16px', borderRadius: 8, fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
+                                        border: newVisit.subprofileId === sp.id ? '1.5px solid rgba(168,85,247,0.5)' : '1px solid var(--border)',
+                                        backgroundColor: newVisit.subprofileId === sp.id ? 'rgba(168,85,247,0.1)' : 'var(--bg-surface)',
+                                        color: newVisit.subprofileId === sp.id ? '#a855f7' : 'var(--text-muted)',
+                                        display: 'flex', alignItems: 'center', gap: 5
+                                    }}>{sp.name} ({sp.relation})</button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     <div style={{ marginBottom: '12px' }}>
                         <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Chief Complaint</label>
                         <input value={newVisit.chiefComplaint} onChange={(e) => setNewVisit(p => ({ ...p, chiefComplaint: e.target.value }))}
