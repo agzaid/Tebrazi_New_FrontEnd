@@ -902,6 +902,8 @@ router.get('/health-summary', async (req, res) => {
             orderBy: { visitDate: 'desc' },
             take: 10
         });
+        // Helper: strip "Dr" prefix from doctor name to avoid "Dr. Dr X"
+        const stripDr = (name) => name ? name.replace(/^Dr\.?\s*/i, '') : 'Unknown';
         const externalMeds = [];
         for (const ev of allExternalVisits) {
             if (Array.isArray(ev.medications)) {
@@ -931,7 +933,7 @@ router.get('/health-summary', async (req, res) => {
         if (externalMeds.length > 0) {
             if (activeSelfMeds.length > 0 || prescribedMeds.length > 0) lines.push('');
             lines.push('### From External Visits (Self-Logged)');
-            externalMeds.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''} (Dr. ${m.doctor})`));
+            externalMeds.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''} (Dr. ${stripDr(m.doctor)})`));
         }
         if (activeSelfMeds.length === 0 && prescribedMeds.length === 0 && externalMeds.length === 0) {
             lines.push('- No current medications');
@@ -968,7 +970,7 @@ router.get('/health-summary', async (req, res) => {
             if (visits.length === 0) lines.push('## Recent Visits');
             externalVisits.forEach(v => {
                 const date = new Date(v.visitDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-                lines.push(`### ${date} — Dr. ${v.doctorName}${v.specialty ? ` (${v.specialty})` : ''}${v.clinicName ? ` at ${v.clinicName}` : ''}`);
+                lines.push(`### ${date} — Dr. ${stripDr(v.doctorName)}${v.specialty ? ` (${v.specialty})` : ''}${v.clinicName ? ` at ${v.clinicName}` : ''}`);
                 if (v.chiefComplaint) lines.push(`- Chief Complaint: ${v.chiefComplaint}`);
                 if (v.diagnosis) lines.push(`- Diagnosis: ${v.diagnosis}`);
                 if (v.notes) lines.push(`- Notes: ${v.notes}`);

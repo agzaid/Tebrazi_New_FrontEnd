@@ -117,6 +117,9 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             take: 5
         }).catch(() => []);
 
+        // Helper: strip "Dr" prefix to avoid "Dr. Dr X"
+        const stripDr = (name) => name ? name.replace(/^Dr\.?\s*/i, '') : 'Unknown';
+
         // Build structured context
         const patientName = profile?.user?.displayName || 'Patient';
         const contextLines = [
@@ -139,7 +142,7 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             })] : []),
             ...(externalVisits.length ? ['', '--- MEDICATIONS FROM EXTERNAL VISITS (Self-Logged) ---', ...externalVisits.flatMap(ev => {
                 const meds = Array.isArray(ev.medications) ? ev.medications : [];
-                return meds.filter(m => m.drugName).map(m => `• ${m.drugName} ${m.dosage || ''} ${m.frequency || ''} — from Dr. ${ev.doctorName || 'Unknown'} (${new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })})`);
+                return meds.filter(m => m.drugName).map(m => `• ${m.drugName} ${m.dosage || ''} ${m.frequency || ''} — from Dr. ${stripDr(ev.doctorName)} (${new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })})`);
             })] : []),
             '',
             '--- RECENT VISITS ---',
@@ -149,7 +152,7 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             }) : ['• No recent visits']),
             ...(externalVisits.length ? ['', '--- EXTERNAL VISITS (Self-Logged) ---', ...externalVisits.map(ev => {
                 const date = new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                return `• ${date} — Dr. ${ev.doctorName} (${ev.specialty || 'General'})${ev.chiefComplaint ? `: ${ev.chiefComplaint}` : ''}${ev.diagnosis ? ` → ${ev.diagnosis}` : ''}`;
+                return `• ${date} — Dr. ${stripDr(ev.doctorName)} (${ev.specialty || 'General'})${ev.chiefComplaint ? `: ${ev.chiefComplaint}` : ''}${ev.diagnosis ? ` → ${ev.diagnosis}` : ''}`;
             })] : []),
             '',
             '--- UPCOMING APPOINTMENTS ---',

@@ -34,9 +34,9 @@ const TIER_LIMITS = {
     },
     // Patient tiers
     PATIENT_FREE: {
-        monthlyAiCalls: 0,       // No AI access on free patient tier
-        allowedAgents: [],
-        maxTokensPerCall: 0,
+        monthlyAiCalls: 20,      // Limited AI access for free patients (health assistant only)
+        allowedAgents: ['health_chat'],
+        maxTokensPerCall: 1000,
     },
     PATIENT_FAMILY: {
         monthlyAiCalls: 100,     // Health Assistant access
