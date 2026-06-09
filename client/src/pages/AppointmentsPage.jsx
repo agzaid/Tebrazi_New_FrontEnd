@@ -442,6 +442,7 @@ const AppointmentsPage = () => {
                 patientUserId: appt.patientUserId,
                 clinicPatientId: appt.clinicPatientId || undefined,
                 appointmentId: appt.id,
+                subprofileId: appt.subprofileId || appt.subprofile?.id || undefined,
                 chiefComplaint: appt.reason || ''
             });
             navigate(`/visits/${res.data.id}`);

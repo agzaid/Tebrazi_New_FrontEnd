@@ -349,6 +349,15 @@ const VisitDetailPage = () => {
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <User size={14} /> {visit.patientUser?.displayName}
+                        {visit.subprofile && (
+                            <span style={{
+                                fontSize: '0.7rem', fontWeight: 600,
+                                padding: '2px 8px', borderRadius: 6,
+                                backgroundColor: 'rgba(168,85,247,0.1)',
+                                border: '1px solid rgba(168,85,247,0.25)',
+                                color: '#a855f7', marginLeft: 4
+                            }}>→ for {visit.subprofile.name} ({visit.subprofile.relation})</span>
+                        )}
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <Calendar size={14} /> {new Date(visit.visitDate).toLocaleDateString()}
@@ -1250,7 +1259,7 @@ const VisitDetailPage = () => {
                 <h1>Visit Summary — Tebrazi Health</h1>
                 <div className="print-row"><strong>Physician:</strong> Dr. {visit?.physician?.user?.displayName}</div>
                 <div className="print-row"><strong>Clinic:</strong> {visit?.clinic?.name} &nbsp;|&nbsp; <strong>Date:</strong> {visit && new Date(visit.visitDate).toLocaleDateString()}</div>
-                <div className="print-row"><strong>Patient:</strong> {visit?.patientUser?.displayName}</div>
+                <div className="print-row"><strong>Patient:</strong> {visit?.patientUser?.displayName}{visit?.subprofile && <span> — <strong>for</strong> {visit.subprofile.name} ({visit.subprofile.relation})</span>}</div>
                 <hr />
                 <h2>Chief Complaint</h2>
                 <div className="print-section">{chiefComplaint || '—'}</div>
