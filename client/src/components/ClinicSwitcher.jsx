@@ -20,7 +20,7 @@ const ClinicSwitcher = () => {
         return () => document.removeEventListener('mousedown', handleClick);
     }, []);
 
-    if (loading || clinics.length === 0) return null;
+    if (loading || clinics.length <= 1) return null;
 
     return (
         <div ref={dropdownRef} style={{ position: 'relative', padding: '0 12px', marginBottom: '8px' }}>
