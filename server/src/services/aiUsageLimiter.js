@@ -47,10 +47,13 @@ const TIER_LIMITS = {
 
 // ── Get user's current tier ──
 function getUserTier(user) {
-    // TODO: Replace with actual subscription lookup from your payment/subscription table
-    // For now, derive from user metadata or default to FREE
+    // Patients always use patient-specific tiers (never physician tiers)
+    if (user.userType === 'PATIENT') {
+        if (user.subscriptionTier === 'PATIENT_FAMILY') return 'PATIENT_FAMILY';
+        return 'PATIENT_FREE';  // Default for all patients
+    }
+    // Physician/staff tiers
     if (user.subscriptionTier) return user.subscriptionTier;
-    if (user.userType === 'PATIENT') return 'PATIENT_FREE';
     return 'FREE';
 }
 
