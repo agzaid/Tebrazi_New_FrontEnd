@@ -697,11 +697,16 @@ function generateLocalAnswer(query, ctx) {
 
     // Medication queries
     if (q.includes('medication') || q.includes('medicine') || q.includes('drug') || q.includes('prescri')) {
-        const medSection = summary.split('## Current Medications')[1]?.split('##')[0]?.trim();
-        if (medSection) {
+        // Extract everything between "## Current Medications" and the next "## " header
+        const medMatch = summary.match(/## Current Medications\n([\s\S]*?)(?=\n## [^#]|$)/);
+        const medSection = medMatch?.[1]?.trim();
+        if (medSection && !medSection.includes('No current medications')) {
             return `💊 **Your Current Medications:**\n\n${medSection}\n\nYou have ${stats.medications} active medication(s) on file. Always consult your doctor before making changes.`;
         }
-        return `You have ${stats.medications} medication(s) on file. Check your Health Profile for details.`;
+        if (stats.medications > 0) {
+            return `You have ${stats.medications} medication(s) on file. Check your Health Profile for details.`;
+        }
+        return `No medications found on your records. If you're taking medications, you can add them in your **Health Profile**, or they'll appear automatically after a doctor prescribes them during a visit.`;
     }
 
     // Allergy queries

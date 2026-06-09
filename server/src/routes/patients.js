@@ -874,13 +874,42 @@ router.get('/health-summary', async (req, res) => {
         }
         lines.push('');
 
-        // Medications
+        // Medications — combine self-reported + doctor-prescribed
+        const activePrescriptions = await prisma.prescription.findMany({
+            where: { visit: { patientUserId: userId }, status: { in: ['SIGNED', 'CONFIRMED', 'SENT', 'DISPENSED'] } },
+            include: { physician: { select: { user: { select: { displayName: true } } } } },
+            orderBy: { createdAt: 'desc' },
+            take: 20
+        });
+        const prescribedMeds = [];
+        for (const rx of activePrescriptions) {
+            const meds = Array.isArray(rx.medications) ? rx.medications : [];
+            for (const m of meds) {
+                if (m.drugName && !m.stoppedAt) {
+                    prescribedMeds.push({
+                        drugName: m.drugName,
+                        dosage: m.dosage || '',
+                        frequency: m.frequency || '',
+                        prescribedBy: rx.physician?.user?.displayName || 'Unknown'
+                    });
+                }
+            }
+        }
+
         lines.push('## Current Medications');
-        if (myMedications.length > 0) {
-            myMedications.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''}`));
-        } else {
+        const activeSelfMeds = myMedications.filter(m => m.isActive !== false);
+        if (activeSelfMeds.length > 0) {
+            activeSelfMeds.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''}`));
+        }
+        if (prescribedMeds.length > 0) {
+            if (activeSelfMeds.length > 0) lines.push('');
+            lines.push('### Prescribed by Doctors');
+            prescribedMeds.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''} (by Dr. ${m.prescribedBy})`));
+        }
+        if (activeSelfMeds.length === 0 && prescribedMeds.length === 0) {
             lines.push('- No current medications');
         }
+        const totalMedCount = activeSelfMeds.length + prescribedMeds.length;
         lines.push('');
 
         // Recent visits (platform)
@@ -896,7 +925,11 @@ router.get('/health-summary', async (req, res) => {
                 if (v.assessment) lines.push(`- Assessment: ${v.assessment}`);
                 if (v.plan) lines.push(`- Plan: ${v.plan}`);
                 if (v.prescriptions?.length > 0) {
-                    lines.push(`- Prescriptions: ${v.prescriptions.map(p => p.drugName).join(', ')}`);
+                    const rxDrugs = v.prescriptions.flatMap(p => {
+                        const meds = Array.isArray(p.medications) ? p.medications : [];
+                        return meds.map(m => m.drugName || 'Unknown').filter(Boolean);
+                    });
+                    if (rxDrugs.length > 0) lines.push(`- Prescriptions: ${rxDrugs.join(', ')}`);
                 }
                 lines.push('');
             });
@@ -940,7 +973,7 @@ router.get('/health-summary', async (req, res) => {
             stats: {
                 allergies: myAllergies.length,
                 conditions: myConditions.length,
-                medications: myMedications.length,
+                medications: totalMedCount,
                 recentVisits: visits.length + externalVisits.length,
                 familyMembers: familyMembers.length
             }
