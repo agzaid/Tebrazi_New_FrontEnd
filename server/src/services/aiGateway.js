@@ -193,7 +193,7 @@ async function chatMicroMind({ system, user }) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// OPENFDA — Drug Interaction Lookup
+// DRUG INTERACTION DATA SOURCES
 // ══════════════════════════════════════════════════════════════
 
 function drugCombinations(drugs) {
@@ -206,7 +206,54 @@ function drugCombinations(drugs) {
     return pairs;
 }
 
-async function checkDrugsViaFDA(drugs) {
+/**
+ * Stage 1A: OpenFDA Drug Labeling API — Clinical interaction warnings
+ * Queries actual drug label text for interaction warnings between drug pairs.
+ * This is reliable clinical data from FDA-approved drug labels.
+ */
+async function checkDrugsViaFDALabels(drugs) {
+    const pairs = drugCombinations(drugs);
+    const results = [];
+
+    for (const [drug1, drug2] of pairs) {
+        try {
+            const url = `https://api.fda.gov/drug/label.json?search=drug_interactions:"${encodeURIComponent(drug1)}"+AND+drug_interactions:"${encodeURIComponent(drug2)}"&limit=2`;
+            const r = await fetch(url);
+            if (r.ok) {
+                const data = await r.json();
+                if (data.results && data.results.length > 0) {
+                    let interactionText = '';
+                    for (const label of data.results) {
+                        const sections = label.drug_interactions || [];
+                        for (const section of sections) {
+                            const lower = section.toLowerCase();
+                            if (lower.includes(drug1.toLowerCase()) || lower.includes(drug2.toLowerCase())) {
+                                interactionText += section.substring(0, 300) + ' ';
+                                break;
+                            }
+                        }
+                    }
+                    if (interactionText.trim()) {
+                        results.push({
+                            drug1, drug2,
+                            labelText: interactionText.trim().substring(0, 600),
+                            source: 'fda_label',
+                        });
+                    }
+                }
+            }
+        } catch (e) {
+            console.error(`[AI Gateway] FDA Label error for ${drug1}+${drug2}:`, e.message);
+        }
+    }
+    return results;
+}
+
+/**
+ * Stage 1B: OpenFDA Adverse Event API — Supplementary data
+ * Reports co-occurrence in adverse events (less reliable, but adds context).
+ */
+async function checkDrugsViaFDAEvents(drugs) {
     const pairs = drugCombinations(drugs);
     const results = [];
 
@@ -231,12 +278,12 @@ async function checkDrugsViaFDA(drugs) {
                         drug1, drug2,
                         eventCount: data.meta?.results?.total || data.results.length,
                         reactions: reactions.slice(0, 5),
-                        source: 'openfda',
+                        source: 'fda_events',
                     });
                 }
             }
         } catch (e) {
-            console.error(`[AI Gateway] OpenFDA error for ${drug1}+${drug2}:`, e.message);
+            console.error(`[AI Gateway] FDA Event error for ${drug1}+${drug2}:`, e.message);
         }
     }
     return results;
@@ -442,9 +489,11 @@ async function transcribe(options) {
 // ══════════════════════════════════════════════════════════════
 
 /**
- * Two-stage drug interaction checking:
- *  Stage 1: OpenFDA adverse event lookup
- *  Stage 2: LLM contextual reasoning (severity, recommendation)
+ * Multi-stage drug interaction checking:
+ *  Stage 1A: OpenFDA Drug Labeling (clinical interaction text from drug labels)
+ *  Stage 1B: OpenFDA Adverse Events (supplementary co-occurrence data)
+ *  Stage 2:  LLM clinical reasoning (severity, recommendations, cross-reactivity)
+ *  Stage 3:  Allergy cross-check (string matching + LLM for cross-reactive drugs)
  */
 async function checkDrugs(options) {
     const { drugs, patientAllergies = [], patientConditions = [], metadata = {} } = options;
@@ -454,30 +503,89 @@ async function checkDrugs(options) {
         return { interactions: [], drugsChecked: drugs, message: 'Need at least 2 drugs to check' };
     }
 
-    // Stage 1: OpenFDA lookup
-    const fdaResults = await checkDrugsViaFDA(drugs);
+    // Stage 1A: FDA Drug Label lookup (primary — actual clinical data)
+    const labelResults = await checkDrugsViaFDALabels(drugs);
 
-    // Stage 2: LLM reasoning for severity and recommendations
+    // Stage 1B: FDA Adverse Events (supplementary — adds reaction data)
+    const eventResults = await checkDrugsViaFDAEvents(drugs);
+
+    // Merge: combine label + event data by drug pair
+    const pairMap = new Map();
+    for (const r of labelResults) {
+        const key = [r.drug1, r.drug2].sort().join('|');
+        pairMap.set(key, { ...r });
+    }
+    for (const r of eventResults) {
+        const key = [r.drug1, r.drug2].sort().join('|');
+        if (pairMap.has(key)) {
+            const existing = pairMap.get(key);
+            existing.eventCount = r.eventCount;
+            existing.reactions = r.reactions;
+        } else {
+            // Only event data — lower confidence
+            pairMap.set(key, { ...r });
+        }
+    }
+    const mergedResults = Array.from(pairMap.values());
+
+    // Stage 2: LLM reasoning for severity, recommendations, and cross-reactivity
     let enrichedInteractions = [];
 
-    if (fdaResults.length > 0) {
+    // Build LLM prompt with all available data
+    const hasData = mergedResults.length > 0;
+    const hasAllergies = patientAllergies.length > 0;
+
+    if (hasData || hasAllergies) {
         try {
+            const fdaContext = mergedResults.length > 0
+                ? `FDA interaction data:\n${JSON.stringify(mergedResults, null, 1)}`
+                : 'No FDA interaction data found for these drug pairs.';
+
+            const allergyContext = patientAllergies.length > 0
+                ? `Patient allergies: ${patientAllergies.join(', ')}`
+                : 'Patient allergies: None documented';
+
+            const conditionContext = patientConditions.length > 0
+                ? `Patient conditions: ${patientConditions.join(', ')}`
+                : 'Patient conditions: None documented';
+
             const reasoningResult = await chat({
-                system: `You are a clinical pharmacist AI. Analyze drug interactions and provide severity assessments.
-For each interaction, respond with a JSON array of objects with these fields:
-- drug1: first drug name
-- drug2: second drug name
+                system: `You are a clinical pharmacist AI assistant. Your job is to analyze drug interactions AND allergy cross-reactivity for patient safety.
+
+TASK 1 — DRUG INTERACTIONS:
+For each confirmed drug interaction from the FDA data, provide severity and recommendations.
+
+TASK 2 — ALLERGY CROSS-REACTIVITY:
+Check if ANY of the patient's allergies are cross-reactive with ANY drug being taken. Common cross-reactivity groups include:
+- Penicillin class: Amoxicillin, Ampicillin, Piperacillin, Dicloxacillin (5-10% cross-react with Cephalosporins)
+- Sulfonamide: Sulfamethoxazole, Sulfasalazine (may cross-react with Celecoxib, Thiazides)
+- NSAID: Ibuprofen, Naproxen, Aspirin, Diclofenac, Ketorolac (cross-reactive class)
+- Opioid: Codeine, Morphine, Oxycodone, Hydrocodone (cross-reactive class)
+- Statin: Atorvastatin, Simvastatin, Rosuvastatin (rare cross-reactivity)
+- ACE inhibitor: Lisinopril, Enalapril, Ramipril (cross-reactive class)
+
+TASK 3 — DRUG-CONDITION CONTRAINDICATIONS:
+Check if any drug is contraindicated given the patient's conditions.
+
+Return a JSON array of interaction/warning objects. Each object must have:
+- drug1: first drug name (or drug name for allergy/condition warning)
+- drug2: second drug name, OR "ALLERGY: [allergen]" for allergy warnings, OR "CONDITION: [condition]" for condition warnings
 - severity: "HIGH", "MODERATE", or "LOW"
-- description: Brief clinical description of the interaction
-- recommendation: Actionable recommendation for the physician
+- description: Brief clinical description
+- recommendation: Actionable recommendation
 - alternatives: Array of 1-2 alternative drugs if applicable, or empty array
 
-Consider the patient's specific conditions and allergies when assessing severity.
-Respond ONLY with the JSON array, no markdown or explanation.`,
-                user: `FDA adverse event data:\n${JSON.stringify(fdaResults)}\n\nPatient allergies: ${patientAllergies.join(', ') || 'None'}\nPatient conditions: ${patientConditions.join(', ') || 'None'}\nAll drugs being checked: ${drugs.join(', ')}`,
+Return ONLY the JSON array. No markdown, no explanation. Return an empty array [] if nothing found.`,
+
+                user: `All drugs being checked: ${drugs.join(', ')}
+
+${fdaContext}
+
+${allergyContext}
+${conditionContext}`,
                 temperature: 0.1,
-                maxTokens: 1500,
-                useCache: true,
+                maxTokens: 2000,
+                useCache: false, // Always fresh for drug checks
                 metadata: { ...metadata, agent: 'drug_check' },
             });
 
@@ -485,13 +593,14 @@ Respond ONLY with the JSON array, no markdown or explanation.`,
             try {
                 const cleaned = reasoningResult.text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
                 enrichedInteractions = JSON.parse(cleaned);
+                if (!Array.isArray(enrichedInteractions)) enrichedInteractions = [];
             } catch {
                 // Fallback: map FDA results without LLM enrichment
-                enrichedInteractions = fdaResults.map(r => ({
+                enrichedInteractions = mergedResults.map(r => ({
                     drug1: r.drug1,
                     drug2: r.drug2,
-                    severity: r.eventCount > 100 ? 'HIGH' : r.eventCount > 20 ? 'MODERATE' : 'LOW',
-                    description: `FDA reports ${r.eventCount} adverse events. Reactions: ${r.reactions.join(', ')}`,
+                    severity: r.source === 'fda_label' ? 'MODERATE' : (r.eventCount > 100 ? 'HIGH' : r.eventCount > 20 ? 'MODERATE' : 'LOW'),
+                    description: r.labelText || `FDA reports ${r.eventCount || '?'} adverse events. Reactions: ${(r.reactions || []).join(', ')}`,
                     recommendation: 'Review patient history and monitor closely.',
                     alternatives: [],
                 }));
@@ -499,30 +608,36 @@ Respond ONLY with the JSON array, no markdown or explanation.`,
         } catch (err) {
             // LLM failed — use FDA data with basic severity mapping
             console.error('[AI Gateway] Drug reasoning LLM error:', err.message);
-            enrichedInteractions = fdaResults.map(r => ({
+            enrichedInteractions = mergedResults.map(r => ({
                 drug1: r.drug1,
                 drug2: r.drug2,
-                severity: r.eventCount > 100 ? 'HIGH' : r.eventCount > 20 ? 'MODERATE' : 'LOW',
-                description: `FDA reports ${r.eventCount} adverse events. Reactions: ${r.reactions.join(', ')}`,
+                severity: r.source === 'fda_label' ? 'MODERATE' : (r.eventCount > 100 ? 'HIGH' : r.eventCount > 20 ? 'MODERATE' : 'LOW'),
+                description: r.labelText || `FDA reports ${r.eventCount || '?'} adverse events. Reactions: ${(r.reactions || []).join(', ')}`,
                 recommendation: 'Review patient history and monitor closely.',
                 alternatives: [],
             }));
         }
     }
 
-    // Also run basic allergy check against drug names
+    // Stage 3: Basic allergy string-match fallback (catches exact matches the LLM might miss)
     const allergyWarnings = [];
     for (const drug of drugs) {
         for (const allergy of patientAllergies) {
             if (drug.toLowerCase().includes(allergy.toLowerCase()) || allergy.toLowerCase().includes(drug.toLowerCase())) {
-                allergyWarnings.push({
-                    drug1: drug,
-                    drug2: `ALLERGY: ${allergy}`,
-                    severity: 'HIGH',
-                    description: `Patient has a documented allergy to ${allergy}. ${drug} may cause an allergic reaction.`,
-                    recommendation: 'DO NOT prescribe. Consider alternatives.',
-                    alternatives: [],
-                });
+                // Only add if LLM didn't already catch it
+                const alreadyCaught = enrichedInteractions.some(i =>
+                    i.drug1?.toLowerCase() === drug.toLowerCase() && (i.drug2 || '').toLowerCase().includes(allergy.toLowerCase())
+                );
+                if (!alreadyCaught) {
+                    allergyWarnings.push({
+                        drug1: drug,
+                        drug2: `ALLERGY: ${allergy}`,
+                        severity: 'HIGH',
+                        description: `Patient has a documented allergy to ${allergy}. ${drug} may cause an allergic reaction.`,
+                        recommendation: 'DO NOT prescribe. Consider alternatives.',
+                        alternatives: [],
+                    });
+                }
             }
         }
     }
@@ -534,7 +649,7 @@ Respond ONLY with the JSON array, no markdown or explanation.`,
     if (metadata.userId) {
         logAudit({
             agent: 'drug_check',
-            provider: fdaResults.length > 0 ? 'openfda+llm' : 'openfda',
+            provider: mergedResults.length > 0 ? 'fda_label+llm' : 'llm_only',
             model: null,
             userId: metadata.userId,
             inputHash: crypto.createHash('sha256').update(drugs.join(',')).digest('hex'),

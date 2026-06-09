@@ -755,19 +755,18 @@ router.post('/check-interactions', async (req, res) => {
             metadata: { agent: 'drug_check', userId: req.user.id },
         });
 
-        // M3.3: Log the interaction check
+        // M3.3: Log the interaction check (for both physicians and patients)
         try {
             const physician = await prisma.physicianProfile.findUnique({ where: { userId: req.user.id } });
-            if (physician) {
-                await prisma.interactionAlert.create({
-                    data: {
-                        physicianId: physician.id,
-                        drugs: allDrugs,
-                        interactions: result.interactions,
-                        alertCount: result.interactions.length
-                    }
-                });
-            }
+            await prisma.interactionAlert.create({
+                data: {
+                    physicianId: physician?.id || null,
+                    patientUserId: !physician ? req.user.id : null,
+                    drugs: allDrugs,
+                    interactions: result.interactions,
+                    alertCount: result.interactions.length
+                }
+            });
         } catch (e) { console.error('[Rx] Interaction log error:', e.message); }
 
         return res.json({

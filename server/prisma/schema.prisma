@@ -666,15 +666,17 @@ model Prescription {
 
 // M3.3: Drug Interaction Alert History
 model InteractionAlert {
-  id           String   @id @default(uuid())
-  physicianId  String
-  visitId      String?
-  drugs        Json     // array of drug names checked
-  interactions Json     @default("[]") // array of interaction results
-  alertCount   Int      @default(0)
-  checkedAt    DateTime @default(now())
+  id            String   @id @default(uuid())
+  physicianId   String?
+  patientUserId String?
+  visitId       String?
+  drugs         Json     // array of drug names checked
+  interactions  Json     @default("[]") // array of interaction results
+  alertCount    Int      @default(0)
+  checkedAt     DateTime @default(now())
 
   @@index([physicianId])
+  @@index([patientUserId])
   @@map("interaction_alerts")
 }
 
