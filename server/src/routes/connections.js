@@ -943,14 +943,14 @@ router.get('/patient-summaries', async (req, res) => {
                 prisma.visit.count({
                     where: { physicianId: physician.id, patientUserId: pid }
                 }),
-                prisma.condition.count({
-                    where: { subprofile: { patientUserId: pid } }
+                prisma.chronicCondition.count({
+                    where: { subprofile: { patientProfile: { userId: pid } } }
                 }),
-                prisma.medication.count({
-                    where: { subprofile: { patientUserId: pid } }
+                prisma.currentMedication.count({
+                    where: { subprofile: { patientProfile: { userId: pid } } }
                 }),
                 prisma.familySubprofile.count({
-                    where: { patientUserId: pid }
+                    where: { patientProfile: { userId: pid } }
                 }),
                 prisma.visit.findFirst({
                     where: {
