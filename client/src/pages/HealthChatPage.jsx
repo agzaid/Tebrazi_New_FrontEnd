@@ -253,8 +253,33 @@ const HealthChatPage = () => {
                 setLoading(false);
                 return;
             }
-        } catch {
-            // AI unavailable — fall back to local health data lookup
+        } catch (aiErr) {
+            console.error('[HealthChat] AI error:', aiErr?.response?.status, aiErr?.response?.data?.error || aiErr.message);
+            
+            // Rate limit — show specific message
+            if (aiErr?.response?.status === 429) {
+                setMessages(prev => [...prev, {
+                    role: 'assistant',
+                    content: `⚠️ **Monthly AI Limit Reached**\n\n${aiErr.response.data?.message || 'You have reached your monthly AI call limit.'}\n\nIn the meantime, I can still answer questions from your health records locally.`,
+                    time: new Date(),
+                    source: 'system',
+                }]);
+                setLoading(false);
+                return;
+            }
+            
+            // Feature not available on plan
+            if (aiErr?.response?.status === 403) {
+                setMessages(prev => [...prev, {
+                    role: 'assistant',
+                    content: `🔒 **AI Feature Unavailable**\n\n${aiErr.response.data?.message || 'This feature requires a subscription upgrade.'}\n\nI'll answer from your local health records instead.`,
+                    time: new Date(),
+                    source: 'system',
+                }]);
+                setLoading(false);
+                return;
+            }
+            // Other errors — fall through to local fallback
         }
 
         // Local fallback: try to reload health context if missing
