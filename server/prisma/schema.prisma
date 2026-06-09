@@ -1722,6 +1722,8 @@ model WaitingQueue {
   physicianUserId String
   patientUserId   String?
   clinicPatientId String?
+  subprofileId    String?
+  subprofileName  String?   // Denormalized for display: "Noor Ibrahim (CHILD)"
   patientName     String
   queueNumber     Int
   status          String    @default("WAITING")

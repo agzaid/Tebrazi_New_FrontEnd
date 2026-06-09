@@ -332,12 +332,12 @@ router.get('/', async (req, res) => {
 /**
  * POST /api/appointments
  * Patient books an appointment.
- * Body: { clinicId, physicianUserId, appointmentDate, startTime, endTime, reason? }
+ * Body: { clinicId, physicianUserId, appointmentDate, startTime, endTime, reason?, subprofileId? }
  */
 router.post('/', async (req, res) => {
     try {
         const userId = req.user.id;
-        const { clinicId, physicianUserId, appointmentDate, startTime, endTime, reason, appointmentType } = req.body;
+        const { clinicId, physicianUserId, appointmentDate, startTime, endTime, reason, appointmentType, subprofileId } = req.body;
 
         if (!clinicId || !physicianUserId || !appointmentDate || !startTime || !endTime) {
             return res.status(400).json({ error: 'All booking fields are required' });
@@ -372,6 +372,7 @@ router.post('/', async (req, res) => {
                 clinicId,
                 physicianId: physician.id,
                 patientUserId: userId,
+                subprofileId: subprofileId || null,
                 appointmentDate: new Date(appointmentDate),
                 startTime,
                 endTime,
@@ -380,7 +381,8 @@ router.post('/', async (req, res) => {
             },
             include: {
                 clinic: { select: { name: true } },
-                physician: { select: { user: { select: { displayName: true } } } }
+                physician: { select: { user: { select: { displayName: true } } } },
+                subprofile: { select: { name: true, relation: true } }
             }
         });
         // Notify physician about new booking
@@ -391,11 +393,12 @@ router.post('/', async (req, res) => {
                 select: { displayName: true }
             });
             const dateStr = new Date(appointmentDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+            const forMember = appointment.subprofile ? ` (for ${appointment.subprofile.name})` : '';
             await createNotification({
                 userId: physicianUserId,
                 type: 'NEW_APPOINTMENT_REQUEST',
                 title: 'New Appointment Request',
-                message: `${patient?.displayName || 'A patient'} booked an appointment on ${dateStr} at ${startTime}${reason ? ` — ${reason}` : ''}.`,
+                message: `${patient?.displayName || 'A patient'}${forMember} booked an appointment on ${dateStr} at ${startTime}${reason ? ` — ${reason}` : ''}.`,
                 data: { appointmentId: appointment.id, patientUserId: userId },
                 sendEmail: true
             });

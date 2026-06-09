@@ -85,13 +85,13 @@ router.get('/:clinicId', async (req, res) => {
 
 /**
  * POST /api/waiting-room/:clinicId/add
- * Body: { patientUserId?, patientName, source?, appointmentId?, reason? }
+ * Body: { patientUserId?, patientName, source?, appointmentId?, reason?, subprofileId?, subprofileName? }
  */
 router.post('/:clinicId/add', async (req, res) => {
     try {
         const userId = req.user.id;
         const { clinicId } = req.params;
-        const { patientUserId, patientName, source, appointmentId, reason } = req.body;
+        const { patientUserId, patientName, source, appointmentId, reason, subprofileId, subprofileName } = req.body;
 
         if (!patientName) return res.status(400).json({ error: 'Patient name is required' });
 
@@ -116,6 +116,8 @@ router.post('/:clinicId/add', async (req, res) => {
                 clinicId,
                 physicianUserId: userId,
                 patientUserId: patientUserId || null,
+                subprofileId: subprofileId || null,
+                subprofileName: subprofileName || null,
                 patientName,
                 queueNumber,
                 source: source || 'WALK_IN',
@@ -158,6 +160,9 @@ router.post('/:clinicId/auto-populate', async (req, res) => {
                 appointmentDate: { gte: start, lte: end },
                 status: { in: ['PENDING', 'CONFIRMED'] }
             },
+            include: {
+                subprofile: { select: { id: true, name: true, relation: true } }
+            },
             orderBy: { startTime: 'asc' }
         });
 
@@ -196,6 +201,8 @@ router.post('/:clinicId/auto-populate', async (req, res) => {
                     clinicId,
                     physicianUserId: userId,
                     patientUserId: appt.patientUserId,
+                    subprofileId: appt.subprofileId || null,
+                    subprofileName: appt.subprofile ? `${appt.subprofile.name} (${appt.subprofile.relation})` : null,
                     patientName: nameMap[appt.patientUserId] || 'Patient',
                     queueNumber: currentNumber++,
                     source: 'APPOINTMENT',

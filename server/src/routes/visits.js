@@ -155,13 +155,25 @@ router.post('/', async (req, res) => {
             resolvedPatientUserId = cp?.linkedUserId || userId; // fallback to physician as placeholder
         }
 
+        // Auto-propagate subprofileId from appointment if not explicitly set
+        let resolvedSubprofileId = subprofileId || null;
+        if (!resolvedSubprofileId && appointmentId) {
+            try {
+                const appt = await prisma.appointment.findUnique({
+                    where: { id: appointmentId },
+                    select: { subprofileId: true }
+                });
+                if (appt?.subprofileId) resolvedSubprofileId = appt.subprofileId;
+            } catch { /* continue without */ }
+        }
+
         const visit = await prisma.visit.create({
             data: {
                 organizationId: clinic.organizationId,
                 clinicId,
                 physicianId: physician.id,
                 patientUserId: resolvedPatientUserId,
-                subprofileId: subprofileId || null,
+                subprofileId: resolvedSubprofileId,
                 clinicPatientId: clinicPatientId || null,
                 chiefComplaint: chiefComplaint || null,
                 rawNotes: rawNotes || null,

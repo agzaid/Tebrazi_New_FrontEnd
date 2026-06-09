@@ -77,8 +77,9 @@ const AppointmentsPage = () => {
     // Patient: booking
     const [doctors, setDoctors] = useState([]);
     const [showBooking, setShowBooking] = useState(false);
-    const [bookForm, setBookForm] = useState({ physicianUserId: '', clinicId: '', date: '', startTime: '', endTime: '', reason: '', recurring: false, rule: 'WEEKLY', count: 4 });
+    const [bookForm, setBookForm] = useState({ physicianUserId: '', clinicId: '', date: '', startTime: '', endTime: '', reason: '', recurring: false, rule: 'WEEKLY', count: 4, subprofileId: '' });
     const [availableSlots, setAvailableSlots] = useState([]);
+    const [familyMembers, setFamilyMembers] = useState([]);
 
     // Patient: view tabs
     const [patientTab, setPatientTab] = useState('upcoming');
@@ -228,7 +229,11 @@ const AppointmentsPage = () => {
     useEffect(() => {
         fetchAppointments();
         if (isPhysician) { fetchPhysicianData(); fetchPatients(); fetchClinicPatients(); }
-        else fetchPatientData();
+        else {
+            fetchPatientData();
+            // Fetch family members for "Who is this for?" selector
+            api.get('/patients/family').then(r => setFamilyMembers((r.data || []).filter(m => m.relation !== 'SELF'))).catch(() => {});
+        }
     }, [fetchAppointments, fetchPhysicianData, fetchPatientData, fetchPatients, fetchClinicPatients, isPhysician, activeClinicId]);
 
     // B4: Refresh "now" every 60s for countdown accuracy
@@ -319,11 +324,12 @@ const AppointmentsPage = () => {
                     appointmentDate: bookForm.date,
                     startTime: bookForm.startTime,
                     endTime: bookForm.endTime,
-                    reason: bookForm.reason
+                    reason: bookForm.reason,
+                    subprofileId: bookForm.subprofileId || undefined
                 });
             }
             setShowBooking(false);
-            setBookForm({ physicianUserId: '', clinicId: '', date: '', startTime: '', endTime: '', reason: '', recurring: false, rule: 'WEEKLY', count: 4 });
+            setBookForm({ physicianUserId: '', clinicId: '', date: '', startTime: '', endTime: '', reason: '', recurring: false, rule: 'WEEKLY', count: 4, subprofileId: '' });
             fetchAppointments();
         } catch (err) { setError(err.response?.data?.error || 'Booking failed'); }
     };
@@ -1180,6 +1186,31 @@ const AppointmentsPage = () => {
                         </div>
                     )}
 
+                    {/* Who is this appointment for? — Family Member Selector */}
+                    {familyMembers.length > 0 && (
+                        <div style={{ marginBottom: '12px' }}>
+                            <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Who is this appointment for?</label>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                <button type="button" onClick={() => setBookForm(p => ({ ...p, subprofileId: '' }))} style={{
+                                    padding: '7px 16px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
+                                    border: !bookForm.subprofileId ? '1.5px solid #E0AA3E' : '1px solid var(--border)',
+                                    backgroundColor: !bookForm.subprofileId ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
+                                    color: !bookForm.subprofileId ? '#E0AA3E' : 'var(--text-muted)',
+                                    display: 'flex', alignItems: 'center', gap: '5px'
+                                }}><User size={13} /> Myself</button>
+                                {familyMembers.map(fm => (
+                                    <button type="button" key={fm.id} onClick={() => setBookForm(p => ({ ...p, subprofileId: fm.id }))} style={{
+                                        padding: '7px 16px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
+                                        border: bookForm.subprofileId === fm.id ? '1.5px solid #a855f7' : '1px solid var(--border)',
+                                        backgroundColor: bookForm.subprofileId === fm.id ? 'rgba(168,85,247,0.12)' : 'var(--bg-surface)',
+                                        color: bookForm.subprofileId === fm.id ? '#a855f7' : 'var(--text-muted)',
+                                        display: 'flex', alignItems: 'center', gap: '5px'
+                                    }}><Users size={13} /> {fm.name} <span style={{ fontSize: '0.65rem', opacity: 0.7 }}>({fm.relation})</span></button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     <div style={{ marginBottom: '12px' }}>
                         <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Reason (optional)</label>
                         <input value={bookForm.reason} onChange={e => setBookForm(p => ({ ...p, reason: e.target.value }))} style={inputStyle} placeholder="e.g. Follow-up, New symptoms..." />
@@ -1346,11 +1377,14 @@ const AppointmentsPage = () => {
                                                 {isRecurring && <Repeat size={12} color="#3b82f6" />}
                                                 {appt.reason && <span style={{ fontWeight: '400', color: 'var(--text-muted)' }}>– {appt.reason}</span>}
                                             </div>
-                                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                 {isPhysician
                                                     ? <><User size={12} style={{ verticalAlign: 'middle' }} />{appt.patientUser?.displayName || 'Patient'}</>
                                                     : <><Stethoscope size={12} />Dr. {appt.physician?.user?.displayName}</>
                                                 }
+                                                {appt.subprofile && (
+                                                    <span style={{ fontSize: '0.65rem', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', backgroundColor: 'rgba(168,85,247,0.1)', color: '#a855f7' }}>for {appt.subprofile.name}</span>
+                                                )}
                                                 <span style={{ color: 'var(--text-dim)' }}>·</span>
                                                 <Building2 size={12} />{appt.clinic?.name}
                                                 {/* PH4: Countdown */}

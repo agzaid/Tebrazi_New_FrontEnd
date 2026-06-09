@@ -314,8 +314,17 @@ const WaitingRoomPage = () => {
 
                                     {/* Patient Info */}
                                     <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                        <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                             {entry.patientName}
+                                            {entry.subprofileName && (
+                                                <span style={{
+                                                    fontSize: '0.7rem', fontWeight: 600,
+                                                    padding: '2px 8px', borderRadius: 6,
+                                                    backgroundColor: 'rgba(168,85,247,0.1)',
+                                                    border: '1px solid rgba(168,85,247,0.25)',
+                                                    color: '#a855f7'
+                                                }}>→ for {entry.subprofileName}</span>
+                                            )}
                                         </div>
                                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', gap: 10 }}>
                                             {entry.reason && <span>{entry.reason}</span>}
