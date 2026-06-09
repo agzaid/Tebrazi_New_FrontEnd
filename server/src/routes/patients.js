@@ -874,7 +874,7 @@ router.get('/health-summary', async (req, res) => {
         }
         lines.push('');
 
-        // Medications — combine self-reported + doctor-prescribed
+        // Medications — combine self-reported + doctor-prescribed + external visits
         const activePrescriptions = await prisma.prescription.findMany({
             where: { visit: { patientUserId: userId }, status: { in: ['SIGNED', 'CONFIRMED', 'SENT', 'DISPENSED'] } },
             include: { physician: { select: { user: { select: { displayName: true } } } } },
@@ -896,6 +896,28 @@ router.get('/health-summary', async (req, res) => {
             }
         }
 
+        // Also pull medications from external visits (self-logged)
+        const allExternalVisits = await prisma.externalVisit.findMany({
+            where: { patientUserId: userId },
+            orderBy: { visitDate: 'desc' },
+            take: 10
+        });
+        const externalMeds = [];
+        for (const ev of allExternalVisits) {
+            if (Array.isArray(ev.medications)) {
+                for (const m of ev.medications) {
+                    if (m.drugName) {
+                        externalMeds.push({
+                            drugName: m.drugName,
+                            dosage: m.dosage || '',
+                            frequency: m.frequency || '',
+                            doctor: ev.doctorName || 'Unknown'
+                        });
+                    }
+                }
+            }
+        }
+
         lines.push('## Current Medications');
         const activeSelfMeds = myMedications.filter(m => m.isActive !== false);
         if (activeSelfMeds.length > 0) {
@@ -906,10 +928,15 @@ router.get('/health-summary', async (req, res) => {
             lines.push('### Prescribed by Doctors');
             prescribedMeds.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''} (by Dr. ${m.prescribedBy})`));
         }
-        if (activeSelfMeds.length === 0 && prescribedMeds.length === 0) {
+        if (externalMeds.length > 0) {
+            if (activeSelfMeds.length > 0 || prescribedMeds.length > 0) lines.push('');
+            lines.push('### From External Visits (Self-Logged)');
+            externalMeds.forEach(m => lines.push(`- ${m.drugName}${m.dosage ? ` ${m.dosage}` : ''}${m.frequency ? ` — ${m.frequency}` : ''} (Dr. ${m.doctor})`));
+        }
+        if (activeSelfMeds.length === 0 && prescribedMeds.length === 0 && externalMeds.length === 0) {
             lines.push('- No current medications');
         }
-        const totalMedCount = activeSelfMeds.length + prescribedMeds.length;
+        const totalMedCount = activeSelfMeds.length + prescribedMeds.length + externalMeds.length;
         lines.push('');
 
         // Recent visits (platform)
@@ -935,12 +962,8 @@ router.get('/health-summary', async (req, res) => {
             });
         }
 
-        // External visits (self-logged by patient)
-        const externalVisits = await prisma.externalVisit.findMany({
-            where: { patientUserId: userId },
-            orderBy: { visitDate: 'desc' },
-            take: 5
-        });
+        // External visits (self-logged by patient) — reuse allExternalVisits from above
+        const externalVisits = allExternalVisits.slice(0, 5);
         if (externalVisits.length > 0) {
             if (visits.length === 0) lines.push('## Recent Visits');
             externalVisits.forEach(v => {

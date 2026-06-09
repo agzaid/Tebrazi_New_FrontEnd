@@ -67,6 +67,23 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
         const selfSub = profile?.subprofiles?.find(s => s.relation === 'SELF');
         const familyMembers = profile?.subprofiles?.filter(s => s.relation !== 'SELF') || [];
 
+        // Fallback to profile-level data when no SELF subprofile exists
+        const myAllergies = selfSub?.allergies?.length ? selfSub.allergies : [];
+        const myConditions = selfSub?.conditions?.length ? selfSub.conditions : [];
+        const mySelfMeds = selfSub?.medications?.length ? selfSub.medications : [];
+
+        // Also check profile-level allergies/conditions (legacy data)
+        let profileAllergies = [];
+        let profileConditions = [];
+        if (myAllergies.length === 0 && profile?.id) {
+            profileAllergies = await prisma.allergy.findMany({ where: { patientProfileId: profile.id } }).catch(() => []);
+        }
+        if (myConditions.length === 0 && profile?.id) {
+            profileConditions = await prisma.chronicCondition.findMany({ where: { patientProfileId: profile.id, isActive: true } }).catch(() => []);
+        }
+        const allAllergies = myAllergies.length > 0 ? myAllergies : profileAllergies;
+        const allConditions = myConditions.length > 0 ? myConditions : profileConditions;
+
         // Recent visits (last 5)
         const recentVisits = await prisma.visit.findMany({
             where: { patientUserId: userId, status: { in: ['COMPLETED', 'IN_PROGRESS'] } },
@@ -85,13 +102,20 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             take: 3
         }).catch(() => []);
 
-        // Active prescriptions
+        // Active prescriptions (broader status filter)
         const prescriptions = await prisma.prescription.findMany({
-            where: { visit: { patientUserId: userId }, status: { in: ['CONFIRMED', 'SENT'] } },
+            where: { visit: { patientUserId: userId }, status: { in: ['SIGNED', 'CONFIRMED', 'SENT', 'DISPENSED'] } },
             include: { physician: { select: { user: { select: { displayName: true } } } } },
             orderBy: { createdAt: 'desc' },
             take: 10
         });
+
+        // External visits — self-logged medications
+        const externalVisits = await prisma.externalVisit.findMany({
+            where: { patientUserId: userId },
+            orderBy: { visitDate: 'desc' },
+            take: 5
+        }).catch(() => []);
 
         // Build structured context
         const patientName = profile?.user?.displayName || 'Patient';
@@ -102,16 +126,20 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             profile?.bloodType ? `Blood Type: ${profile.bloodType}` : '',
             '',
             '--- ALLERGIES ---',
-            ...(selfSub?.allergies?.length ? selfSub.allergies.map(a => `• ${a.allergen} (${a.severity || 'unspecified'})${a.reaction ? ` — ${a.reaction}` : ''}`) : ['• No known allergies']),
+            ...(allAllergies.length ? allAllergies.map(a => `• ${a.allergen} (${a.severity || 'unspecified'})${a.reaction ? ` — ${a.reaction}` : ''}`) : ['• No known allergies']),
             '',
             '--- CHRONIC CONDITIONS ---',
-            ...(selfSub?.conditions?.length ? selfSub.conditions.map(c => `• ${c.condition}${c.diagnosedDate ? ` (since ${new Date(c.diagnosedDate).getFullYear()})` : ''}`) : ['• None documented']),
+            ...(allConditions.length ? allConditions.map(c => `• ${c.condition || c.name}${c.diagnosedDate ? ` (since ${new Date(c.diagnosedDate).getFullYear()})` : ''}`) : ['• None documented']),
             '',
-            '--- CURRENT MEDICATIONS ---',
-            ...(selfSub?.medications?.length ? selfSub.medications.map(m => `• ${m.drugName} ${m.dosage || ''} ${m.frequency || ''}`).concat(['']) : ['• None documented']),
-            ...(prescriptions.length ? ['', '--- PRESCRIBED MEDICATIONS ---', ...prescriptions.flatMap(rx => {
+            '--- CURRENT MEDICATIONS (Self-Reported) ---',
+            ...(mySelfMeds.length ? mySelfMeds.map(m => `• ${m.drugName} ${m.dosage || ''} ${m.frequency || ''}`) : ['• None']),
+            ...(prescriptions.length ? ['', '--- PRESCRIBED MEDICATIONS (From Doctors) ---', ...prescriptions.flatMap(rx => {
                 const meds = Array.isArray(rx.medications) ? rx.medications : [];
-                return meds.map(m => `• ${m.drugName || 'Unknown'} ${m.dosage || ''} — prescribed by Dr. ${rx.physician?.user?.displayName || 'Unknown'}`);
+                return meds.filter(m => m.drugName && !m.stoppedAt).map(m => `• ${m.drugName} ${m.dosage || ''} — prescribed by Dr. ${rx.physician?.user?.displayName || 'Unknown'}`);
+            })] : []),
+            ...(externalVisits.length ? ['', '--- MEDICATIONS FROM EXTERNAL VISITS (Self-Logged) ---', ...externalVisits.flatMap(ev => {
+                const meds = Array.isArray(ev.medications) ? ev.medications : [];
+                return meds.filter(m => m.drugName).map(m => `• ${m.drugName} ${m.dosage || ''} ${m.frequency || ''} — from Dr. ${ev.doctorName || 'Unknown'} (${new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })})`);
             })] : []),
             '',
             '--- RECENT VISITS ---',
@@ -119,6 +147,10 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
                 const date = new Date(v.visitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                 return `• ${date} — Dr. ${v.physician?.user?.displayName || '?'} (${v.physician?.specialty || 'General'}): ${v.chiefComplaint || 'Checkup'}${v.assessment ? ` → ${v.assessment.substring(0, 100)}` : ''}`;
             }) : ['• No recent visits']),
+            ...(externalVisits.length ? ['', '--- EXTERNAL VISITS (Self-Logged) ---', ...externalVisits.map(ev => {
+                const date = new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                return `• ${date} — Dr. ${ev.doctorName} (${ev.specialty || 'General'})${ev.chiefComplaint ? `: ${ev.chiefComplaint}` : ''}${ev.diagnosis ? ` → ${ev.diagnosis}` : ''}`;
+            })] : []),
             '',
             '--- UPCOMING APPOINTMENTS ---',
             ...(upcomingAppts.length ? upcomingAppts.map(a => `• ${new Date(a.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} with Dr. ${a.physician?.user?.displayName || '?'}`) : ['• No upcoming appointments']),
