@@ -963,8 +963,53 @@ const VisitDetailPage = () => {
                     <div>
                         <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.75rem', color: 'var(--text-dim)' }}>Follow-up Date</label>
                         {isPhysician && !isCompleted ? (
-                            <input type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)}
-                                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.9rem', boxSizing: 'border-box' }} />
+                            <div>
+                                <div style={{ position: 'relative' }}>
+                                    <input type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)}
+                                        min={new Date().toISOString().split('T')[0]}
+                                        style={{
+                                            width: '100%', padding: '10px 12px', borderRadius: '8px',
+                                            border: followUpDate ? '1px solid rgba(224,170,62,0.4)' : '1px solid var(--border)',
+                                            backgroundColor: followUpDate ? 'rgba(224,170,62,0.06)' : 'var(--bg-input)',
+                                            color: 'var(--text-primary)', fontSize: '0.9rem', boxSizing: 'border-box',
+                                            cursor: 'pointer', colorScheme: 'dark'
+                                        }} />
+                                    {followUpDate && (
+                                        <button onClick={() => setFollowUpDate('')} style={{
+                                            position: 'absolute', right: '36px', top: '50%', transform: 'translateY(-50%)',
+                                            background: 'none', border: 'none', color: 'var(--text-dim)',
+                                            cursor: 'pointer', padding: '2px', fontSize: '0.8rem', lineHeight: 1
+                                        }}>✕</button>
+                                    )}
+                                </div>
+                                {/* Quick-select buttons */}
+                                <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                                    {[
+                                        { label: '1 Week', days: 7 },
+                                        { label: '2 Weeks', days: 14 },
+                                        { label: '1 Month', days: 30 },
+                                        { label: '3 Months', days: 90 },
+                                    ].map(opt => {
+                                        const d = new Date(); d.setDate(d.getDate() + opt.days);
+                                        const val = d.toISOString().split('T')[0];
+                                        const isSelected = followUpDate === val;
+                                        return (
+                                            <button key={opt.days} onClick={() => setFollowUpDate(val)} style={{
+                                                padding: '4px 10px', borderRadius: '6px', fontSize: '0.7rem', fontWeight: 600,
+                                                border: isSelected ? '1px solid rgba(224,170,62,0.4)' : '1px solid var(--border)',
+                                                backgroundColor: isSelected ? 'rgba(224,170,62,0.1)' : 'transparent',
+                                                color: isSelected ? '#E0AA3E' : 'var(--text-muted)',
+                                                cursor: 'pointer', transition: 'all 150ms ease'
+                                            }}>{opt.label}</button>
+                                        );
+                                    })}
+                                </div>
+                                {followUpDate && (
+                                    <div style={{ marginTop: '6px', fontSize: '0.72rem', color: '#E0AA3E', fontWeight: 600 }}>
+                                        📅 {new Date(followUpDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                                    </div>
+                                )}
+                            </div>
                         ) : (
                             <div style={{ padding: '10px 0', fontSize: '0.9rem', color: followUpDate ? 'var(--text-primary)' : 'var(--text-dim)', fontWeight: followUpDate ? 600 : 400 }}>
                                 {followUpDate ? new Date(followUpDate).toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' }) : '—'}
