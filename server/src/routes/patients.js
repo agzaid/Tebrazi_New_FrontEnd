@@ -700,11 +700,12 @@ router.get('/dashboard', async (req, res) => {
             take: 5
         }).catch(() => []);
 
-        // 5. Recent visits (last 5)
+        // 5. Recent visits (last 5) — patients only see COMPLETED/ARCHIVED, exclude dismissed
         const recentVisits = await prisma.visit.findMany({
             where: {
                 patientUserId: userId,
-                status: { in: ['COMPLETED', 'IN_PROGRESS'] }
+                status: { in: ['COMPLETED', 'ARCHIVED'] },
+                patientDismissedAt: null
             },
             include: {
                 physician: {
