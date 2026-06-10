@@ -67,8 +67,10 @@ router.get('/', async (req, res) => {
             }
         } else {
             // Patients see COMPLETED + ARCHIVED (soft-deleted by physician)
+            // Exclude visits the patient has dismissed
             where.patientUserId = userId;
             where.status = { in: ['COMPLETED', 'ARCHIVED'] };
+            where.patientDismissedAt = null;
         }
 
         const visits = await prisma.visit.findMany({
@@ -1103,6 +1105,37 @@ router.patch('/:id/patient-note', async (req, res) => {
     } catch (error) {
         console.error('[Visits] Patient note error:', error);
         return res.status(500).json({ error: 'Failed to save note' });
+    }
+});
+
+// ============================================================================
+// DELETE /:id/patient-dismiss — Patient hides a visit from their inbox
+// ============================================================================
+
+/**
+ * Patient soft-delete. Sets patientDismissedAt timestamp.
+ * The visit remains in the DB for physician records.
+ */
+router.delete('/:id/patient-dismiss', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+        if (visit.patientUserId !== userId) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        await prisma.visit.update({
+            where: { id },
+            data: { patientDismissedAt: new Date() }
+        });
+
+        return res.json({ message: 'Visit removed from your inbox' });
+    } catch (error) {
+        console.error('[Visits] Patient dismiss error:', error);
+        return res.status(500).json({ error: 'Failed to remove visit' });
     }
 });
 

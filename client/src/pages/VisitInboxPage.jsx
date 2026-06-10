@@ -503,15 +503,34 @@ const VisitInboxPage = () => {
                                             {expandedExternal === visit.id ? 'Collapse' : 'View Details'}
                                         </button>
                                     ) : (
-                                        <button onClick={(e) => { e.stopPropagation(); markAsRead(visit.id); navigate(`/visits/${visit.id}`); }} style={{
-                                            display: 'flex', alignItems: 'center', gap: '4px',
-                                            padding: '4px 10px', borderRadius: '6px',
-                                            border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
-                                            color: '#E0AA3E', fontSize: '0.72rem',
-                                            cursor: 'pointer', fontWeight: '600'
-                                        }}>
-                                            <Eye size={12} /> View Details
-                                        </button>
+                                        <>
+                                            <button onClick={async (e) => {
+                                                e.stopPropagation();
+                                                if (!window.confirm('Remove this visit from your inbox? You won\'t see it anymore.')) return;
+                                                try {
+                                                    await api.delete(`/visits/${visit.id}/patient-dismiss`);
+                                                    toast.success('Visit removed from inbox');
+                                                    fetchVisits();
+                                                } catch { toast.error('Failed to remove visit'); }
+                                            }} style={{
+                                                display: 'flex', alignItems: 'center', gap: '4px',
+                                                padding: '4px 10px', borderRadius: '6px',
+                                                border: '1px solid rgba(239,68,68,0.2)', background: 'none',
+                                                color: '#ef4444', fontSize: '0.72rem',
+                                                cursor: 'pointer', fontWeight: '600', opacity: 0.7
+                                            }}>
+                                                <Trash2 size={12} /> Remove
+                                            </button>
+                                            <button onClick={(e) => { e.stopPropagation(); markAsRead(visit.id); navigate(`/visits/${visit.id}`); }} style={{
+                                                display: 'flex', alignItems: 'center', gap: '4px',
+                                                padding: '4px 10px', borderRadius: '6px',
+                                                border: '1px solid rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)',
+                                                color: '#E0AA3E', fontSize: '0.72rem',
+                                                cursor: 'pointer', fontWeight: '600'
+                                            }}>
+                                                <Eye size={12} /> View Details
+                                            </button>
+                                        </>
                                     )}
                                 </div>
                             </div>

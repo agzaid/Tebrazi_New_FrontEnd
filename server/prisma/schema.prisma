@@ -610,6 +610,7 @@ model Visit {
   sharedSections    Json?       // M1.7: which SOAP sections are patient-visible. null = all shared. e.g. ["subjective","assessment","plan"]
   patientFeedback   String?     @db.Text  // M2.2: post-visit patient notes/questions
   patientFeedbackAt DateTime?   // M2.2: when patient left feedback
+  patientDismissedAt DateTime?  // Patient soft-delete: hides visit from patient inbox without affecting physician records
   visitDate         DateTime    @default(now())
   completedAt       DateTime?
   createdAt         DateTime    @default(now())
