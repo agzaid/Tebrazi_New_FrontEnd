@@ -763,17 +763,29 @@ const VisitDetailPage = () => {
                                             {s.description}
                                         </div>
                                         {s.evidence && (
-                                            <div style={{ marginTop: '6px', padding: '6px 10px', borderRadius: '6px', backgroundColor: 'rgba(139,92,246,0.04)', border: '1px solid rgba(139,92,246,0.1)' }}>
-                                                <div style={{ fontSize: '0.72rem', color: '#8b5cf6', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginBottom: s.evidenceDetail ? '3px' : 0 }}>
-                                                    📖 {s.evidence}
-                                                    {s.citationUrl && (
-                                                        <a href={s.citationUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#3b82f6', textDecoration: 'none', fontSize: '0.68rem', marginLeft: '4px' }}>
-                                                            🔗 View Source
+                                            <div style={{ marginTop: '6px', padding: '8px 12px', borderRadius: '8px', backgroundColor: 'rgba(139,92,246,0.04)', border: '1px solid rgba(139,92,246,0.12)' }}>
+                                                <div style={{ fontSize: '0.75rem', color: '#8b5cf6', fontWeight: 600, lineHeight: '1.5', marginBottom: s.evidenceDetail ? '4px' : 0 }}>
+                                                    {s.citationUrl ? (
+                                                        <a href={s.citationUrl} target="_blank" rel="noopener noreferrer"
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            style={{ color: '#8b5cf6', textDecoration: 'none', display: 'inline' }}>
+                                                            📖 {s.evidence}
+                                                            <span style={{
+                                                                display: 'inline-flex', alignItems: 'center', gap: '3px',
+                                                                marginLeft: '8px', padding: '2px 8px', borderRadius: '6px',
+                                                                backgroundColor: 'rgba(59,130,246,0.1)', color: '#3b82f6',
+                                                                fontSize: '0.68rem', fontWeight: 600, verticalAlign: 'middle',
+                                                                textDecoration: 'none'
+                                                            }}>
+                                                                🔗 View Source
+                                                            </span>
                                                         </a>
+                                                    ) : (
+                                                        <span>📖 {s.evidence}</span>
                                                     )}
                                                 </div>
                                                 {s.evidenceDetail && (
-                                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', fontStyle: 'italic', lineHeight: '1.4' }}>
+                                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontStyle: 'italic', lineHeight: '1.5' }}>
                                                         {s.evidenceDetail}
                                                     </div>
                                                 )}
