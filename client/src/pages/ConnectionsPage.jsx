@@ -9,6 +9,7 @@ import {
     Globe, Save, Edit3, FilePlus
 } from 'lucide-react';
 import api from '../services/api';
+import toast from '../utils/toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 import VerifiedBadge from '../components/VerifiedBadge';
 import PatientNoteDrawer from '../components/PatientNoteDrawer';
@@ -58,6 +59,10 @@ const ConnectionsPage = () => {
     const [doctorFilter, setDoctorFilter] = useState('');
     // D1: last visit per doctor
     const [lastVisitMap, setLastVisitMap] = useState({});
+
+    // Family member sharing (patient only)
+    const [mySubprofiles, setMySubprofiles] = useState([]);
+    const [showShareDropdown, setShowShareDropdown] = useState(null); // physicianUserId
 
     // External doctors (patient-managed, non-Tebrazi)
     const [externalDoctors, setExternalDoctors] = useState([]);
@@ -170,6 +175,39 @@ const ConnectionsPage = () => {
             setLastVisitMap(map);
         }).catch(() => {});
     }, [connections, isPhysician]);
+
+    // Fetch patient's own family subprofiles (for sharing dropdown)
+    useEffect(() => {
+        if (isPhysician) return;
+        const userId = JSON.parse(localStorage.getItem('user') || '{}').id;
+        if (!userId) return;
+        api.get(`/patients/${userId}/family-members`)
+            .then(r => setMySubprofiles(r.data || []))
+            .catch(() => {});
+    }, [isPhysician]);
+
+    // Family member sharing handlers
+    const handleShareMember = async (physicianUserId, subprofileId, memberName) => {
+        try {
+            await api.post('/connections/assign-subprofile', { physicianUserId, subprofileId });
+            toast.success(`${memberName} shared successfully`);
+            setShowShareDropdown(null);
+            fetchConnections();
+        } catch (err) {
+            toast.error(err.response?.data?.error || 'Failed to share family member');
+        }
+    };
+
+    const handleRevokeMember = async (subprofileId, physicianUserId, memberName) => {
+        if (!window.confirm(`Remove access to ${memberName}? The doctor won't be able to start new visits for them.`)) return;
+        try {
+            await api.delete(`/connections/unassign-subprofile/${subprofileId}/${physicianUserId}`);
+            toast.success(`Access to ${memberName} revoked`);
+            fetchConnections();
+        } catch (err) {
+            toast.error(err.response?.data?.error || 'Failed to revoke access');
+        }
+    };
 
     const handleSearch = async (q) => {
         setSearchQuery(q);
@@ -358,15 +396,19 @@ const ConnectionsPage = () => {
 
     // Inline patient filter — applied after sort so results stay ordered
     const q = (isPhysician ? patientFilter : doctorFilter).toLowerCase().trim();
+    // For patients: filter out subprofile-specific connections (shown inside expanded card)
+    const baseConnections = !isPhysician
+        ? sortedConnections.filter(conn => !conn.subprofileId)
+        : sortedConnections;
     const displayConnections = q
-        ? sortedConnections.filter(conn => {
+        ? baseConnections.filter(conn => {
             const name = (conn.patientUser?.displayName || conn.physicianUser?.displayName || '').toLowerCase();
             const email = (conn.patientUser?.email || conn.physicianUser?.email || '').toLowerCase();
             const phone = (conn.patientUser?.phone || conn.physicianUser?.phone || '').toLowerCase();
             const specialty = (!isPhysician ? (conn.physicianUser?.physicianProfile?.specialty || '') : '').toLowerCase();
             return name.includes(q) || email.includes(q) || phone.includes(q) || specialty.includes(q);
           })
-        : sortedConnections;
+        : baseConnections;
 
     // Patient-only: get unique specialties from connected doctors
     const doctorSpecialties = !isPhysician
@@ -1324,6 +1366,164 @@ const ConnectionsPage = () => {
                                                 )}
                                             </div>
                                         )}
+
+                                        {/* Shared Family Members (patient only, inside expanded card) */}
+                                        {!isPhysician && expandedDoc === conn.id && (() => {
+                                            const docId = conn.physicianUserId;
+                                            // Find subprofile connections for this doctor
+                                            const sharedConns = connections.filter(
+                                                c => c.physicianUserId === docId && c.subprofileId && c.status === 'ACCEPTED'
+                                            );
+                                            const sharedIds = new Set(sharedConns.map(c => c.subprofileId));
+                                            // Family members not yet shared with this doctor
+                                            const unsharedMembers = mySubprofiles.filter(sp => !sharedIds.has(sp.id));
+
+                                            return (
+                                                <div style={{
+                                                    marginTop: '10px', padding: '12px 14px', borderRadius: '10px',
+                                                    backgroundColor: 'rgba(168,85,247,0.04)',
+                                                    border: '1px solid rgba(168,85,247,0.15)',
+                                                    animation: 'fadeIn 200ms ease'
+                                                }}>
+                                                    <div style={{
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                                        marginBottom: sharedConns.length > 0 ? '10px' : '0'
+                                                    }}>
+                                                        <div style={{
+                                                            display: 'flex', alignItems: 'center', gap: '6px',
+                                                            fontSize: '0.78rem', fontWeight: '600', color: '#a855f7'
+                                                        }}>
+                                                            <Users size={14} /> Shared Family Members
+                                                        </div>
+                                                        {unsharedMembers.length > 0 && (
+                                                            <div style={{ position: 'relative' }}>
+                                                                <button
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setShowShareDropdown(showShareDropdown === docId ? null : docId);
+                                                                    }}
+                                                                    style={{
+                                                                        display: 'flex', alignItems: 'center', gap: '4px',
+                                                                        padding: '4px 10px', borderRadius: '6px',
+                                                                        border: '1px solid rgba(168,85,247,0.3)',
+                                                                        background: showShareDropdown === docId ? 'rgba(168,85,247,0.1)' : 'none',
+                                                                        color: '#a855f7', fontSize: '0.72rem',
+                                                                        fontWeight: '600', cursor: 'pointer'
+                                                                    }}
+                                                                >
+                                                                    <UserPlus size={12} /> Share
+                                                                </button>
+                                                                {showShareDropdown === docId && (
+                                                                    <div style={{
+                                                                        position: 'absolute', top: '100%', right: 0, marginTop: '4px',
+                                                                        minWidth: '200px', backgroundColor: 'var(--bg-surface)',
+                                                                        border: '1px solid var(--border)', borderRadius: '10px',
+                                                                        boxShadow: '0 8px 24px rgba(0,0,0,0.35)', zIndex: 200,
+                                                                        overflow: 'hidden'
+                                                                    }}>
+                                                                        <div style={{
+                                                                            padding: '8px 12px', fontSize: '0.68rem', fontWeight: '600',
+                                                                            color: 'var(--text-dim)', textTransform: 'uppercase',
+                                                                            borderBottom: '1px solid var(--border)', letterSpacing: '0.5px'
+                                                                        }}>
+                                                                            Select family member
+                                                                        </div>
+                                                                        {unsharedMembers.map(sp => (
+                                                                            <div
+                                                                                key={sp.id}
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    handleShareMember(docId, sp.id, sp.name);
+                                                                                }}
+                                                                                style={{
+                                                                                    padding: '10px 14px', cursor: 'pointer',
+                                                                                    fontSize: '0.85rem', color: 'var(--text-primary)',
+                                                                                    borderBottom: '1px solid var(--border)',
+                                                                                    display: 'flex', alignItems: 'center', gap: '8px',
+                                                                                    transition: 'background 100ms'
+                                                                                }}
+                                                                                onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(168,85,247,0.06)'}
+                                                                                onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+                                                                            >
+                                                                                <div style={{
+                                                                                    width: '26px', height: '26px', borderRadius: '50%',
+                                                                                    background: 'linear-gradient(135deg, rgba(168,85,247,0.15), rgba(168,85,247,0.05))',
+                                                                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                                                    fontSize: '0.7rem', fontWeight: '700', color: '#a855f7'
+                                                                                }}>
+                                                                                    {sp.name?.charAt(0) || '?'}
+                                                                                </div>
+                                                                                <div>
+                                                                                    <div style={{ fontWeight: '600', fontSize: '0.82rem' }}>{sp.name}</div>
+                                                                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{sp.relation?.toLowerCase()}</div>
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {sharedConns.length === 0 ? (
+                                                        <div style={{
+                                                            fontSize: '0.78rem', color: 'var(--text-muted)',
+                                                            padding: '6px 0', fontStyle: 'italic'
+                                                        }}>
+                                                            Only treating you directly — no family members shared yet
+                                                        </div>
+                                                    ) : (
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                            {sharedConns.map(sc => (
+                                                                <div key={sc.id} style={{
+                                                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                                                    padding: '8px 10px', borderRadius: '8px',
+                                                                    backgroundColor: 'rgba(168,85,247,0.06)',
+                                                                    border: '1px solid rgba(168,85,247,0.1)'
+                                                                }}>
+                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                        <div style={{
+                                                                            width: '28px', height: '28px', borderRadius: '50%',
+                                                                            background: 'linear-gradient(135deg, rgba(168,85,247,0.18), rgba(168,85,247,0.06))',
+                                                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                                            fontSize: '0.72rem', fontWeight: '700', color: '#a855f7'
+                                                                        }}>
+                                                                            {sc.subprofile?.name?.charAt(0) || '?'}
+                                                                        </div>
+                                                                        <div>
+                                                                            <div style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-primary)' }}>
+                                                                                {sc.subprofile?.name}
+                                                                            </div>
+                                                                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
+                                                                                {sc.subprofile?.relation?.toLowerCase()}
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                    <button
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            handleRevokeMember(sc.subprofileId, docId, sc.subprofile?.name);
+                                                                        }}
+                                                                        style={{
+                                                                            padding: '3px 8px', borderRadius: '5px',
+                                                                            border: '1px solid rgba(239,68,68,0.2)',
+                                                                            background: 'none', color: '#ef4444',
+                                                                            fontSize: '0.68rem', fontWeight: '600',
+                                                                            cursor: 'pointer', opacity: 0.7,
+                                                                            transition: 'opacity 150ms'
+                                                                        }}
+                                                                        onMouseEnter={e => e.currentTarget.style.opacity = '1'}
+                                                                        onMouseLeave={e => e.currentTarget.style.opacity = '0.7'}
+                                                                    >
+                                                                        Revoke
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
 
                                         {isPhysician && (
                                             <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
