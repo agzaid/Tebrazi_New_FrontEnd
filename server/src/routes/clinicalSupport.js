@@ -105,31 +105,31 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                 const sub = await prisma.familySubprofile.findUnique({
                     where: { id: visit.subprofileId },
                     include: {
-                        allergies: { where: { isActive: true } },
-                        chronicConditions: { where: { isActive: true } },
-                        currentMedications: { where: { isActive: true } },
-                        patient: true,
+                        allergies: true,
+                        conditions: { where: { isActive: true } },
+                        medications: { where: { isActive: true } },
+                        patientProfile: true,
                     },
                 });
                 if (sub) {
-                    // Try to get age from patient profile
-                    if (sub.patient?.dateOfBirth) {
-                        patientAge = Math.floor((Date.now() - new Date(sub.patient.dateOfBirth).getTime()) / 31557600000);
-                    } else if (sub.dateOfBirth) {
+                    // Try to get age from subprofile first, then parent profile
+                    if (sub.dateOfBirth) {
                         patientAge = Math.floor((Date.now() - new Date(sub.dateOfBirth).getTime()) / 31557600000);
+                    } else if (sub.patientProfile?.dateOfBirth) {
+                        patientAge = Math.floor((Date.now() - new Date(sub.patientProfile.dateOfBirth).getTime()) / 31557600000);
                     }
-                    patientGender = sub.patient?.gender || sub.gender || null;
+                    patientGender = sub.gender || sub.patientProfile?.gender || null;
 
                     patientContext = [
                         `Patient: ${sub.name} (${sub.relation})`,
                         patientAge ? `Age: ${patientAge} years` : null,
                         patientGender ? `Gender: ${patientGender}` : null,
                         `Allergies: ${sub.allergies.map(a => `${a.allergen} (${a.severity || 'unknown'})`).join(', ') || 'None documented'}`,
-                        `Chronic Conditions: ${sub.chronicConditions.map(c => c.name).join(', ') || 'None documented'}`,
-                        `Current Medications: ${sub.currentMedications.map(m => `${m.drugName} ${m.dosage || ''}`).join(', ') || 'None documented'}`,
+                        `Chronic Conditions: ${sub.conditions.map(c => c.condition).join(', ') || 'None documented'}`,
+                        `Current Medications: ${sub.medications.map(m => `${m.drugName} ${m.dosage || ''}`).join(', ') || 'None documented'}`,
                     ].filter(Boolean).join('\n');
                 }
-            } catch { /* continue without family context */ }
+            } catch (subErr) { console.error('[Razi CDS] Subprofile context error:', subErr.message); }
         }
 
         // Fallback: try to get patient context from the main patient profile
@@ -207,13 +207,21 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                 existingCodes,
             ].filter(Boolean).join('\n\n');
 
-            // ── Gather external evidence (same sources as Ask Razi) ──
-            const evidenceQuery = visit.assessment || visit.chiefComplaint || visit.subjective || '';
+            // ── Build composite evidence query from multiple clinical fields ──
+            const queryParts = [
+                visit.chiefComplaint,
+                visit.assessment?.substring(0, 150),
+                patientAge !== null ? (patientAge < 18 ? 'pediatric' : 'adult') : null,
+                ...(Array.isArray(visit.diagnosisCodes) ? visit.diagnosisCodes.map(c => c.description) : []),
+            ].filter(Boolean);
+            const evidenceQuery = queryParts.join(' ').substring(0, 300) || visit.subjective?.substring(0, 200) || '';
+
             let evidenceText = '';
             let evidenceSources = [];
+            let validEvidenceUrls = new Set();
             try {
-                const evidence = await gatherEvidence(evidenceQuery.substring(0, 200));
-                evidenceSources = [
+                const evidence = await gatherEvidence(evidenceQuery);
+                const rawSources = [
                     ...evidence.pubmed,
                     ...evidence.fda,
                     ...evidence.rxnorm,
@@ -224,9 +232,21 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                     ...(evidence.dailymed || []),
                     ...(evidence.openalex || []),
                 ];
+
+                // Deduplicate by PMID or title (PubMed + Europe PMC often overlap)
+                const seen = new Set();
+                evidenceSources = rawSources.filter(s => {
+                    const key = s.pmid || s.title?.toLowerCase().substring(0, 60);
+                    if (!key || seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                });
+
                 if (evidenceSources.length > 0) {
-                    evidenceText = evidenceSources.slice(0, 12).map((s, i) =>
-                        `[${i + 1}] (${s.source}) ${s.title}\n${s.content}\nURL: ${s.url}`
+                    const limitedSources = evidenceSources.slice(0, 10);
+                    limitedSources.forEach(s => { if (s.url) validEvidenceUrls.add(s.url); });
+                    evidenceText = limitedSources.map((s, i) =>
+                        `[${i + 1}] (${s.source}) ${s.title}\n${s.content?.substring(0, 400) || ''}\nURL: ${s.url}`
                     ).join('\n---\n');
                 }
             } catch (evErr) {
@@ -234,42 +254,45 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
             }
 
             const result = await ai.chat({
-                system: `You are Razi — Tebrazi's clinical intelligence agent. You provide patient-specific, evidence-backed clinical suggestions during visit documentation.
+                system: `You are Razi — Tebrazi's clinical decision support agent. You analyze visit documentation and external medical evidence to generate patient-specific, actionable clinical suggestions.
 
-You have two knowledge sources:
-1. PATIENT DATA — the visit documentation, vitals, medications, allergies, and conditions provided below.
-2. EXTERNAL EVIDENCE — real-time results from PubMed, OpenFDA, RxNorm, ClinicalTrials.gov, Europe PMC, MedlinePlus, and DailyMed provided below.
+You operate in STRICT EVIDENCE MODE. Every suggestion you generate MUST be grounded in either:
+- The EXTERNAL EVIDENCE block provided below (referenced as [1], [2], etc.)
+- Well-established clinical guidelines from major medical bodies (specify the organization and year)
 
-For each suggestion, provide a JSON object with:
-- type: one of "SCREENING_DUE", "DRUG_ALERT", "DIFFERENTIAL", "GUIDELINE", "FOLLOW_UP"
-- title: Short title (max 80 chars)
-- description: Clinical rationale (2-3 sentences max)
-- evidence: The specific guideline, study, or source. When external evidence is provided, prefer citing those real sources with [1], [2] etc.
-- evidenceDetail: Full citation — organization, year, recommendation section. For external sources, include the title and source from the evidence block.
-- citationUrl: Direct URL from the evidence sources when available. Use null if unsure.
-- urgency: "HIGH", "MODERATE", or "LOW"
+## OUTPUT FORMAT
+Respond with a JSON array. Each element is an object with these fields:
+- "type": one of "SCREENING_DUE", "DRUG_ALERT", "DIFFERENTIAL", "GUIDELINE", "FOLLOW_UP"
+- "title": Concise title (max 80 characters)
+- "description": Clinical rationale in 2-3 sentences. State ONLY facts from the visit data or evidence.
+- "evidence": Reference the evidence source as "[N] Title of the study/guideline" where N matches the EXTERNAL EVIDENCE numbering. If citing a guideline body, write "Guideline: [Organization] [Year] [Specific recommendation section]".
+- "evidenceDetail": Full citation text copied from the evidence block. For guidelines, state: "[Organization], [Year]. [Specific recommendation]"
+- "citationUrl": Copy the EXACT URL from the evidence block. If citing a guideline not in the evidence block, use null. NEVER invent a URL.
+- "urgency": "HIGH" (safety-critical), "MODERATE" (clinically relevant), or "LOW" (informational)
 
-CITATION RULES:
-- PREFER the external evidence sources provided — they are real, verified results
-- When citing external evidence, reference them as [1], [2], etc. and use their actual URLs
-- For well-established guidelines (ACC/AHA, WHO, NICE, USPSTF, ADA, etc.), use your training knowledge with a note about the source
-- NEVER fabricate journal names, DOIs, or URLs
-- If no external evidence is available for a suggestion, cite the guideline body and year
+## ANTI-HALLUCINATION RULES (CRITICAL)
+1. NEVER fabricate a journal name, paper title, DOI, PMID, or URL
+2. NEVER invent clinical data not present in the visit documentation
+3. NEVER cite a source number [N] that does not exist in the EXTERNAL EVIDENCE block
+4. If you cannot find relevant evidence for a suggestion, DO NOT include that suggestion
+5. For "citationUrl", ONLY use URLs copied verbatim from the evidence block. If unsure, use null.
+6. Do NOT generate generic suggestions like "monitor patient" or "lifestyle modifications" unless the evidence specifically supports it for this patient's condition
 
-CLINICAL RULES:
-- Generate 2-6 suggestions based on available data
-- Prioritize patient safety (drug alerts, allergy cross-reactivity) as HIGH urgency
-- Include age/gender-appropriate screening recommendations when relevant
-- Do NOT suggest tests/screenings the documentation already mentions as completed
-- If medications are prescribed, check for common contraindications with documented conditions
-- Be specific and actionable — avoid vague "monitor patient" suggestions
+## CLINICAL RULES
+- Generate 2-6 suggestions. Quality over quantity — fewer well-evidenced suggestions are better than many weakly-supported ones.
+- Prioritize patient safety: drug alerts and allergy cross-reactivity are always HIGH urgency
+- All suggestions MUST be appropriate for the patient's age and gender
+${patientAge !== null && patientAge < 18 ? '- This is a PEDIATRIC patient. Only suggest pediatric-appropriate interventions, dosages, and screenings. Do NOT suggest adult-only screenings or treatments.' : ''}
+- Do NOT suggest tests or screenings already documented as completed in this visit
+- If medications are prescribed, check for contraindications with the patient's documented conditions and allergies
+- Be specific: include dosage ranges, test names, or guideline sections when relevant
 
-Respond ONLY with a JSON array of suggestion objects. No markdown, no explanation.`,
+Respond ONLY with a valid JSON array. No markdown fences, no explanation text, no preamble.`,
 
-                user: `${patientContext ? `PATIENT CONTEXT:\n${patientContext}\n\n` : ''}VISIT DOCUMENTATION:\n${soapContent}${!hasSOAP && hasNotes ? `\n\nRAW NOTES:\n${(visit.rawNotes || visit.rawTranscript || '').substring(0, 2000)}` : ''}${evidenceText ? `\n\n── EXTERNAL EVIDENCE (from PubMed, FDA, RxNorm, trials, etc.) ──\n${evidenceText}` : ''}`,
+                user: `${patientContext ? `PATIENT CONTEXT:\n${patientContext}\n\n` : ''}VISIT DOCUMENTATION:\n${soapContent}${!hasSOAP && hasNotes ? `\n\nRAW NOTES:\n${(visit.rawNotes || visit.rawTranscript || '').substring(0, 2000)}` : ''}${evidenceText ? `\n\n══ EXTERNAL EVIDENCE (verified real-time results) ══\n${evidenceText}` : '\n\n══ EXTERNAL EVIDENCE ══\nNo external evidence was retrieved for this query. Only cite well-established guidelines from major medical bodies (specify organization and year). Do NOT fabricate sources.'}`,
 
-                temperature: 0.2,
-                maxTokens: 2000,
+                temperature: 0.1,
+                maxTokens: 2500,
                 useCache: false,
                 metadata: { agent: 'razi_cds', visitId, userId },
             });
@@ -287,15 +310,33 @@ Respond ONLY with a JSON array of suggestion objects. No markdown, no explanatio
                 if (!Array.isArray(suggestions)) suggestions = [];
                 suggestions = suggestions
                     .filter(s => s && s.type && s.title && s.description)
-                    .map(s => ({
-                        type: ['SCREENING_DUE', 'DRUG_ALERT', 'DIFFERENTIAL', 'GUIDELINE', 'FOLLOW_UP'].includes(s.type) ? s.type : 'GUIDELINE',
-                        title: String(s.title).substring(0, 120),
-                        description: String(s.description).substring(0, 500),
-                        evidence: s.evidence ? String(s.evidence).substring(0, 300) : null,
-                        evidenceDetail: s.evidenceDetail ? String(s.evidenceDetail).substring(0, 500) : null,
-                        citationUrl: s.citationUrl && typeof s.citationUrl === 'string' && s.citationUrl.startsWith('http') ? s.citationUrl.substring(0, 500) : null,
-                        urgency: ['HIGH', 'MODERATE', 'LOW'].includes(s.urgency) ? s.urgency : 'MODERATE',
-                    }))
+                    .map(s => {
+                        // Validate citationUrl against real evidence URLs
+                        let url = null;
+                        if (s.citationUrl && typeof s.citationUrl === 'string' && s.citationUrl.startsWith('http')) {
+                            // Only allow URLs that match an actual evidence source or known trusted domains
+                            const isTrustedUrl = validEvidenceUrls.has(s.citationUrl)
+                                || s.citationUrl.includes('pubmed.ncbi.nlm.nih.gov')
+                                || s.citationUrl.includes('doi.org')
+                                || s.citationUrl.includes('ncbi.nlm.nih.gov')
+                                || s.citationUrl.includes('clinicaltrials.gov')
+                                || s.citationUrl.includes('fda.gov')
+                                || s.citationUrl.includes('who.int')
+                                || s.citationUrl.includes('europepmc.org')
+                                || s.citationUrl.includes('medlineplus.gov')
+                                || s.citationUrl.includes('dailymed.nlm.nih.gov');
+                            url = isTrustedUrl ? s.citationUrl.substring(0, 500) : null;
+                        }
+                        return {
+                            type: ['SCREENING_DUE', 'DRUG_ALERT', 'DIFFERENTIAL', 'GUIDELINE', 'FOLLOW_UP'].includes(s.type) ? s.type : 'GUIDELINE',
+                            title: String(s.title).substring(0, 120),
+                            description: String(s.description).substring(0, 500),
+                            evidence: s.evidence ? String(s.evidence).substring(0, 300) : null,
+                            evidenceDetail: s.evidenceDetail ? String(s.evidenceDetail).substring(0, 500) : null,
+                            citationUrl: url,
+                            urgency: ['HIGH', 'MODERATE', 'LOW'].includes(s.urgency) ? s.urgency : 'MODERATE',
+                        };
+                    })
                     .slice(0, 6); // Max 6 suggestions
             } catch {
                 console.error('[CDS] Failed to parse AI response, returning empty suggestions');

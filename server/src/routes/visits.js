@@ -506,17 +506,17 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
                 const sub = await prisma.familySubprofile.findUnique({
                     where: { id: visit.subprofileId },
                     include: {
-                        allergies: { where: { isActive: true } },
-                        chronicConditions: { where: { isActive: true } },
-                        currentMedications: { where: { isActive: true } },
+                        allergies: true,
+                        conditions: { where: { isActive: true } },
+                        medications: { where: { isActive: true } },
                     }
                 });
                 if (sub) {
                     patientContext = [
                         `Patient: ${sub.name} (${sub.relation})`,
                         `Allergies: ${sub.allergies.map(a => `${a.allergen} (${a.severity || 'unknown'})`).join(', ') || 'None documented'}`,
-                        `Chronic Conditions: ${sub.chronicConditions.map(c => c.name).join(', ') || 'None documented'}`,
-                        `Current Medications: ${sub.currentMedications.map(m => `${m.drugName} ${m.dosage || ''}`).join(', ') || 'None documented'}`,
+                        `Chronic Conditions: ${sub.conditions.map(c => c.condition).join(', ') || 'None documented'}`,
+                        `Current Medications: ${sub.medications.map(m => `${m.drugName} ${m.dosage || ''}`).join(', ') || 'None documented'}`,
                     ].join('\n');
                 }
             } catch { /* continue without context */ }
