@@ -153,19 +153,59 @@ router.get('/family', async (req, res) => {
  */
 router.get('/:userId/family-members', async (req, res) => {
     try {
+        const requestingUserId = req.user.id;
+        const targetPatientUserId = req.params.userId;
+
         const profile = await prisma.patientProfile.findUnique({
-            where: { userId: req.params.userId }
+            where: { userId: targetPatientUserId }
         });
 
         if (!profile) return res.json([]);
 
-        const subprofiles = await prisma.familySubprofile.findMany({
+        // Get all non-SELF subprofiles
+        const allSubprofiles = await prisma.familySubprofile.findMany({
             where: { patientProfileId: profile.id, isActive: true, relation: { not: 'SELF' } },
             select: { id: true, name: true, relation: true, dateOfBirth: true, gender: true },
             orderBy: { createdAt: 'asc' }
         });
 
-        return res.json(subprofiles);
+        // If the requesting user is the patient themselves, show all
+        if (requestingUserId === targetPatientUserId) {
+            return res.json(allSubprofiles);
+        }
+
+        // For physicians: filter to only subprofiles they have access to
+        // Access = active connection OR previous visit with that subprofile
+        const [connections, visitedSubprofileIds] = await Promise.all([
+            // 1. Active connections for specific subprofiles
+            prisma.doctorPatientConnection.findMany({
+                where: {
+                    physicianUserId: requestingUserId,
+                    patientUserId: targetPatientUserId,
+                    status: 'ACCEPTED',
+                    subprofileId: { not: null }
+                },
+                select: { subprofileId: true }
+            }),
+            // 2. Subprofiles this physician has previously visited
+            prisma.visit.findMany({
+                where: {
+                    patientUserId: targetPatientUserId,
+                    physician: { userId: requestingUserId },
+                    subprofileId: { not: null }
+                },
+                select: { subprofileId: true },
+                distinct: ['subprofileId']
+            })
+        ]);
+
+        const allowedIds = new Set([
+            ...connections.map(c => c.subprofileId),
+            ...visitedSubprofileIds.map(v => v.subprofileId)
+        ]);
+
+        const filtered = allSubprofiles.filter(sp => allowedIds.has(sp.id));
+        return res.json(filtered);
     } catch (error) {
         console.error('[Patients] Fetch family members error:', error);
         return res.status(500).json({ error: 'Failed to load family members' });
