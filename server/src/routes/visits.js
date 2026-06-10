@@ -105,8 +105,9 @@ router.get('/', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Visits] List error:', error);
-        return res.status(500).json({ error: 'Failed to list visits' });
+        console.error('[Visits] List error:', error.message);
+        console.error('[Visits] List error stack:', error.stack);
+        return res.status(500).json({ error: 'Failed to list visits', detail: error.message });
     }
 });
 

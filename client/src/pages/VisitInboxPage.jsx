@@ -65,8 +65,9 @@ const VisitInboxPage = () => {
                 _count: { prescriptions: (ev.medications && ev.medications.length) || 0, investigations: 0 },
             }));
             setExternalVisits(normalized);
-        } catch {
-            setError('Failed to load visit summaries');
+        } catch (err) {
+            const msg = err?.response?.data?.detail || err?.response?.data?.error || 'Failed to load visit summaries';
+            setError(msg);
         } finally {
             setLoading(false);
         }
