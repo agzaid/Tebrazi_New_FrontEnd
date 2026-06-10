@@ -1299,19 +1299,83 @@ const VisitDetailPage = () => {
             )}
 
             {/* Phase E — Hidden Print Area */}
-            <div id="visit-print-area" style={{ display: 'none' }}>
+            <div id="visit-print-area" className="visit-print-area">
                 <style>{`
                     @media print {
-                        body > *:not(#visit-print-root) { display: none !important; }
-                        #visit-print-area { display: block !important; font-family: Georgia, serif; color: #000; max-width: 800px; margin: 0 auto; padding: 20px; }
-                        #visit-print-area h1 { font-size: 1.4rem; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px; }
-                        #visit-print-area h2 { font-size: 1rem; font-weight: bold; margin: 16px 0 6px; border-left: 4px solid #333; padding-left: 8px; }
-                        #visit-print-area .print-row { display: flex; gap: 20px; margin-bottom: 6px; font-size: 0.88rem; }
-                        #visit-print-area .print-section { margin-bottom: 14px; font-size: 0.88rem; line-height: 1.6; white-space: pre-wrap; background: #f9f9f9; padding: 10px; border-radius: 4px; }
-                        #visit-print-area .print-vitals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
-                        #visit-print-area .print-vital-item { background: #f0f0f0; padding: 8px; border-radius: 4px; font-size: 0.82rem; }
-                        #visit-print-area .print-footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #ccc; font-size: 0.75rem; color: #666; text-align: center; }
+                        /* Hide everything except the print area */
+                        body * { visibility: hidden; }
+                        .visit-print-area, .visit-print-area * { visibility: visible !important; }
+                        .visit-print-area {
+                            display: block !important;
+                            position: absolute;
+                            left: 0; top: 0;
+                            width: 100%;
+                            font-family: Georgia, 'Times New Roman', serif;
+                            color: #000 !important;
+                            background: #fff !important;
+                            padding: 24px 40px;
+                            box-sizing: border-box;
+                        }
+                        .visit-print-area h1 {
+                            font-size: 1.4rem;
+                            border-bottom: 2px solid #000;
+                            padding-bottom: 8px;
+                            margin-bottom: 12px;
+                            color: #000 !important;
+                        }
+                        .visit-print-area h2 {
+                            font-size: 1rem;
+                            font-weight: bold;
+                            margin: 16px 0 6px;
+                            border-left: 4px solid #333;
+                            padding-left: 8px;
+                            color: #000 !important;
+                        }
+                        .visit-print-area .print-row {
+                            display: flex;
+                            gap: 20px;
+                            margin-bottom: 6px;
+                            font-size: 0.88rem;
+                            color: #000 !important;
+                        }
+                        .visit-print-area .print-section {
+                            margin-bottom: 14px;
+                            font-size: 0.88rem;
+                            line-height: 1.6;
+                            white-space: pre-wrap;
+                            background: #f5f5f5 !important;
+                            padding: 10px;
+                            border-radius: 4px;
+                            color: #000 !important;
+                            -webkit-print-color-adjust: exact;
+                            print-color-adjust: exact;
+                        }
+                        .visit-print-area .print-vitals {
+                            display: grid;
+                            grid-template-columns: repeat(4, 1fr);
+                            gap: 8px;
+                            margin-bottom: 14px;
+                        }
+                        .visit-print-area .print-vital-item {
+                            background: #f0f0f0 !important;
+                            padding: 8px;
+                            border-radius: 4px;
+                            font-size: 0.82rem;
+                            color: #000 !important;
+                            -webkit-print-color-adjust: exact;
+                            print-color-adjust: exact;
+                        }
+                        .visit-print-area .print-footer {
+                            margin-top: 24px;
+                            padding-top: 10px;
+                            border-top: 1px solid #ccc;
+                            font-size: 0.75rem;
+                            color: #666 !important;
+                            text-align: center;
+                        }
                     }
+                    /* Hide on screen */
+                    .visit-print-area { display: none; }
                 `}</style>
                 <h1>Visit Summary — Tebrazi Health</h1>
                 <div className="print-row"><strong>Physician:</strong> Dr. {visit?.physician?.user?.displayName}</div>
