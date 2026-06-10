@@ -20,6 +20,11 @@ const VisitInboxPage = () => {
     const location = useLocation();
     const [visits, setVisits] = useState([]);
     const [loading, setLoading] = useState(true);
+    // Detect if current user is a physician
+    const isPhysician = (() => {
+        try { return JSON.parse(localStorage.getItem('user'))?.userType === 'PHYSICIAN'; }
+        catch { return false; }
+    })();
     const [error, setError] = useState('');
     const [filter, setFilter] = useState('all'); // all | recent | has-rx | unread | external
     // V3: Search
@@ -493,15 +498,17 @@ const VisitInboxPage = () => {
                                     {/* View Details — clinical visits navigate, external expand inline */}
                                     {visit._isExternal ? (
                                         <>
-                                            <button onClick={(e) => handleDeleteExternal(e, visit.id)} style={{
-                                                display: 'flex', alignItems: 'center', gap: '4px',
-                                                padding: '4px 10px', borderRadius: '6px',
-                                                border: '1px solid rgba(239,68,68,0.2)', background: 'none',
-                                                color: '#ef4444', fontSize: '0.72rem',
-                                                cursor: 'pointer', fontWeight: '600', opacity: 0.7
-                                            }}>
-                                                <Trash2 size={12} /> Remove
-                                            </button>
+                                            {!isPhysician && (
+                                                <button onClick={(e) => handleDeleteExternal(e, visit.id)} style={{
+                                                    display: 'flex', alignItems: 'center', gap: '4px',
+                                                    padding: '4px 10px', borderRadius: '6px',
+                                                    border: '1px solid rgba(239,68,68,0.2)', background: 'none',
+                                                    color: '#ef4444', fontSize: '0.72rem',
+                                                    cursor: 'pointer', fontWeight: '600', opacity: 0.7
+                                                }}>
+                                                    <Trash2 size={12} /> Remove
+                                                </button>
+                                            )}
                                             <button onClick={(e) => { e.stopPropagation(); setExpandedExternal(expandedExternal === visit.id ? null : visit.id); }} style={{
                                                 display: 'flex', alignItems: 'center', gap: '4px',
                                                 padding: '4px 10px', borderRadius: '6px',
@@ -515,23 +522,25 @@ const VisitInboxPage = () => {
                                         </>
                                     ) : (
                                         <>
-                                            <button onClick={async (e) => {
-                                                e.stopPropagation();
-                                                if (!window.confirm('Remove this visit from your inbox? You won\'t see it anymore.')) return;
-                                                try {
-                                                    await api.delete(`/visits/${visit.id}/patient-dismiss`);
-                                                    toast.success('Visit removed from inbox');
-                                                    fetchVisits();
-                                                } catch { toast.error('Failed to remove visit'); }
-                                            }} style={{
-                                                display: 'flex', alignItems: 'center', gap: '4px',
-                                                padding: '4px 10px', borderRadius: '6px',
-                                                border: '1px solid rgba(239,68,68,0.2)', background: 'none',
-                                                color: '#ef4444', fontSize: '0.72rem',
-                                                cursor: 'pointer', fontWeight: '600', opacity: 0.7
-                                            }}>
-                                                <Trash2 size={12} /> Remove
-                                            </button>
+                                            {!isPhysician && (
+                                                <button onClick={async (e) => {
+                                                    e.stopPropagation();
+                                                    if (!window.confirm('Remove this visit from your inbox? You won\'t see it anymore.')) return;
+                                                    try {
+                                                        await api.delete(`/visits/${visit.id}/patient-dismiss`);
+                                                        toast.success('Visit removed from inbox');
+                                                        fetchVisits();
+                                                    } catch { toast.error('Failed to remove visit'); }
+                                                }} style={{
+                                                    display: 'flex', alignItems: 'center', gap: '4px',
+                                                    padding: '4px 10px', borderRadius: '6px',
+                                                    border: '1px solid rgba(239,68,68,0.2)', background: 'none',
+                                                    color: '#ef4444', fontSize: '0.72rem',
+                                                    cursor: 'pointer', fontWeight: '600', opacity: 0.7
+                                                }}>
+                                                    <Trash2 size={12} /> Remove
+                                                </button>
+                                            )}
                                             <button onClick={(e) => { e.stopPropagation(); markAsRead(visit.id); navigate(`/visits/${visit.id}`); }} style={{
                                                 display: 'flex', alignItems: 'center', gap: '4px',
                                                 padding: '4px 10px', borderRadius: '6px',
@@ -547,7 +556,7 @@ const VisitInboxPage = () => {
                             </div>
 
                             {/* Patient Note — persists even if physician archives */}
-                            {!visit._isExternal && (
+                            {!visit._isExternal && !isPhysician && (
                                 <div style={{ marginTop: '8px' }}>
                                     {/* Existing note display */}
                                     {visit.patientFeedback && editingNoteId !== visit.id && (
