@@ -1367,8 +1367,8 @@ const ConnectionsPage = () => {
                                             </div>
                                         )}
 
-                                        {/* Shared Family Members (patient only, inside expanded card) */}
-                                        {!isPhysician && expandedDoc === conn.id && (() => {
+                                        {/* Shared Family Members (patient only, always visible on card) */}
+                                        {!isPhysician && mySubprofiles.length > 0 && (() => {
                                             const docId = conn.physicianUserId;
                                             // Find subprofile connections for this doctor
                                             const sharedConns = connections.filter(
