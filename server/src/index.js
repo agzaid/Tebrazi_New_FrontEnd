@@ -1,6 +1,19 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+
+// Polyfill File/Blob for Node < 20 (required by multer v2 & openai SDK v6)
+if (typeof globalThis.File === 'undefined') {
+    try {
+        const { File } = require('node:buffer');
+        globalThis.File = File;
+    } catch {
+        // Fallback: create a minimal File shim from Blob
+        globalThis.File = class File extends (globalThis.Blob || class {}) {
+            constructor(bits, name, options = {}) { super(bits, options); this.name = name; this.lastModified = options.lastModified || Date.now(); }
+        };
+    }
+}
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
