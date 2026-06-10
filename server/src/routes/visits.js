@@ -59,11 +59,16 @@ router.get('/', async (req, res) => {
             if (!physician) return res.json([]);
             where.physicianId = physician.id;
             if (clinicId) where.clinicId = clinicId;
-            if (status) where.status = status;
+            // Physicians never see ARCHIVED visits (soft-deleted)
+            if (status) {
+                where.status = status;
+            } else {
+                where.status = { not: 'ARCHIVED' };
+            }
         } else {
-            // Patient sees only completed visits
+            // Patients see COMPLETED + ARCHIVED (soft-deleted by physician)
             where.patientUserId = userId;
-            where.status = status || 'COMPLETED';
+            where.status = { in: ['COMPLETED', 'ARCHIVED'] };
         }
 
         const visits = await prisma.visit.findMany({
@@ -1046,12 +1051,58 @@ router.delete('/:id', async (req, res) => {
             return res.status(403).json({ error: 'Not your visit' });
         }
 
-        await prisma.visit.delete({ where: { id } });
+        // Soft delete — archive instead of destroying
+        // Patient retains access to their visit record
+        await prisma.visit.update({
+            where: { id },
+            data: { status: 'ARCHIVED' }
+        });
 
-        return res.json({ message: 'Visit deleted successfully' });
+        return res.json({ message: 'Visit archived successfully' });
     } catch (error) {
-        console.error('[Visits] Delete error:', error);
-        return res.status(500).json({ error: 'Failed to delete visit' });
+        console.error('[Visits] Archive error:', error);
+        return res.status(500).json({ error: 'Failed to archive visit' });
+    }
+});
+
+// ============================================================================
+// PATCH /:id/patient-note — Patient adds their own note to a visit
+// ============================================================================
+
+/**
+ * Allows the patient to save their own notes on a visit.
+ * These notes persist even if the physician archives the visit.
+ * Uses the existing patientFeedback field on the Visit model.
+ */
+router.patch('/:id/patient-note', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+        const { note } = req.body;
+
+        const visit = await prisma.visit.findUnique({ where: { id } });
+        if (!visit) return res.status(404).json({ error: 'Visit not found' });
+        if (visit.patientUserId !== userId) {
+            return res.status(403).json({ error: 'Not your visit' });
+        }
+
+        const updated = await prisma.visit.update({
+            where: { id },
+            data: {
+                patientFeedback: note || null,
+                patientFeedbackAt: note ? new Date() : null,
+            },
+            select: {
+                id: true,
+                patientFeedback: true,
+                patientFeedbackAt: true,
+            }
+        });
+
+        return res.json(updated);
+    } catch (error) {
+        console.error('[Visits] Patient note error:', error);
+        return res.status(500).json({ error: 'Failed to save note' });
     }
 });
 

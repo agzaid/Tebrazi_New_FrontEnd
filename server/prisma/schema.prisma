@@ -1085,6 +1085,7 @@ enum VisitStatus {
   IN_PROGRESS
   COMPLETED
   CANCELLED
+  ARCHIVED
 }
 
 enum PrescriptionStatus {

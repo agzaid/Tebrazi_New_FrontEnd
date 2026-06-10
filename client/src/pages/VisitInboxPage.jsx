@@ -4,7 +4,7 @@ import {
     FileText, Calendar, Stethoscope, ChevronRight, Download,
     Inbox, CheckCircle, Clock, ClipboardList, Pill, FlaskConical,
     Eye, Filter, AlertCircle, Search, X, Users, FilePlus, PenLine,
-    Trash2, Edit3, ChevronDown, Briefcase
+    Trash2, Edit3, ChevronDown, Briefcase, Archive, MessageSquare, Save
 } from 'lucide-react';
 import api from '../services/api';
 import toast from '../utils/toast';
@@ -32,6 +32,10 @@ const VisitInboxPage = () => {
     const [externalVisits, setExternalVisits] = useState([]);
     // Expanded external visit details
     const [expandedExternal, setExpandedExternal] = useState(null);
+    // Patient note editing
+    const [editingNoteId, setEditingNoteId] = useState(null);
+    const [noteText, setNoteText] = useState('');
+    const [savingNote, setSavingNote] = useState(false);
 
     // PC3: Read/Unread tracking via localStorage
     const [readSet, setReadSet] = useState(() => {
@@ -359,12 +363,22 @@ const VisitInboxPage = () => {
                                     <div style={{
                                         marginTop: '4px', fontSize: '0.7rem', fontWeight: '600',
                                         padding: '2px 10px', borderRadius: '10px',
-                                        backgroundColor: visit._isExternal ? 'rgba(139,92,246,0.12)' : 'rgba(34,197,94,0.12)',
-                                        color: visit._isExternal ? '#8b5cf6' : '#22c55e',
+                                        backgroundColor: visit._isExternal
+                                            ? 'rgba(139,92,246,0.12)'
+                                            : visit.status === 'ARCHIVED'
+                                                ? 'rgba(245,158,11,0.12)'
+                                                : 'rgba(34,197,94,0.12)',
+                                        color: visit._isExternal
+                                            ? '#8b5cf6'
+                                            : visit.status === 'ARCHIVED'
+                                                ? '#f59e0b'
+                                                : '#22c55e',
                                         display: 'inline-block'
                                     }}>
                                         {visit._isExternal ? (
                                             <><PenLine size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />Self-Logged</>
+                                        ) : visit.status === 'ARCHIVED' ? (
+                                            <><Archive size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />Archived by Doctor</>
                                         ) : (
                                             <><CheckCircle size={10} style={{ marginRight: '3px', verticalAlign: 'middle' }} />Completed</>
                                         )}
@@ -501,6 +515,101 @@ const VisitInboxPage = () => {
                                     )}
                                 </div>
                             </div>
+
+                            {/* Patient Note — persists even if physician archives */}
+                            {!visit._isExternal && (
+                                <div style={{ marginTop: '8px' }}>
+                                    {/* Existing note display */}
+                                    {visit.patientFeedback && editingNoteId !== visit.id && (
+                                        <div style={{
+                                            padding: '10px 14px', borderRadius: '8px',
+                                            backgroundColor: 'rgba(59,130,246,0.06)',
+                                            border: '1px solid rgba(59,130,246,0.15)',
+                                            marginBottom: '6px'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                                                <MessageSquare size={12} style={{ color: '#3b82f6' }} />
+                                                <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em' }}>My Note</span>
+                                                <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginLeft: 'auto' }}>
+                                                    {visit.patientFeedbackAt && new Date(visit.patientFeedbackAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                                </span>
+                                            </div>
+                                            <div style={{ fontSize: '0.82rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{visit.patientFeedback}</div>
+                                            <button onClick={(e) => { e.stopPropagation(); setEditingNoteId(visit.id); setNoteText(visit.patientFeedback || ''); }} style={{
+                                                marginTop: '6px', padding: '3px 10px', borderRadius: '6px',
+                                                border: '1px solid var(--border)', background: 'none',
+                                                color: 'var(--text-muted)', fontSize: '0.7rem', cursor: 'pointer', fontWeight: 600
+                                            }}>
+                                                <Edit3 size={10} style={{ marginRight: '4px', verticalAlign: 'middle' }} />Edit
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {/* Add/Edit note form */}
+                                    {editingNoteId === visit.id ? (
+                                        <div onClick={(e) => e.stopPropagation()} style={{
+                                            padding: '12px', borderRadius: '8px',
+                                            backgroundColor: 'rgba(59,130,246,0.04)',
+                                            border: '1px solid rgba(59,130,246,0.2)'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
+                                                <MessageSquare size={13} style={{ color: '#3b82f6' }} />
+                                                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#3b82f6' }}>My Note</span>
+                                                <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>— This note is yours and won’t be deleted</span>
+                                            </div>
+                                            <textarea
+                                                value={noteText}
+                                                onChange={(e) => setNoteText(e.target.value)}
+                                                placeholder="Add your personal note about this visit…"
+                                                rows={3}
+                                                style={{
+                                                    width: '100%', padding: '10px 12px', borderRadius: '8px',
+                                                    border: '1px solid rgba(59,130,246,0.2)', backgroundColor: 'var(--bg-page)',
+                                                    color: 'var(--text-primary)', fontSize: '0.85rem', resize: 'vertical',
+                                                    outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit'
+                                                }}
+                                            />
+                                            <div style={{ display: 'flex', gap: '8px', marginTop: '8px', justifyContent: 'flex-end' }}>
+                                                <button onClick={() => { setEditingNoteId(null); setNoteText(''); }} style={{
+                                                    padding: '5px 14px', borderRadius: '6px', border: '1px solid var(--border)',
+                                                    background: 'none', color: 'var(--text-muted)', fontSize: '0.75rem',
+                                                    cursor: 'pointer', fontWeight: 600
+                                                }}>Cancel</button>
+                                                <button
+                                                    disabled={savingNote}
+                                                    onClick={async () => {
+                                                        setSavingNote(true);
+                                                        try {
+                                                            await api.patch(`/visits/${visit.id}/patient-note`, { note: noteText });
+                                                            toast.success('Note saved');
+                                                            setEditingNoteId(null);
+                                                            fetchVisits();
+                                                        } catch { toast.error('Failed to save note'); }
+                                                        finally { setSavingNote(false); }
+                                                    }}
+                                                    style={{
+                                                        padding: '5px 14px', borderRadius: '6px', border: 'none',
+                                                        background: '#3b82f6', color: '#fff', fontSize: '0.75rem',
+                                                        cursor: savingNote ? 'wait' : 'pointer', fontWeight: 600,
+                                                        display: 'flex', alignItems: 'center', gap: '5px', opacity: savingNote ? 0.7 : 1
+                                                    }}
+                                                >
+                                                    <Save size={12} />{savingNote ? 'Saving...' : 'Save Note'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : !visit.patientFeedback && (
+                                        <button onClick={(e) => { e.stopPropagation(); setEditingNoteId(visit.id); setNoteText(''); }} style={{
+                                            display: 'flex', alignItems: 'center', gap: '5px',
+                                            padding: '5px 12px', borderRadius: '6px',
+                                            border: '1px dashed rgba(59,130,246,0.25)', background: 'none',
+                                            color: '#3b82f6', fontSize: '0.72rem', cursor: 'pointer', fontWeight: 600, opacity: 0.8
+                                        }}>
+                                            <MessageSquare size={11} /> Add my note
+                                        </button>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Expanded details for external visits */}
                             {visit._isExternal && expandedExternal === visit.id && (
