@@ -95,7 +95,7 @@ router.get('/', async (req, res) => {
 
         if (userType === 'PHYSICIAN') {
             connections = await prisma.doctorPatientConnection.findMany({
-                where: { physicianUserId: userId, ...where },
+                where: { physicianUserId: userId, subprofileId: null, ...where },
                 include: {
                     patientUser: {
                         select: { id: true, displayName: true, email: true, phone: true }
@@ -949,9 +949,22 @@ router.get('/patient-summaries', async (req, res) => {
                 prisma.currentMedication.count({
                     where: { subprofile: { patientProfile: { userId: pid } } }
                 }),
-                prisma.familySubprofile.count({
-                    where: { patientProfile: { userId: pid } }
-                }),
+                // Count only family members this physician has access to
+                // (subprofile connections + visited subprofiles)
+                (async () => {
+                    const [subConns, visitedSubs] = await Promise.all([
+                        prisma.doctorPatientConnection.findMany({
+                            where: { physicianUserId: userId, patientUserId: pid, subprofileId: { not: null }, status: 'ACCEPTED' },
+                            select: { subprofileId: true }
+                        }),
+                        prisma.visit.findMany({
+                            where: { patientUserId: pid, physicianId: physician.id, subprofileId: { not: null } },
+                            select: { subprofileId: true },
+                            distinct: ['subprofileId']
+                        })
+                    ]);
+                    return new Set([...subConns.map(c => c.subprofileId), ...visitedSubs.map(v => v.subprofileId)]).size;
+                })(),
                 prisma.visit.findFirst({
                     where: {
                         physicianId: physician.id,
@@ -976,7 +989,7 @@ router.get('/patient-summaries', async (req, res) => {
                 visitCount,
                 conditionsCount: conditions,
                 medsCount: meds,
-                familyCount: Math.max(0, familyCount - 1), // exclude SELF
+                familyCount, // already excludes SELF
                 hasOverdueFollowUp: !!overdueFollowUp,
                 followUpDate: overdueFollowUp?.followUpDate || null,
                 unreadMessages: unread
