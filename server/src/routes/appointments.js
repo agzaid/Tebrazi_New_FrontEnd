@@ -156,6 +156,11 @@ router.post('/slots/bulk', async (req, res) => {
         });
         if (!clinic) return res.status(403).json({ error: 'Not your clinic' });
 
+        // Remove existing slots for this day/clinic to prevent duplicates
+        await prisma.timeSlot.deleteMany({
+            where: { physicianId: physician.id, clinicId, dayOfWeek: parseInt(dayOfWeek) }
+        });
+
         const duration = slotDuration || 30;
         const slots = [];
         const [startH, startM] = startTime.split(':').map(Number);
@@ -237,8 +242,16 @@ router.get('/available', async (req, res) => {
 
         const bookedTimes = new Set(booked.map(b => b.startTime));
 
+        // Deduplicate slots by startTime (in case of DB duplicates)
+        const seen = new Set();
+        const uniqueSlots = slots.filter(s => {
+            if (seen.has(s.startTime)) return false;
+            seen.add(s.startTime);
+            return true;
+        });
+
         // Mark each slot as available or booked
-        const available = slots.map(s => ({
+        const available = uniqueSlots.map(s => ({
             ...s,
             isBooked: bookedTimes.has(s.startTime)
         }));
