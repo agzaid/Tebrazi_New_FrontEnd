@@ -677,15 +677,9 @@ const MessagesPage = () => {
                                                 <Download size={16} color="#E0AA3E" style={{ flexShrink: 0 }} />
                                             </div>
                                         )}
-                                        {/* Text content — hide if it's just the auto-generated 📎 prefix */}
+                                        {/* Text content — hide auto-generated 📎 prefix for attachments */}
                                         {m.content && !(hasAttachment && m.content.startsWith('📎')) && (
                                             <div style={{ fontSize: '0.85rem', color: m.deliveryStatus === 'deleted' ? 'var(--text-dim)' : 'var(--text-primary)', lineHeight: '1.4', whiteSpace: 'pre-wrap', fontStyle: m.deliveryStatus === 'deleted' ? 'italic' : 'normal', marginTop: hasAttachment ? '6px' : 0 }}>
-                                                {m.content}
-                                            </div>
-                                        )}
-                                        {/* Show content if no attachment */}
-                                        {!hasAttachment && (
-                                            <div style={{ fontSize: '0.85rem', color: m.deliveryStatus === 'deleted' ? 'var(--text-dim)' : 'var(--text-primary)', lineHeight: '1.4', whiteSpace: 'pre-wrap', fontStyle: m.deliveryStatus === 'deleted' ? 'italic' : 'normal' }}>
                                                 {m.content}
                                             </div>
                                         )}
