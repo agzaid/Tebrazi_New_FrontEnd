@@ -15,7 +15,7 @@ import {
     Users, Clock, CheckCircle2, XCircle, AlertCircle, Building2,
     UserCheck, ChevronRight, FileText, RefreshCw, DoorOpen, Search,
     Plus, X as XIcon, Ban, Calendar, MessageSquare, Bell, ClipboardList,
-    UserPlus, ArrowUpRight
+    UserPlus, ArrowUpRight, Stethoscope
 } from 'lucide-react';
 import api from '../services/api';
 import toast from '../utils/toast';
@@ -512,6 +512,18 @@ const AssistantDashboardPage = () => {
                                     {status.label}
                                 </div>
 
+                                {/* Visit flow status */}
+                                {appt.visitStatus === 'IN_PROGRESS' && (
+                                    <div style={{ padding: '3px 8px', borderRadius: 20, fontSize: '0.62rem', fontWeight: 700, background: '#6366f115', color: '#6366f1', display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                                        <Stethoscope size={10} /> With Doctor
+                                    </div>
+                                )}
+                                {appt.visitStatus === 'COMPLETED' && (
+                                    <div style={{ padding: '3px 8px', borderRadius: 20, fontSize: '0.62rem', fontWeight: 700, background: '#22c55e15', color: '#22c55e', display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                                        <CheckCircle2 size={10} /> Visit Done
+                                    </div>
+                                )}
+
                                 {/* Actions */}
                                 {appt.status !== 'COMPLETED' && appt.status !== 'CANCELLED' && appt.status !== 'NO_SHOW' && (
                                     <div style={{ display: 'flex', gap: '4px', flexShrink: 0, flexWrap: 'wrap' }}>
@@ -557,8 +569,8 @@ const AssistantDashboardPage = () => {
                                             <Ban size={12} />
                                         </button>
 
-                                        {/* No-Show (only for checked-in patients) */}
-                                        {isCheckedIn && (
+                                        {/* No-Show — patient was expected but never arrived */}
+                                        {!isCheckedIn && (appt.status === 'CONFIRMED' || appt.status === 'PENDING') && (
                                             <button onClick={() => handleNoShow(appt.id)} title="Mark No-Show"
                                                 style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.2)', background: 'rgba(239,68,68,0.05)', cursor: 'pointer', color: '#ef4444', display: 'flex', alignItems: 'center', gap: '3px', fontSize: '0.68rem' }}>
                                                 <XCircle size={12} /> No Show
@@ -618,6 +630,20 @@ const AssistantDashboardPage = () => {
                                             Cancel
                                         </button>
                                     </div>
+                                </div>
+                            )}
+
+                            {/* Post-visit follow-up action strip */}
+                            {appt.visitStatus === 'COMPLETED' && appt.visitFollowUp && (
+                                <div style={{ marginTop: 8, marginLeft: 68, padding: '8px 12px', borderRadius: 8, background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.15)', display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.75rem', flexWrap: 'wrap' }}>
+                                    <Calendar size={13} color="#8b5cf6" />
+                                    <span style={{ color: 'var(--text-muted)' }}>
+                                        Follow-up: <strong style={{ color: 'var(--text-primary)' }}>{new Date(appt.visitFollowUp).toLocaleDateString()}</strong>
+                                        {appt.visitFollowUpNotes && <span> — {appt.visitFollowUpNotes}</span>}
+                                    </span>
+                                    <button onClick={() => navigate('/appointments')} style={{ marginLeft: 'auto', padding: '4px 10px', borderRadius: 6, border: 'none', background: '#8b5cf6', color: '#fff', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer' }}>
+                                        Book Follow-up
+                                    </button>
                                 </div>
                             )}
                         </div>

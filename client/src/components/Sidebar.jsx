@@ -112,7 +112,9 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
     const assistantNav = [
         { type: 'section', label: 'Clinic' },
         { id: 'home', label: 'Dashboard', path: '/', icon: Home },
+        { id: 'waiting-room', label: 'Waiting Room', path: '/waiting-room', icon: Clock },
         { id: 'appointments', label: 'Appointments', path: '/appointments', icon: Calendar },
+        { id: 'patients', label: 'Patients', path: '/connections', icon: Users },
         { id: 'messages', label: 'Messages', path: '/messages', icon: MessageSquare },
         { id: 'reminders', label: 'Reminders', path: '/reminders', icon: Bell },
     ];

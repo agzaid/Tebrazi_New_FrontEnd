@@ -854,6 +854,42 @@ router.put('/:id/check-in', async (req, res) => {
             });
         } catch (e) { console.warn('[CheckIn] Notification error:', e.message); }
 
+        // Auto-add to waiting room so physician sees the patient in queue
+        try {
+            const now = new Date();
+            const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+            // Check if already in today's waiting queue
+            const existingEntry = await prisma.waitingQueue.findFirst({
+                where: {
+                    clinicId: appt.clinicId,
+                    patientUserId: appt.patientUserId,
+                    queueDate: { gte: dayStart, lte: dayEnd },
+                    status: { in: ['WAITING', 'BEING_SEEN'] }
+                }
+            });
+            if (!existingEntry) {
+                const last = await prisma.waitingQueue.findFirst({
+                    where: { clinicId: appt.clinicId, queueDate: { gte: dayStart, lte: dayEnd } },
+                    orderBy: { queueNumber: 'desc' },
+                    select: { queueNumber: true }
+                });
+                await prisma.waitingQueue.create({
+                    data: {
+                        clinicId: appt.clinicId,
+                        physicianUserId: appt.physician.user.id,
+                        patientUserId: appt.patientUserId,
+                        patientName: patient?.displayName || 'Patient',
+                        queueNumber: (last?.queueNumber || 0) + 1,
+                        source: 'APPOINTMENT',
+                        appointmentId: id,
+                        reason: appt.reason || null,
+                        queueDate: new Date(dayStart)
+                    }
+                });
+            }
+        } catch (e) { console.warn('[CheckIn] Auto-add to waiting room failed:', e.message); }
+
         return res.json({ ...updated, message: 'Patient checked in', checkedInBy: userId });
     } catch (error) {
         console.error('[Appointments] Check-in error:', error);
@@ -1014,16 +1050,47 @@ router.get('/queue', async (req, res) => {
             return { ...a, patientUser: patient, checkedIn, checkedInAt, room };
         }));
 
+        // Fetch today's visits to overlay live visit status
+        const todayVisits = await prisma.visit.findMany({
+            where: {
+                clinicId,
+                visitDate: { gte: startOfDay, lte: endOfDay }
+            },
+            select: {
+                id: true, patientUserId: true, status: true,
+                followUpDate: true, followUpNotes: true, completedAt: true,
+                appointmentId: true
+            }
+        });
+        const visitByPatient = {};
+        const visitByAppt = {};
+        todayVisits.forEach(v => {
+            visitByPatient[v.patientUserId] = v;
+            if (v.appointmentId) visitByAppt[v.appointmentId] = v;
+        });
+
+        // Merge visit status into queue entries
+        const withVisitStatus = enriched.map(a => {
+            const visit = visitByAppt[a.id] || visitByPatient[a.patientUserId];
+            return {
+                ...a,
+                visitStatus: visit?.status || null,         // 'IN_PROGRESS' | 'COMPLETED' | null
+                visitFollowUp: visit?.followUpDate || null,
+                visitFollowUpNotes: visit?.followUpNotes || null,
+                visitCompletedAt: visit?.completedAt || null,
+            };
+        });
+
         // Queue summary
         const summary = {
-            total: enriched.length,
-            arrived: enriched.filter(a => a.checkedIn).length,
-            pending: enriched.filter(a => !a.checkedIn && a.status !== 'COMPLETED').length,
-            completed: enriched.filter(a => a.status === 'COMPLETED').length,
-            noShow: enriched.filter(a => a.status === 'NO_SHOW').length,
+            total: withVisitStatus.length,
+            arrived: withVisitStatus.filter(a => a.checkedIn).length,
+            pending: withVisitStatus.filter(a => !a.checkedIn && a.status !== 'COMPLETED').length,
+            completed: withVisitStatus.filter(a => a.status === 'COMPLETED').length,
+            noShow: withVisitStatus.filter(a => a.status === 'NO_SHOW').length,
         };
 
-        return res.json({ queue: enriched, summary });
+        return res.json({ queue: withVisitStatus, summary });
     } catch (error) {
         console.error('[Appointments] Queue error:', error);
         return res.status(500).json({ error: 'Failed to load queue' });

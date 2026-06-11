@@ -455,6 +455,48 @@ router.put('/:id/complete', async (req, res) => {
             });
         } catch (e) { console.error('[Visits] Notification error:', e.message); }
 
+        // Notify clinic staff (receptionist) that visit is complete
+        try {
+            const { createNotification } = require('../services/notificationService');
+            const clinicStaff = await prisma.clinicStaff.findMany({
+                where: { clinicId: visit.clinicId, isActive: true },
+                select: { userId: true }
+            });
+            const patientUser = await prisma.user.findUnique({
+                where: { id: visit.patientUserId },
+                select: { displayName: true }
+            });
+            const followUpText = updated.followUpDate
+                ? ` — Follow-up: ${new Date(updated.followUpDate).toLocaleDateString()}`
+                : '';
+            for (const staff of clinicStaff) {
+                await createNotification({
+                    userId: staff.userId,
+                    type: 'VISIT_COMPLETED_STAFF',
+                    title: 'Visit Completed',
+                    message: `${patientUser?.displayName || 'Patient'}'s visit is done${followUpText}`,
+                    data: { visitId: id, patientUserId: visit.patientUserId,
+                            followUpDate: updated.followUpDate, clinicId: visit.clinicId }
+                });
+            }
+        } catch (e) { console.warn('[Visits] Staff notification error:', e.message); }
+
+        // Auto-complete waiting room entry
+        try {
+            const now = new Date();
+            const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+            await prisma.waitingQueue.updateMany({
+                where: {
+                    clinicId: visit.clinicId,
+                    patientUserId: visit.patientUserId,
+                    queueDate: { gte: dayStart, lte: dayEnd },
+                    status: { in: ['WAITING', 'BEING_SEEN'] }
+                },
+                data: { status: 'COMPLETED', completedAt: new Date() }
+            });
+        } catch (e) { console.warn('[Visits] Auto-complete waiting room failed:', e.message); }
+
         return res.json({ ...updated, message: 'Visit completed and shared with patient' });
     } catch (error) {
         console.error('[Visits] Complete error:', error);
