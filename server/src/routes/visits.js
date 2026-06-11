@@ -432,6 +432,16 @@ router.put('/:id/complete', async (req, res) => {
             }
         });
 
+        // Auto-complete the linked appointment if it exists
+        if (visit.appointmentId) {
+            try {
+                await prisma.appointment.update({
+                    where: { id: visit.appointmentId },
+                    data: { status: 'COMPLETED' }
+                });
+            } catch (e) { console.error('[Visits] Failed to auto-complete linked appointment:', e.message); }
+        }
+
         // Notify patient (K5: email wired)
         try {
             const { createNotification } = require('../services/notificationService');
