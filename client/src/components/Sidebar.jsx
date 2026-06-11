@@ -191,6 +191,10 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
                 </div>
                 {/* System Links */}
                 <div className="footer-links">
+                    <button className="footer-link" onClick={() => handleNavigation('/join-clinic')}>
+                        <Link2 size={16} />
+                        <span>{t('nav.joinClinic', 'Join Clinic')}</span>
+                    </button>
                     <button className="footer-link" onClick={() => handleNavigation('/docs')}>
                         <HelpCircle size={16} />
                         <span>{t('nav.docs', 'Documentation')}</span>
