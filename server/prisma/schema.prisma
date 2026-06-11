@@ -1486,6 +1486,7 @@ model Reminder {
   prescriptionId    String?
   patientUserId     String?        // set when physician creates for a patient
   notes             String?
+  lastNotifiedAt    DateTime?      // tracks when notification was last sent
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 

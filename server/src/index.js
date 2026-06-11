@@ -237,6 +237,13 @@ app.listen(PORT, () => {
     console.log(`📡 Server running on port ${PORT}`);
     console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`✅ Health check: http://localhost:${PORT}/api/health`);
+
+    // Start background reminder scheduler
+    try {
+        const { startReminderScheduler } = require('./services/reminderScheduler');
+        startReminderScheduler();
+    } catch (e) { console.error('⚠ Reminder scheduler failed to start:', e.message); }
+
     console.log('');
 });
 
