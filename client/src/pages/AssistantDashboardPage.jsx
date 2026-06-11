@@ -822,7 +822,7 @@ const AssistantDashboardPage = () => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginTop: '20px' }}>
                 {[
                     { icon: Calendar, label: 'Appointments', color: '#E0AA3E', path: '/appointments' },
-                    { icon: MessageSquare, label: 'Messages', color: '#3b82f6', path: '/messages' },
+                    { icon: Users, label: 'Patients', color: '#3b82f6', path: '/connections' },
                     { icon: Bell, label: 'Reminders', color: '#f59e0b', path: '/reminders' },
                     { icon: ClipboardList, label: waitingCount > 0 ? `Waiting (${waitingCount})` : 'Waiting Room', color: waitingCount > 0 ? '#ef4444' : '#6366f1', path: '/waiting-room' },
                 ].map(qa => (

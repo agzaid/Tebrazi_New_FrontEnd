@@ -1058,20 +1058,17 @@ router.get('/queue', async (req, res) => {
             },
             select: {
                 id: true, patientUserId: true, status: true,
-                followUpDate: true, followUpNotes: true, completedAt: true,
-                appointmentId: true
+                followUpDate: true, followUpNotes: true, completedAt: true
             }
         });
         const visitByPatient = {};
-        const visitByAppt = {};
         todayVisits.forEach(v => {
             visitByPatient[v.patientUserId] = v;
-            if (v.appointmentId) visitByAppt[v.appointmentId] = v;
         });
 
         // Merge visit status into queue entries
         const withVisitStatus = enriched.map(a => {
-            const visit = visitByAppt[a.id] || visitByPatient[a.patientUserId];
+            const visit = visitByPatient[a.patientUserId];
             return {
                 ...a,
                 visitStatus: visit?.status || null,         // 'IN_PROGRESS' | 'COMPLETED' | null
