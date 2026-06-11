@@ -1163,109 +1163,45 @@ const AppointmentsPage = () => {
             {/* ========== PATIENT: Booking Form ========== */}
             {!isPhysician && showBooking && (
                 <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border)', padding: '24px', marginBottom: '20px' }}>
-                    <h3 style={{ margin: '0 0 16px', fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>Book Appointment</h3>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                        <div>
-                            <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Doctor *</label>
-                            <select value={bookForm.physicianUserId} onChange={e => handleDoctorChange(e.target.value)} style={{ ...inputStyle, appearance: 'auto' }}>
-                                <option value="">Select doctor</option>
-                                {doctors.map(c => <option key={c.physicianUser?.id} value={c.physicianUser?.id}>{c.physicianUser?.displayName}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Date *</label>
-                            <input type="date" value={bookForm.date} onChange={e => handleDateChange(e.target.value)} style={{ ...inputStyle, colorScheme: 'dark', cursor: 'pointer' }} min={new Date().toISOString().split('T')[0]} />
-                        </div>
+                    <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)' }}>Book Appointment</h3>
+                    <p style={{ margin: '0 0 16px', fontSize: '0.82rem', color: 'var(--text-muted)' }}>Select a doctor to view their schedule and book a slot.</p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {doctors.map(c => (
+                            <button key={c.physicianUser?.id}
+                                onClick={() => navigate(`/doctor/${c.physicianUser?.id}/schedule`)}
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: '14px',
+                                    padding: '14px 18px', borderRadius: '10px',
+                                    border: '1px solid var(--border)', backgroundColor: 'transparent',
+                                    cursor: 'pointer', transition: 'all 150ms ease', textAlign: 'left'
+                                }}
+                                onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(224,170,62,0.4)'; e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.04)'; }}
+                                onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                            >
+                                <div style={{
+                                    width: '42px', height: '42px', borderRadius: '50%',
+                                    background: 'linear-gradient(135deg, #E0AA3E, #c5942f)',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    fontSize: '1rem', fontWeight: '700', color: '#000', flexShrink: 0
+                                }}>
+                                    {(c.physicianUser?.displayName || 'D')[0]}
+                                </div>
+                                <div style={{ flex: 1 }}>
+                                    <div style={{ fontSize: '0.92rem', fontWeight: '600', color: 'var(--text-primary)' }}>
+                                        Dr. {c.physicianUser?.displayName}
+                                    </div>
+                                    {c.physicianUser?.specialty && (
+                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>{c.physicianUser.specialty}</div>
+                                    )}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#E0AA3E', fontSize: '0.78rem', fontWeight: '600' }}>
+                                    <Calendar size={14} /> View Schedule
+                                </div>
+                            </button>
+                        ))}
                     </div>
-
-                    {/* Available slot chips */}
-                    {bookForm.date && availableSlots.length === 0 && bookForm.physicianUserId && (
-                        <div style={{ marginBottom: '12px', padding: '12px 16px', borderRadius: '10px', backgroundColor: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.15)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <Clock size={15} color="#f59e0b" />
-                            <div>
-                                <div style={{ fontSize: '0.82rem', fontWeight: '600', color: '#f59e0b' }}>No available slots on this date</div>
-                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Try a different date. The doctor may not have availability on {new Date(bookForm.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })}s.</div>
-                            </div>
-                        </div>
-                    )}
-                    {availableSlots.length > 0 && (
-                        <div style={{ marginBottom: '12px' }}>
-                            <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Available Slots</label>
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                {availableSlots.map(s => (
-                                    <button key={s.id} disabled={s.isBooked}
-                                        onClick={() => setBookForm(p => ({ ...p, startTime: s.startTime, endTime: s.endTime, clinicId: s.clinicId }))}
-                                        style={{
-                                            padding: '6px 14px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: '600',
-                                            border: bookForm.startTime === s.startTime ? '2px solid #E0AA3E' : '1px solid var(--border)',
-                                            backgroundColor: s.isBooked ? 'rgba(100,116,139,0.1)' : bookForm.startTime === s.startTime ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)',
-                                            color: s.isBooked ? 'var(--text-dim)' : bookForm.startTime === s.startTime ? '#E0AA3E' : 'var(--text-primary)',
-                                            cursor: s.isBooked ? 'not-allowed' : 'pointer',
-                                            textDecoration: s.isBooked ? 'line-through' : 'none'
-                                        }}
-                                    >
-                                        {s.startTime} – {s.endTime}
-                                        {s.clinic?.name && <span style={{ fontSize: '0.65rem', color: 'var(--text-dim)', marginLeft: '6px' }}>· {s.clinic.name}</span>}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Who is this appointment for? — Family Member Selector */}
-                    {familyMembers.length > 0 && (
-                        <div style={{ marginBottom: '12px' }}>
-                            <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Who is this appointment for?</label>
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                <button type="button" onClick={() => setBookForm(p => ({ ...p, subprofileId: '' }))} style={{
-                                    padding: '7px 16px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
-                                    border: !bookForm.subprofileId ? '1.5px solid #E0AA3E' : '1px solid var(--border)',
-                                    backgroundColor: !bookForm.subprofileId ? 'rgba(224,170,62,0.12)' : 'var(--bg-surface)',
-                                    color: !bookForm.subprofileId ? '#E0AA3E' : 'var(--text-muted)',
-                                    display: 'flex', alignItems: 'center', gap: '5px'
-                                }}><User size={13} /> Myself</button>
-                                {familyMembers.map(fm => (
-                                    <button type="button" key={fm.id} onClick={() => setBookForm(p => ({ ...p, subprofileId: fm.id }))} style={{
-                                        padding: '7px 16px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
-                                        border: bookForm.subprofileId === fm.id ? '1.5px solid #a855f7' : '1px solid var(--border)',
-                                        backgroundColor: bookForm.subprofileId === fm.id ? 'rgba(168,85,247,0.12)' : 'var(--bg-surface)',
-                                        color: bookForm.subprofileId === fm.id ? '#a855f7' : 'var(--text-muted)',
-                                        display: 'flex', alignItems: 'center', gap: '5px'
-                                    }}><Users size={13} /> {fm.name} <span style={{ fontSize: '0.65rem', opacity: 0.7 }}>({fm.relation})</span></button>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    <div style={{ marginBottom: '12px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Reason (optional)</label>
-                        <input value={bookForm.reason} onChange={e => setBookForm(p => ({ ...p, reason: e.target.value }))} style={inputStyle} placeholder="e.g. Follow-up, New symptoms..." />
-                    </div>
-
-                    {/* Recurring Option (G7) */}
-                    <div style={{ marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: 'var(--text-primary)', cursor: 'pointer' }}>
-                            <input type="checkbox" checked={bookForm.recurring} onChange={e => setBookForm(p => ({ ...p, recurring: e.target.checked }))} />
-                            <Repeat size={14} /> Recurring
-                        </label>
-                        {bookForm.recurring && (
-                            <>
-                                <select value={bookForm.rule} onChange={e => setBookForm(p => ({ ...p, rule: e.target.value }))} style={{ ...inputStyle, width: '130px', appearance: 'auto' }}>
-                                    <option value="WEEKLY">Weekly</option>
-                                    <option value="BIWEEKLY">Biweekly</option>
-                                    <option value="MONTHLY">Monthly</option>
-                                </select>
-                                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>×</span>
-                                <select value={bookForm.count} onChange={e => setBookForm(p => ({ ...p, count: e.target.value }))} style={{ ...inputStyle, width: '70px', appearance: 'auto' }}>
-                                    {[2,3,4,6,8,12].map(n => <option key={n} value={n}>{n}</option>)}
-                                </select>
-                            </>
-                        )}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                        <button onClick={() => setShowBooking(false)} style={{ padding: '10px 20px', borderRadius: '8px', border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontWeight: '600', cursor: 'pointer' }}>Cancel</button>
-                        <button onClick={handleBook} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', backgroundColor: '#E0AA3E', color: '#000', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}><Check size={16} /> {bookForm.recurring ? `Book ${bookForm.count} Appointments` : 'Confirm Booking'}</button>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '14px' }}>
+                        <button onClick={() => setShowBooking(false)} style={{ padding: '8px 18px', borderRadius: '8px', border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontWeight: '600', cursor: 'pointer', fontSize: '0.82rem' }}>Cancel</button>
                     </div>
                 </div>
             )}
