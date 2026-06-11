@@ -43,10 +43,30 @@ router.get('/', async (req, res) => {
         const userId = req.user.id;
         const { status, type } = req.query;
 
+        // Resolve the effective user: for clinic staff, use the physician's reminders
+        let effectiveUserId = userId;
+        let isStaffView = false;
+        const clinicId = req.headers['x-clinic-id'];
+        if (clinicId && req.user.userType !== 'PHYSICIAN') {
+            const staffRecord = await prisma.clinicStaff.findFirst({
+                where: { userId, clinicId, isActive: true }
+            });
+            if (staffRecord) {
+                const clinic = await prisma.clinic.findUnique({
+                    where: { id: clinicId },
+                    select: { physician: { select: { userId: true } } }
+                });
+                if (clinic?.physician?.userId) {
+                    effectiveUserId = clinic.physician.userId;
+                    isStaffView = true;
+                }
+            }
+        }
+
         const where = {
             OR: [
-                { userId },      // reminders for me
-                { createdById: userId }  // reminders I created for others
+                { userId: effectiveUserId },      // reminders for the physician (or their patients)
+                { createdById: effectiveUserId }   // reminders created by the physician
             ]
         };
         if (status) where.status = status;
@@ -71,19 +91,18 @@ router.get('/', async (req, res) => {
                 forName: forUser?.displayName || 'Unknown',
                 createdByName: byUser?.displayName || null,
                 isOverdue: r.status === 'ACTIVE' && new Date(r.remindAt) < new Date(),
-                isMine: r.userId === userId
+                isMine: r.userId === effectiveUserId
             };
         }));
 
         // Auto-populate FOLLOW_UP from visits with followUpDate
-        // Only inject for patients (not physicians viewing their own reminders)
-        const isPhysician = req.user.userType === 'PHYSICIAN';
+        const isPhysician = req.user.userType === 'PHYSICIAN' || isStaffView;
         if (!type || type === 'FOLLOW_UP') {
             try {
                 const followUpVisits = await prisma.visit.findMany({
                     where: {
-                        patientUserId: isPhysician ? undefined : userId,
-                        physicianId: isPhysician ? (await prisma.physicianProfile.findUnique({ where: { userId } }))?.id : undefined,
+                        patientUserId: isPhysician ? undefined : effectiveUserId,
+                        physicianId: isPhysician ? (await prisma.physicianProfile.findUnique({ where: { userId: effectiveUserId } }))?.id : undefined,
                         followUpDate: { not: null },
                         status: 'COMPLETED'
                     },
@@ -104,8 +123,8 @@ router.get('/', async (req, res) => {
 
                     enriched.push({
                         id: `followup-${visit.id}`,
-                        userId,
-                        createdById: visit.physician?.userId || userId,
+                        userId: effectiveUserId,
+                        createdById: visit.physician?.userId || effectiveUserId,
                         title: `Follow-up with Dr. ${drName}`,
                         description: visit.followUpNotes || (visit.clinic?.name ? `At ${visit.clinic.name}` : null),
                         type: 'FOLLOW_UP',
