@@ -106,6 +106,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
         { id: 'health-chat', label: t('nav.healthChat', 'Health Assistant'), path: '/health-chat', icon: Bot },
         { id: 'health-alerts', label: t('nav.healthAlerts', 'Health Alerts'), path: '/health-alerts', icon: Shield },
         { id: 'newsfeed', label: t('nav.healthFeed', 'Health Feed'), path: '/newsfeed', icon: Newspaper },
+        { id: 'join-clinic', label: t('nav.joinClinic', 'Join Clinic'), path: '/join-clinic', icon: Link2 },
     ];
 
     const assistantNav = [
@@ -191,10 +192,6 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
                 </div>
                 {/* System Links */}
                 <div className="footer-links">
-                    <button className="footer-link" onClick={() => handleNavigation('/join-clinic')}>
-                        <Link2 size={16} />
-                        <span>{t('nav.joinClinic', 'Join Clinic')}</span>
-                    </button>
                     <button className="footer-link" onClick={() => handleNavigation('/docs')}>
                         <HelpCircle size={16} />
                         <span>{t('nav.docs', 'Documentation')}</span>
