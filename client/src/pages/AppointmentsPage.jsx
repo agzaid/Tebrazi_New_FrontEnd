@@ -205,7 +205,15 @@ const AppointmentsPage = () => {
         try {
             const res = await api.get('/connections');
             const accepted = (res.data || []).filter(c => c.status === 'ACCEPTED' && c.physicianUser);
-            setDoctors(accepted);
+            // Deduplicate by physician user ID (multiple connections per subprofile)
+            const seen = new Set();
+            const unique = accepted.filter(c => {
+                const id = c.physicianUser?.id;
+                if (!id || seen.has(id)) return false;
+                seen.add(id);
+                return true;
+            });
+            setDoctors(unique);
         } catch { }
     }, []);
 
