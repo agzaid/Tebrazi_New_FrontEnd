@@ -934,6 +934,7 @@ const VisitDetailPage = () => {
                 isCompleted={isCompleted}
                 onRefresh={fetchVisit}
                 subprofileId={visit.subprofileId}
+                planText={soap.plan}
             />
 
             {/* Follow-up */}
