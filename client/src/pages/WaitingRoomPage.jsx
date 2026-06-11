@@ -8,13 +8,15 @@ import {
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import toast from '../utils/toast';
+import { useUserContext } from '../contexts/UserContextProvider';
 
 const WaitingRoomPage = () => {
     const navigate = useNavigate();
     const [user] = useState(() => {
         try { return JSON.parse(localStorage.getItem('user')); } catch { return null; }
     });
-    const isPhysician = user?.userType === 'PHYSICIAN';
+    const { isClinicMode, activeClinicId } = useUserContext();
+    const isPhysician = user?.userType === 'PHYSICIAN' || isClinicMode;
 
     // ── Physician State ──
     const [clinics, setClinics] = useState([]);
@@ -31,15 +33,21 @@ const WaitingRoomPage = () => {
     // ── Patient State ──
     const [myPosition, setMyPosition] = useState(null);
 
-    // ── Load clinics for physician ──
+    // ── Load clinics for physician / auto-select for clinic staff ──
     useEffect(() => {
         if (!isPhysician) return;
+        // Clinic staff: use activeClinicId directly
+        if (isClinicMode && activeClinicId) {
+            setSelectedClinic(activeClinicId);
+            return;
+        }
+        // Physician: fetch all their clinics
         api.get('/clinics').then(r => {
             const c = r.data || [];
             setClinics(c);
             if (c.length > 0) setSelectedClinic(c[0].id);
         }).catch(() => {});
-    }, [isPhysician]);
+    }, [isPhysician, isClinicMode, activeClinicId]);
 
     // ── Fetch queue (physician) or position (patient) ──
     const fetchData = useCallback(async () => {

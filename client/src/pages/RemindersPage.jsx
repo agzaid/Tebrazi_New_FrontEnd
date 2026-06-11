@@ -9,6 +9,7 @@ import api from '../services/api';
 import { useNavigate } from 'react-router-dom';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ConfirmModal from '../components/ConfirmModal';
+import { useUserContext } from '../contexts/UserContextProvider';
 
 const TYPE_META = {
     FOLLOW_UP: { label: 'Follow-up', color: '#3b82f6', icon: Calendar },
@@ -36,7 +37,8 @@ const RemindersPage = () => {
     const [userType] = useState(() => {
         try { return JSON.parse(localStorage.getItem('user'))?.userType || 'PATIENT'; } catch { return 'PATIENT'; }
     });
-    const isPhysician = userType === 'PHYSICIAN';
+    const { isClinicMode } = useUserContext();
+    const isPhysician = userType === 'PHYSICIAN' || isClinicMode;
     const snoozeRef = useRef(null);
 
     const [reminders, setReminders] = useState([]);

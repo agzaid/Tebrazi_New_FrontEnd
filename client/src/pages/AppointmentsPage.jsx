@@ -38,10 +38,13 @@ const AppointmentsPage = () => {
         try { return JSON.parse(localStorage.getItem('user'))?.userType || 'PATIENT'; } catch { return 'PATIENT'; }
     });
 
-    const isPhysician = userType === 'PHYSICIAN';
+    const isRawPhysician = userType === 'PHYSICIAN';
 
     // Context-aware filtering: clinic mode vs personal mode
-    const { activeClinicId, isPersonalMode } = useUserContext();
+    const { activeClinicId, isPersonalMode, isClinicMode } = useUserContext();
+
+    // In clinic mode, receptionist sees physician's schedule
+    const isPhysician = isRawPhysician || isClinicMode;
 
     // Shared state
     const [appointments, setAppointments] = useState([]);
