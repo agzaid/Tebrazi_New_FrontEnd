@@ -125,23 +125,31 @@ const VisitDetailPage = () => {
 
     // Phase B: autoSave helper
     const autoSave = useCallback(async (notes, cc, soapData, vitalsData, fuDate, fuNotes, codes) => {
-        const hasVitals = Object.values(vitalsData).some(v => v !== '');
-        const fullNotes = hasVitals
-            ? `##VITALS##${JSON.stringify(vitalsData)}##END_VITALS##\n${notes}`
-            : notes;
         try {
-            await api.put(`/visits/${id}`, {
-                rawNotes: fullNotes,
-                chiefComplaint: cc,
-                followUpDate: fuDate || null,
-                followUpNotes: fuNotes,
-                diagnosisCodes: codes,
-                ...soapData
-            });
+            // If visit is completed, only send follow-up fields
+            if (isCompleted) {
+                await api.put(`/visits/${id}`, {
+                    followUpDate: fuDate || null,
+                    followUpNotes: fuNotes
+                });
+            } else {
+                const hasVitals = Object.values(vitalsData).some(v => v !== '');
+                const fullNotes = hasVitals
+                    ? `##VITALS##${JSON.stringify(vitalsData)}##END_VITALS##\n${notes}`
+                    : notes;
+                await api.put(`/visits/${id}`, {
+                    rawNotes: fullNotes,
+                    chiefComplaint: cc,
+                    followUpDate: fuDate || null,
+                    followUpNotes: fuNotes,
+                    diagnosisCodes: codes,
+                    ...soapData
+                });
+            }
             setSavedAt(new Date());
             setSaveError(false);
         } catch { setSaveError(true); }
-    }, [id]);
+    }, [id, isCompleted]);
 
     // Phase B: debounce effect — 3s after any content change
     // Watches ALL editable fields including followUpDate, followUpNotes, diagnosisCodes
@@ -963,7 +971,7 @@ const VisitDetailPage = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
                     <div>
                         <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.75rem', color: 'var(--text-dim)' }}>Follow-up Date</label>
-                        {isPhysician && !isCompleted ? (
+                        {isPhysician ? (
                             <div>
                                 <div style={{ position: 'relative' }}>
                                     <input type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)}
@@ -1019,7 +1027,7 @@ const VisitDetailPage = () => {
                     </div>
                     <div>
                         <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.75rem', color: 'var(--text-dim)' }}>Notes</label>
-                        {isPhysician && !isCompleted ? (
+                        {isPhysician ? (
                             <input value={followUpNotes} onChange={(e) => setFollowUpNotes(e.target.value)}
                                 placeholder="Follow-up instructions"
                                 style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' }} />

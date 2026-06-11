@@ -326,7 +326,24 @@ router.put('/:id', async (req, res) => {
         }
 
         if (visit.status === 'COMPLETED') {
-            return res.status(400).json({ error: 'Cannot edit a completed visit' });
+            // Allow only follow-up date/notes edits on completed visits
+            const isFollowUpOnly = (followUpDate !== undefined || followUpNotes !== undefined)
+                && rawNotes === undefined && rawTranscript === undefined
+                && chiefComplaint === undefined && diagnosis === undefined
+                && diagnosisCodes === undefined && subjective === undefined
+                && objective === undefined && assessment === undefined && plan === undefined;
+            if (!isFollowUpOnly) {
+                return res.status(400).json({ error: 'Cannot edit a completed visit' });
+            }
+            // Apply only follow-up fields
+            const followUpData = {};
+            if (followUpDate !== undefined) followUpData.followUpDate = followUpDate ? new Date(followUpDate) : null;
+            if (followUpNotes !== undefined) followUpData.followUpNotes = followUpNotes;
+            const updated = await prisma.visit.update({
+                where: { id },
+                data: followUpData
+            });
+            return res.json(updated);
         }
 
         const updateData = {};
