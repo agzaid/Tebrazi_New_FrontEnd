@@ -1529,10 +1529,10 @@ const ConnectionsPage = () => {
                                         {isPhysician && (
                                             <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
                                                 {[
-                                                    { icon: ClipboardList, label: 'Visit', color: '#22c55e', path: '/visits' },
-                                                    { icon: MessageSquare, label: 'Message', color: '#3b82f6', path: `/messages?userId=${conn.patientUserId}` },
+                                                    ...(!isClinicMode ? [{ icon: ClipboardList, label: 'Visit', color: '#22c55e', path: '/visits' }] : []),
+                                                    ...(!isClinicMode ? [{ icon: MessageSquare, label: 'Message', color: '#3b82f6', path: `/messages?userId=${conn.patientUserId}` }] : []),
                                                     { icon: Calendar, label: 'Appt', color: '#E0AA3E', path: '/appointments' },
-                                                    { icon: Pill, label: 'Rx', color: '#a855f7', path: '/prescriptions' },
+                                                    ...(!isClinicMode ? [{ icon: Pill, label: 'Rx', color: '#a855f7', path: '/prescriptions' }] : []),
                                                 ].map((qa, qi) => (
                                                     <button key={qi} onClick={(e) => { e.stopPropagation(); navigate(qa.path); }} style={{
                                                         display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px',
@@ -1551,7 +1551,7 @@ const ConnectionsPage = () => {
                                                 <button onClick={(e) => { e.stopPropagation(); setConfirmRemoveId(null); }} style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontSize: '0.7rem', cursor: 'pointer' }}>Cancel</button>
                                             </div>
                                         ) : (
-                                            <button onClick={(e) => { e.stopPropagation(); handleRemove(conn.id); }} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px', opacity: 0.4 }} title="Disconnect"><Trash2 size={14} /></button>
+                                            !isClinicMode && <button onClick={(e) => { e.stopPropagation(); handleRemove(conn.id); }} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px', opacity: 0.4 }} title="Disconnect"><Trash2 size={14} /></button>
                                         )}
                                     </div>
                                 </div>
