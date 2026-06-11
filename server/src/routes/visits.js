@@ -343,6 +343,26 @@ router.put('/:id', async (req, res) => {
                 where: { id },
                 data: followUpData
             });
+
+            // Notify patient about follow-up date change (only if date actually changed)
+            const oldDate = visit.followUpDate ? visit.followUpDate.toISOString().split('T')[0] : null;
+            const newDate = followUpDate || null;
+            if (newDate && newDate !== oldDate) {
+                try {
+                    const { createNotification } = require('../services/notificationService');
+                    const physician = await prisma.physicianProfile.findUnique({ where: { userId }, include: { user: { select: { displayName: true } } } });
+                    const fDate = new Date(followUpDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+                    await createNotification({
+                        userId: visit.patientUserId,
+                        type: 'FOLLOW_UP_SET',
+                        title: 'Follow-up Date Set',
+                        message: `Dr. ${physician?.user?.displayName || 'Your doctor'} has scheduled a follow-up for ${fDate}.${followUpNotes ? ' Note: ' + followUpNotes : ''}`,
+                        data: { visitId: id, followUpDate },
+                        sendEmail: true
+                    });
+                } catch (e) { console.error('[Visits] Follow-up notification error:', e.message); }
+            }
+
             return res.json(updated);
         }
 
