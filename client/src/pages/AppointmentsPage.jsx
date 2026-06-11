@@ -306,8 +306,16 @@ const AppointmentsPage = () => {
     };
 
     const handleDoctorChange = async (physicianUserId) => {
-        setBookForm(p => ({ ...p, physicianUserId, date: '', startTime: '', endTime: '', clinicId: '' }));
+        const today = new Date().toISOString().split('T')[0];
+        setBookForm(p => ({ ...p, physicianUserId, date: today, startTime: '', endTime: '', clinicId: '' }));
         setAvailableSlots([]);
+        // Auto-fetch today's slots
+        if (physicianUserId) {
+            try {
+                const res = await api.get(`/appointments/available?physicianUserId=${physicianUserId}&date=${today}`);
+                setAvailableSlots(res.data);
+            } catch { setAvailableSlots([]); }
+        }
     };
 
     // -- Patient: Book (G3 + G7 Recurring)
@@ -1166,11 +1174,20 @@ const AppointmentsPage = () => {
                         </div>
                         <div>
                             <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Date *</label>
-                            <input type="date" value={bookForm.date} onChange={e => handleDateChange(e.target.value)} style={inputStyle} min={new Date().toISOString().split('T')[0]} />
+                            <input type="date" value={bookForm.date} onChange={e => handleDateChange(e.target.value)} style={{ ...inputStyle, colorScheme: 'dark', cursor: 'pointer' }} min={new Date().toISOString().split('T')[0]} />
                         </div>
                     </div>
 
                     {/* Available slot chips */}
+                    {bookForm.date && availableSlots.length === 0 && bookForm.physicianUserId && (
+                        <div style={{ marginBottom: '12px', padding: '12px 16px', borderRadius: '10px', backgroundColor: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.15)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Clock size={15} color="#f59e0b" />
+                            <div>
+                                <div style={{ fontSize: '0.82rem', fontWeight: '600', color: '#f59e0b' }}>No available slots on this date</div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Try a different date. The doctor may not have availability on {new Date(bookForm.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' })}s.</div>
+                            </div>
+                        </div>
+                    )}
                     {availableSlots.length > 0 && (
                         <div style={{ marginBottom: '12px' }}>
                             <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Available Slots</label>
