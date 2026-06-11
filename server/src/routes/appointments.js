@@ -515,6 +515,27 @@ router.post('/walk-in', async (req, res) => {
             include: { clinic: { select: { name: true } } }
         });
 
+        // Notify physician: walk-in patient added to queue
+        try {
+            const { createNotification } = require('../services/notificationService');
+            const physicianProfile = await prisma.physicianProfile.findUnique({
+                where: { id: physicianId }, select: { userId: true }
+            });
+            const patient = await prisma.user.findUnique({
+                where: { id: patientUserId }, select: { displayName: true }
+            });
+            if (physicianProfile && physicianProfile.userId !== userId) {
+                // Only notify if someone other than the physician added the walk-in
+                await createNotification({
+                    userId: physicianProfile.userId,
+                    type: 'PATIENT_ARRIVED',
+                    title: 'Walk-in Patient',
+                    message: `${patient?.displayName || 'A patient'} has been added as a walk-in at ${appointment.clinic?.name || 'your clinic'}`,
+                    data: { appointmentId: appointment.id, patientUserId, clinicId }
+                });
+            }
+        } catch (e) { console.warn('[WalkIn] Notification error:', e.message); }
+
         return res.status(201).json(appointment);
     } catch (error) {
         console.error('[Appointments] Walk-in error:', error);

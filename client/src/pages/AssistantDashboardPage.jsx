@@ -156,36 +156,68 @@ const AssistantDashboardPage = () => {
         } catch (err) { toast.error(err.response?.data?.error || 'Failed'); }
     };
 
-    // Gap 4: Walk-in patient search (searches physician's connected patients via clinic context)
+    // Walk-in patient search: connected patients + offline clinic patients
     useEffect(() => {
         if (walkInSearch.length < 2) { setWalkInPatients([]); return; }
         const timer = setTimeout(async () => {
             try {
-                const res = await api.get(`/connections?search=${encodeURIComponent(walkInSearch)}&status=ACCEPTED`);
-                const raw = res.data?.connections || res.data || [];
-                // Normalize: connection objects have patientUser nested; flatten for walk-in form
-                const normalized = raw.map(c => ({
+                // Fetch connected Tebrazi patients
+                const connRes = await api.get(`/connections?search=${encodeURIComponent(walkInSearch)}&status=ACCEPTED`);
+                const raw = connRes.data?.connections || connRes.data || [];
+                const connected = raw.map(c => ({
                     id: c.patientUserId || c.patientUser?.id || c.id,
                     patientUserId: c.patientUserId || c.patientUser?.id,
                     displayName: c.patientUser?.displayName || c.displayName || c.patientName,
                     patientName: c.patientUser?.displayName || c.patientName,
+                    isOffline: false,
                 })).filter(p => p.displayName);
-                setWalkInPatients(normalized.slice(0, 5));
+
+                // Also fetch offline clinic patients
+                let offline = [];
+                if (activeClinicId) {
+                    try {
+                        const cpRes = await api.get(`/connections/clinic-patients?search=${encodeURIComponent(walkInSearch)}`);
+                        offline = (cpRes.data || []).map(cp => ({
+                            id: cp.id,
+                            patientUserId: cp.linkedUserId || null,
+                            displayName: cp.name,
+                            patientName: cp.name,
+                            isOffline: !cp.linkedUserId,
+                            clinicPatientId: cp.id,
+                        })).filter(cp => cp.displayName);
+                    } catch {}
+                }
+
+                // Merge and deduplicate (prefer connected over offline)
+                const connectedIds = new Set(connected.map(c => c.patientUserId).filter(Boolean));
+                const uniqueOffline = offline.filter(o => !o.patientUserId || !connectedIds.has(o.patientUserId));
+                setWalkInPatients([...connected, ...uniqueOffline].slice(0, 8));
             } catch { setWalkInPatients([]); }
         }, 300);
         return () => clearTimeout(timer);
-    }, [walkInSearch]);
+    }, [walkInSearch, activeClinicId]);
 
     const handleWalkIn = async () => {
         if (!walkInSelected || !activeClinicId) return;
         setWalkInLoading(true);
         try {
-            await api.post('/appointments/walk-in', {
-                clinicId: activeClinicId,
-                patientUserId: walkInSelected.patientUserId || walkInSelected.id,
-                reason: walkInReason || 'Walk-in'
-            });
-            toast.success(`${walkInSelected.displayName || walkInSelected.patientName || 'Patient'} added to queue`);
+            const patientName = walkInSelected.displayName || walkInSelected.patientName || 'Patient';
+            if (walkInSelected.isOffline || !walkInSelected.patientUserId) {
+                // Offline patient → add directly to waiting room
+                await api.post(`/waiting-room/${activeClinicId}/add`, {
+                    patientName,
+                    source: 'WALK_IN',
+                    reason: walkInReason || 'Walk-in'
+                });
+            } else {
+                // Tebrazi patient → create walk-in appointment + auto-add to queue
+                await api.post('/appointments/walk-in', {
+                    clinicId: activeClinicId,
+                    patientUserId: walkInSelected.patientUserId || walkInSelected.id,
+                    reason: walkInReason || 'Walk-in'
+                });
+            }
+            toast.success(`${patientName} added to queue`);
             setShowWalkIn(false); setWalkInSearch(''); setWalkInSelected(null); setWalkInReason('');
             setWalkInPatients([]);
             await fetchQueue();
@@ -382,10 +414,11 @@ const AssistantDashboardPage = () => {
                                             onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(34,197,94,0.05)'}
                                             onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
                                         >
-                                            <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#22c55e20', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#22c55e', fontWeight: 700, fontSize: '0.75rem' }}>
+                                            <div style={{ width: 28, height: 28, borderRadius: '50%', background: p.isOffline ? '#f59e0b20' : '#22c55e20', display: 'flex', alignItems: 'center', justifyContent: 'center', color: p.isOffline ? '#f59e0b' : '#22c55e', fontWeight: 700, fontSize: '0.75rem' }}>
                                                 {(p.displayName || p.patientName || '?').charAt(0)}
                                             </div>
-                                            {p.displayName || p.patientName || 'Unknown'}
+                                            <span>{p.displayName || p.patientName || 'Unknown'}</span>
+                                            {p.isOffline && <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: 4, background: 'rgba(245,158,11,0.1)', color: '#f59e0b', fontWeight: 600 }}>Offline</span>}
                                         </button>
                                     ))}
                                 </div>

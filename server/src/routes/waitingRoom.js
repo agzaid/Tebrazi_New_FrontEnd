@@ -127,6 +127,24 @@ router.post('/:clinicId/add', async (req, res) => {
             }
         });
 
+        // Notify the clinic's physician that a patient was added to queue
+        try {
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: clinicId },
+                select: { name: true, physician: { select: { userId: true } } }
+            });
+            if (clinic?.physician?.userId && clinic.physician.userId !== userId) {
+                const { createNotification } = require('../services/notificationService');
+                await createNotification({
+                    userId: clinic.physician.userId,
+                    type: 'PATIENT_ARRIVED',
+                    title: 'Patient in Queue',
+                    message: `${patientName} has been added to the waiting room at ${clinic.name || 'your clinic'}`,
+                    data: { clinicId, queueId: entry.id, patientUserId: patientUserId || null }
+                });
+            }
+        } catch (e) { console.warn('[WaitingRoom] Notification error:', e.message); }
+
         return res.status(201).json(entry);
     } catch (error) {
         console.error('[WaitingRoom] Add patient error:', error);
