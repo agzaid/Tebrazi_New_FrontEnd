@@ -127,7 +127,7 @@ const VisitDetailPage = () => {
     const autoSave = useCallback(async (notes, cc, soapData, vitalsData, fuDate, fuNotes, codes) => {
         try {
             // If visit is completed, only send follow-up fields
-            if (isCompleted) {
+            if (visit?.status === 'COMPLETED') {
                 await api.put(`/visits/${id}`, {
                     followUpDate: fuDate || null,
                     followUpNotes: fuNotes
@@ -149,7 +149,7 @@ const VisitDetailPage = () => {
             setSavedAt(new Date());
             setSaveError(false);
         } catch { setSaveError(true); }
-    }, [id, isCompleted]);
+    }, [id, visit?.status]);
 
     // Phase B: debounce effect — 3s after any content change
     // Watches ALL editable fields including followUpDate, followUpNotes, diagnosisCodes
