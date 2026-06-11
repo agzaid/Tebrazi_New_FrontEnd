@@ -1343,16 +1343,35 @@ router.post('/generate-pin', authCheck, async (req, res) => {
         const userId = req.user.id;
         const { clinicId } = req.body;
 
-        // Verify physician
+        // Resolve physician: direct or via clinic staff
+        let physicianUserId = userId;
         const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
         if (!physician) {
-            return res.status(403).json({ error: 'Only physicians can generate connection PINs' });
+            // Check if user is clinic staff
+            if (!clinicId) {
+                return res.status(403).json({ error: 'Only physicians or clinic staff can generate PINs' });
+            }
+            const staffRecord = await prisma.clinicStaff.findFirst({
+                where: { userId, clinicId, isActive: true }
+            });
+            if (!staffRecord) {
+                return res.status(403).json({ error: 'Not authorized for this clinic' });
+            }
+            // Resolve the clinic's physician
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: clinicId },
+                select: { physician: { select: { userId: true } } }
+            });
+            if (!clinic?.physician) {
+                return res.status(404).json({ error: 'Clinic physician not found' });
+            }
+            physicianUserId = clinic.physician.userId;
         }
 
         // Expire all existing active PINs for this physician
         await prisma.connectionPin.updateMany({
             where: {
-                physicianUserId: userId,
+                physicianUserId,
                 usedAt: null,
                 expiresAt: { gt: new Date() }
             },
@@ -1380,7 +1399,7 @@ router.post('/generate-pin', authCheck, async (req, res) => {
 
         const created = await prisma.connectionPin.create({
             data: {
-                physicianUserId: userId,
+                physicianUserId,
                 clinicId: clinicId || null,
                 pin,
                 expiresAt
