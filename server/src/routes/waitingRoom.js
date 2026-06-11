@@ -166,8 +166,25 @@ router.post('/:clinicId/auto-populate', async (req, res) => {
         const { clinicId } = req.params;
         const { start, end } = todayRange();
 
-        // Get physician profile
-        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        // Resolve physician: direct or via clinic staff
+        let physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        let physicianUserId = userId;
+        if (!physician) {
+            // Staff fallback: resolve physician from the clinic
+            const staffRecord = await prisma.clinicStaff.findFirst({
+                where: { userId, clinicId, isActive: true }
+            });
+            if (!staffRecord) return res.status(403).json({ error: 'Not authorized for this clinic' });
+
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: clinicId },
+                select: { physicianId: true, physician: { select: { userId: true } } }
+            });
+            if (!clinic?.physicianId) return res.status(404).json({ error: 'Clinic physician not found' });
+            physician = await prisma.physicianProfile.findUnique({ where: { id: clinic.physicianId } });
+            physicianUserId = clinic.physician.userId;
+        }
+
         if (!physician) return res.status(400).json({ error: 'Physician profile required' });
 
         // Get today's appointments for this clinic
@@ -217,7 +234,7 @@ router.post('/:clinicId/auto-populate', async (req, res) => {
             const entry = await prisma.waitingQueue.create({
                 data: {
                     clinicId,
-                    physicianUserId: userId,
+                    physicianUserId,
                     patientUserId: appt.patientUserId,
                     subprofileId: appt.subprofileId || null,
                     subprofileName: appt.subprofile ? `${appt.subprofile.name} (${appt.subprofile.relation})` : null,
