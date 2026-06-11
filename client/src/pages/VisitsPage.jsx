@@ -630,8 +630,53 @@ const VisitsPage = () => {
                         </div>
                         <div>
                             <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Follow-up Date</label>
+                            {/* Quick-select buttons */}
+                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                                {[
+                                    { label: '1w', days: 7 },
+                                    { label: '2w', days: 14 },
+                                    { label: '1m', days: 30 },
+                                    { label: '3m', days: 90 },
+                                    { label: '6m', days: 180 },
+                                ].map(q => {
+                                    const d = new Date(); d.setDate(d.getDate() + q.days);
+                                    const val = d.toISOString().split('T')[0];
+                                    return (
+                                        <button key={q.label} type="button" onClick={() => setExtForm(p => ({ ...p, followUpDate: val }))}
+                                            style={{
+                                                padding: '3px 10px', borderRadius: '12px', fontSize: '0.7rem', fontWeight: '600',
+                                                border: extForm.followUpDate === val ? '1px solid rgba(224,170,62,0.5)' : '1px solid var(--border)',
+                                                background: extForm.followUpDate === val ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)',
+                                                color: extForm.followUpDate === val ? '#E0AA3E' : 'var(--text-muted)',
+                                                cursor: 'pointer'
+                                            }}>
+                                            {q.label}
+                                        </button>
+                                    );
+                                })}
+                                {extForm.followUpDate && (
+                                    <button type="button" onClick={() => setExtForm(p => ({ ...p, followUpDate: '' }))}
+                                        style={{
+                                            padding: '3px 8px', borderRadius: '12px', fontSize: '0.7rem', fontWeight: '600',
+                                            border: '1px solid rgba(239,68,68,0.2)', background: 'none',
+                                            color: '#ef4444', cursor: 'pointer'
+                                        }}>✕</button>
+                                )}
+                            </div>
                             <input type="date" value={extForm.followUpDate} onChange={e => setExtForm(p => ({ ...p, followUpDate: e.target.value }))}
-                                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }} />
+                                min={new Date().toISOString().split('T')[0]}
+                                style={{
+                                    width: '100%', padding: '10px 12px', borderRadius: '8px',
+                                    border: extForm.followUpDate ? '1px solid rgba(224,170,62,0.4)' : '1px solid var(--border)',
+                                    backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)',
+                                    fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box',
+                                    colorScheme: 'dark'
+                                }} />
+                            {extForm.followUpDate && (
+                                <div style={{ fontSize: '0.72rem', color: '#E0AA3E', marginTop: '4px', fontWeight: '500' }}>
+                                    📅 {new Date(extForm.followUpDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                                </div>
+                            )}
                         </div>
                     </div>
 
