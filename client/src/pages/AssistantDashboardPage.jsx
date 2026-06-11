@@ -206,9 +206,20 @@ const AssistantDashboardPage = () => {
             };
             delete payload.allergiesText; delete payload.chronicText;
             const res = await api.post('/connections/clinic-patients', payload);
-            toast.success(`${res.data.patient?.name || 'Patient'} registered successfully`);
+            const patientName = res.data.patient?.name || regForm.name;
+            toast.success(`${patientName} registered — adding to queue...`);
             setShowRegister(false);
             setRegForm({ name: '', phone: '', dateOfBirth: '', gender: '', allergiesText: '', chronicText: '', notes: '' });
+            // Auto-add to waiting room (offline patients go directly to queue)
+            try {
+                await api.post(`/waiting-room/${activeClinicId}/add`, {
+                    patientName,
+                    source: 'WALK_IN',
+                    reason: regForm.notes || 'Walk-in'
+                });
+                toast.success(`${patientName} added to waiting room ✓`);
+                await fetchQueue();
+            } catch (e) { console.warn('Auto-add to queue failed:', e); }
         } catch (err) { toast.error(err.response?.data?.error || 'Failed to register patient'); }
         finally { setRegistering(false); }
     };
@@ -253,9 +264,20 @@ const AssistantDashboardPage = () => {
                 gender: regForm.gender || undefined,
                 clinicId: activeClinicId
             });
-            toast.success(`${res.data.patient?.displayName || 'Patient'} created & connected`);
+            const newPatient = res.data.patient;
+            toast.success(`${newPatient?.displayName || 'Patient'} created & connected`);
             setShowRegister(false);
             setRegForm({ name: '', phone: '', dateOfBirth: '', gender: '', allergiesText: '', chronicText: '', notes: '' });
+            // Auto-open walk-in form with the new patient pre-selected
+            if (newPatient?.id) {
+                setShowWalkIn(true);
+                setWalkInSelected({
+                    id: newPatient.id,
+                    patientUserId: newPatient.id,
+                    displayName: newPatient.displayName || regForm.name,
+                });
+                setWalkInReason('');
+            }
         } catch (err) { toast.error(err.response?.data?.error || 'Failed to create patient'); }
         finally { setRegistering(false); }
     };
