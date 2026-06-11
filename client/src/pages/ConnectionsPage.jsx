@@ -18,7 +18,7 @@ import { useUserContext } from '../contexts/UserContextProvider';
 const ConnectionsPage = () => {
     const navigate = useNavigate();
     const { t } = useTranslation();
-    const { activeContext, isPersonalMode } = useUserContext();
+    const { activeContext, isPersonalMode, isClinicMode } = useUserContext();
     const [connections, setConnections] = useState([]);
     const [pending, setPending] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -84,7 +84,8 @@ const ConnectionsPage = () => {
 
     const userType = JSON.parse(localStorage.getItem('user') || '{}').userType;
     // In Personal Health mode, physician should see patient view ("My Doctors")
-    const isPhysician = userType === 'PHYSICIAN' && !isPersonalMode;
+    // In Clinic mode, receptionist should see physician's patient view ("My Patients")
+    const isPhysician = (userType === 'PHYSICIAN' && !isPersonalMode) || isClinicMode;
 
     const fetchConnections = useCallback(async () => {
         try {
