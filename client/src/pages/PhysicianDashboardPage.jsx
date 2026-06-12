@@ -3,11 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import {
     Calendar, Clock, Users, FileText, Pill, Activity,
     ChevronRight, AlertCircle, Stethoscope, Video,
-    BarChart3, UserPlus, Bell, ClipboardList, Building2, X,
+    UserPlus, Bell, ClipboardList, Building2, X,
     RefreshCw, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, Package, UserMinus, RotateCcw,
     MapPin, ChevronDown
 } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+
 import api, { fileUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 
@@ -34,7 +34,6 @@ const PhysicianDashboardPage = () => {
         () => localStorage.getItem('tebrazi_onboarding_dismissed') === 'true'
     );
     // C1: sparkline
-    const [weekDays, setWeekDays] = useState([]);
     const [clinics, setClinics] = useState([]);
     const [lowStockCount, setLowStockCount] = useState(0);
     const [inactivePatientCount, setInactivePatientCount] = useState(0);
@@ -63,7 +62,6 @@ const PhysicianDashboardPage = () => {
                 api.get('/telemedicine'),
                 api.get('/prescriptions/summary'),
                 api.get('/notifications?unread=true&limit=1'),
-                api.get('/analytics/visits-by-day'),
                 api.get('/clinics'),
             ]);
             if (statsR.status === 'fulfilled') setStats(statsR.value.data);
@@ -80,8 +78,7 @@ const PhysicianDashboardPage = () => {
                 const notifs = notifR.value.data || [];
                 setNotifCount(Array.isArray(notifs) ? notifs.length : 0);
             }
-            if (daysR.status === 'fulfilled') setWeekDays(daysR.value.data || []);
-            if (clinicsR.status === 'fulfilled') setClinics(clinicsR.value.data || []);
+            if (daysR.status === 'fulfilled') setClinics(daysR.value.data || []);
             try { const invSumR = await api.get('/inventory/summary'); setLowStockCount(invSumR.data?.lowStock || 0); } catch {}
             try { const crmR = await api.get('/crm/overview'); setInactivePatientCount(crmR.data?.inactivePatients || 0); } catch {}
             try { const rfR = await api.get('/prescriptions?refillStatus=PENDING'); setPendingRefills(Array.isArray(rfR.data) ? rfR.data.length : 0); } catch {}
@@ -385,36 +382,6 @@ const PhysicianDashboardPage = () => {
                         </div>
                     ) : <EmptyMsg text="No follow-ups due" icon={<Bell size={28} />} />}
                 </div>
-            </div>
-
-            {/* 7-Day Sparkline */}
-            <div style={{ ...S.widget, marginBottom: 20 }}>
-                <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom: 14 }}>
-                    <div style={{ display:'flex', alignItems:'center', gap: 8 }}>
-                        <BarChart3 size={16} color="var(--primary)" />
-                        <h3 style={S.wTitle}>This Week</h3>
-                        <span style={{ ...S.countBadge }}>{stats.weekVisits || 0} visits</span>
-                    </div>
-                </div>
-                {weekDays.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={140}>
-                        <BarChart data={weekDays} margin={{ top: 4, right: 8, left: -10, bottom: 0 }}>
-                            <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
-                            <YAxis tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} allowDecimals={false} width={30} />
-                            <Tooltip
-                                contentStyle={{ backgroundColor: '#1C1C1C', border: '1px solid #333', borderRadius: 8, fontSize: '0.82rem', color: '#ccc' }}
-                                labelStyle={{ color: '#aaa', fontWeight: 600 }}
-                                itemStyle={{ color: '#E0AA3E' }}
-                                cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-                            />
-                            <Bar dataKey="count" radius={[6,6,0,0]} barSize={28}>
-                                {weekDays.map((d, i) => (
-                                    <Cell key={i} fill={i === weekDays.length - 1 ? '#E0AA3E' : '#3b82f6'} opacity={i === weekDays.length - 1 ? 1 : 0.6} />
-                                ))}
-                            </Bar>
-                        </BarChart>
-                    </ResponsiveContainer>
-                ) : <div style={{ height: 140, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text-dim)', fontSize:'0.85rem' }}>No visit data this week</div>}
             </div>
 
 
