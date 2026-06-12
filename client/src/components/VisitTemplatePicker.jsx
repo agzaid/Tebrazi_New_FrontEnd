@@ -15,6 +15,21 @@ const SOAP_FIELDS = [
     { key: 'plan', label: 'Plan', color: '#a855f7' },
 ];
 
+// Fallback: static list so specialty templates always render even if API fails
+const FALLBACK_SPECIALTY_TEMPLATES = [
+    { key: 'ophthalmology', label: 'Ophthalmology Exam', icon: '👁️' },
+    { key: 'cardiology', label: 'Cardiology Exam', icon: '🫀' },
+    { key: 'neurology', label: 'Neurological Exam', icon: '🧠' },
+    { key: 'orthopedics', label: 'Orthopedic Exam', icon: '🦴' },
+    { key: 'pediatrics', label: 'Pediatric Exam', icon: '👶' },
+    { key: 'pulmonology', label: 'Pulmonology Exam', icon: '🫁' },
+    { key: 'internal_medicine', label: 'Systems Review', icon: '🩺' },
+    { key: 'dermatology', label: 'Dermatology Exam', icon: '🧬' },
+    { key: 'obgyn', label: 'OB/GYN Exam', icon: '🤰' },
+    { key: 'psychiatry', label: 'Mental Status Exam', icon: '🧠' },
+    { key: 'ent', label: 'ENT Exam', icon: '🏥' },
+];
+
 /**
  * VisitTemplatePicker — Modal to load or save visit templates
  *
@@ -69,10 +84,13 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, onSelectSpecialty, mod
             if (mode === 'load') {
                 api.get('/visits/specialty-template')
                     .then(r => {
-                        const allTpl = r.data?.allTemplates || [];
-                        setSpecialtyTemplates(allTpl);
+                        const allTpl = r.data?.allTemplates;
+                        setSpecialtyTemplates(allTpl?.length ? allTpl : FALLBACK_SPECIALTY_TEMPLATES);
                     })
-                    .catch(err => { console.error('[TemplatePicker] specialty error:', err); setSpecialtyTemplates([]); })
+                    .catch(err => {
+                        console.error('[TemplatePicker] specialty error:', err);
+                        setSpecialtyTemplates(FALLBACK_SPECIALTY_TEMPLATES);
+                    })
                     .finally(done);
             }
         } else {
@@ -342,8 +360,8 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, onSelectSpecialty, mod
                                 }}>{error}</div>
                             )}
 
-                            {/* ── Specialty Exam Sheets ── */}
-                            {specialtyTemplates.length > 0 && (!searchQuery || specialtyTemplates.some(s => s.label.toLowerCase().includes(searchQuery.toLowerCase()))) && (
+                            {/* ── Specialty Exam Sheets — only when handler is provided ── */}
+                            {onSelectSpecialty && specialtyTemplates.length > 0 && (!searchQuery || specialtyTemplates.some(s => s.label.toLowerCase().includes(searchQuery.toLowerCase()))) && (
                                 <div style={{ marginBottom: '20px' }}>
                                     <div style={{
                                         fontSize: '0.72rem', fontWeight: '700', color: '#E0AA3E',
@@ -406,11 +424,15 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, onSelectSpecialty, mod
                                 <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
                                     Loading templates...
                                 </div>
-                            ) : filtered.length === 0 && specialtyTemplates.length === 0 ? (
+                            ) : filtered.length === 0 && (!onSelectSpecialty || specialtyTemplates.length === 0) ? (
                                 <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-dim)' }}>
                                     <LayoutTemplate size={36} style={{ marginBottom: '8px', opacity: 0.3 }} />
                                     <div style={{ fontSize: '0.9rem' }}>
-                                        {searchQuery ? 'No templates match your search' : 'No templates available'}
+                                        {searchQuery ? 'No templates match your search' : 'No saved templates yet'}
+                                    </div>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: '6px' }}>
+                                        Save SOAP note templates from within a visit to reuse them here.
+                                    </div>
                                     </div>
                                 </div>
                             ) : (
