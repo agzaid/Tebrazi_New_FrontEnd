@@ -203,7 +203,12 @@ const VisitDetailPage = () => {
         setAiProvider(null);
         setAiModel(null);
         try {
-            const res = await api.post(`/visits/${id}/generate-soap`, { enhance });
+            // Send current specialty key so server knows which template fields to extract
+            const activeSpecialtyKey = specialtyData?.__templateKey || null;
+            const res = await api.post(`/visits/${id}/generate-soap`, {
+                enhance,
+                specialtyKey: activeSpecialtyKey
+            });
             setSoap({
                 subjective: res.data.subjective || '',
                 objective: res.data.objective || '',

@@ -642,7 +642,7 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
     try {
         const { id } = req.params;
         const userId = req.user.id;
-        const { enhance } = req.body; // true = use GPT-4o premium model
+        const { enhance, specialtyKey: clientSpecialtyKey } = req.body;
 
         const visit = await prisma.visit.findUnique({ where: { id } });
         if (!visit) return res.status(404).json({ error: 'Visit not found' });
@@ -687,15 +687,31 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
             const { getTemplateForSpecialty, formatSpecialtyDataForPrompt, getFieldMapForPrompt, SPECIALTY_TEMPLATES } = require('../config/specialtyTemplates');
 
             // ── Detect active specialty template ──
-            // Priority: 1) template key stored in specialtyData.__templateKey
-            //           2) physician's profile specialty
+            // Priority: 1) client sends specialtyKey (most reliable)
+            //           2) template key stored in specialtyData.__templateKey
+            //           3) detect from existing specialtyData field keys
+            //           4) physician's profile specialty
             let activeTemplateKey = null;
-            if (visit.specialtyData?.__templateKey && SPECIALTY_TEMPLATES[visit.specialtyData.__templateKey]) {
+            if (clientSpecialtyKey && SPECIALTY_TEMPLATES[clientSpecialtyKey]) {
+                activeTemplateKey = clientSpecialtyKey;
+            } else if (visit.specialtyData?.__templateKey && SPECIALTY_TEMPLATES[visit.specialtyData.__templateKey]) {
                 activeTemplateKey = visit.specialtyData.__templateKey;
-            } else {
+            } else if (visit.specialtyData && typeof visit.specialtyData === 'object') {
+                // Detect template from existing field keys
+                const dataKeys = Object.keys(visit.specialtyData).filter(k => k !== '__templateKey');
+                if (dataKeys.length > 0) {
+                    for (const [tplKey, tpl] of Object.entries(SPECIALTY_TEMPLATES)) {
+                        const tplFields = new Set(tpl.sections.flatMap(s => s.fields.map(f => f.key)));
+                        const matchCount = dataKeys.filter(k => tplFields.has(k)).length;
+                        if (matchCount >= 2) { activeTemplateKey = tplKey; break; }
+                    }
+                }
+            }
+            if (!activeTemplateKey) {
                 const matched = getTemplateForSpecialty(physician.specialty);
                 if (matched) activeTemplateKey = matched.key;
             }
+            console.log(`[Visits] SOAP generation — activeTemplateKey: ${activeTemplateKey || 'none'}, physician specialty: ${physician.specialty}`);
 
             // ── Build specialty exam data context (existing data → SOAP Objective) ──
             let specialtyContext = '';
