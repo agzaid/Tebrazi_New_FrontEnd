@@ -141,8 +141,22 @@ const AppointmentDrawer = ({
                             }}>
                                 {isPhysician ? (patientName.charAt(0) || 'P') : (doctorName.charAt(0) || 'D')}
                             </div>
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                <div
+                                    onClick={() => {
+                                        const patientId = appt.patientUserId || appt.clinicPatientId;
+                                        if (patientId) navigate(`/patients/${patientId}`);
+                                    }}
+                                    style={{
+                                        fontSize: '0.95rem', fontWeight: 700,
+                                        color: (appt.patientUserId || appt.clinicPatientId) ? '#E0AA3E' : 'var(--text-primary)',
+                                        cursor: (appt.patientUserId || appt.clinicPatientId) ? 'pointer' : 'default',
+                                        transition: 'opacity 120ms',
+                                    }}
+                                    onMouseEnter={e => { if (appt.patientUserId || appt.clinicPatientId) e.currentTarget.style.opacity = '0.8'; }}
+                                    onMouseLeave={e => { e.currentTarget.style.opacity = '1'; }}
+                                    title={isPhysician && (appt.patientUserId || appt.clinicPatientId) ? 'Open patient file' : undefined}
+                                >
                                     {isPhysician ? patientName : `Dr. ${doctorName}`}
                                 </div>
                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 3 }}>
