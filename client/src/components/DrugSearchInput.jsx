@@ -18,11 +18,17 @@ const DrugSearchInput = ({ value = '', onChange, placeholder = 'Search drug name
     const [showDropdown, setShowDropdown] = useState(false);
     const wrapperRef = useRef(null);
     const debounceRef = useRef(null);
+    const isExternalUpdate = useRef(false);
 
-    // Sync external value changes
-    useEffect(() => { setQuery(value); }, [value]);
+    // Sync external value changes (from AI extraction, favorites, etc.)
+    useEffect(() => {
+        if (value !== query) {
+            isExternalUpdate.current = true;
+            setQuery(value);
+        }
+    }, [value]);
 
-    // Debounced search
+    // Debounced search — skip if value was set programmatically
     const searchDrugs = useCallback(async (q) => {
         if (!q || q.length < 2) {
             setResults([]);
@@ -42,6 +48,10 @@ const DrugSearchInput = ({ value = '', onChange, placeholder = 'Search drug name
     }, []);
 
     useEffect(() => {
+        if (isExternalUpdate.current) {
+            isExternalUpdate.current = false;
+            return; // Don't search when value was set programmatically
+        }
         if (debounceRef.current) clearTimeout(debounceRef.current);
         debounceRef.current = setTimeout(() => searchDrugs(query), 300);
         return () => clearTimeout(debounceRef.current);
