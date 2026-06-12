@@ -56,17 +56,25 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, onSelectSpecialty, mod
         setSaveSpecialty('');
 
         if (mode === 'load' || mode === 'save') {
-            const promises = [api.get('/templates/visits').catch(() => ({ data: [] }))];
+            // Fetch independently so one failure doesn't block the other
+            let loaded = 0;
+            const total = mode === 'load' ? 2 : 1;
+            const done = () => { loaded++; if (loaded >= total) setLoading(false); };
+
+            api.get('/templates/visits')
+                .then(r => setTemplates(r.data || []))
+                .catch(err => { console.error('[TemplatePicker] visits error:', err); setTemplates([]); })
+                .finally(done);
+
             if (mode === 'load') {
-                promises.push(api.get('/visits/specialty-template').catch(() => ({ data: { allTemplates: [] } })));
+                api.get('/visits/specialty-template')
+                    .then(r => {
+                        const allTpl = r.data?.allTemplates || [];
+                        setSpecialtyTemplates(allTpl);
+                    })
+                    .catch(err => { console.error('[TemplatePicker] specialty error:', err); setSpecialtyTemplates([]); })
+                    .finally(done);
             }
-            Promise.all(promises)
-                .then(([tplRes, specRes]) => {
-                    setTemplates(tplRes.data || []);
-                    if (specRes?.data?.allTemplates) setSpecialtyTemplates(specRes.data.allTemplates);
-                })
-                .catch(() => setError('Failed to load templates'))
-                .finally(() => setLoading(false));
         } else {
             setLoading(false);
         }
