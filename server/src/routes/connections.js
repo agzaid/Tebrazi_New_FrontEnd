@@ -1015,14 +1015,31 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
     try {
         const userId = req.user.id;
         const { id } = req.params;
-        if (req.user.userType !== 'PHYSICIAN') return res.status(403).json({ error: 'Physicians only' });
 
-        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        // Resolve physician: direct or via clinic staff
+        let physicianUserId = userId;
+        let physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician) {
+            // Staff fallback: resolve physician from clinic context
+            const clinicId = req.headers['x-clinic-id'];
+            if (!clinicId) return res.status(403).json({ error: 'Access denied' });
+            const staffRecord = await prisma.clinicStaff.findFirst({
+                where: { userId, clinicId, isActive: true }
+            });
+            if (!staffRecord) return res.status(403).json({ error: 'Not authorized for this clinic' });
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: clinicId },
+                select: { physicianId: true, physician: { select: { userId: true } } }
+            });
+            if (!clinic?.physicianId) return res.status(404).json({ error: 'Clinic physician not found' });
+            physician = await prisma.physicianProfile.findUnique({ where: { id: clinic.physicianId } });
+            physicianUserId = clinic.physician.userId;
+        }
         if (!physician) return res.status(400).json({ error: 'No physician profile' });
 
         // Try ClinicPatient first
         let clinicPatient = await prisma.clinicPatient.findFirst({
-            where: { id, physicianUserId: userId }
+            where: { id, physicianUserId }
         });
 
         // If not a clinic patient, check if it's a connected user ID
@@ -1032,7 +1049,7 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
         if (!clinicPatient) {
             // Assume 'id' is a patientUserId from connections
             const conn = await prisma.doctorPatientConnection.findFirst({
-                where: { physicianUserId: userId, patientUserId: id, status: 'ACCEPTED' }
+                where: { physicianUserId, patientUserId: id, status: 'ACCEPTED' }
             });
             if (!conn) return res.status(404).json({ error: 'Patient not found' });
             patientUserId = id;
@@ -1100,12 +1117,12 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
         const noteWhereOR = [];
         const tagWhereOR = [];
         if (patientUserId) {
-            noteWhereOR.push({ physicianUserId: userId, patientUserId });
-            tagWhereOR.push({ physicianUserId: userId, patientUserId });
+            noteWhereOR.push({ physicianUserId, patientUserId });
+            tagWhereOR.push({ physicianUserId, patientUserId });
         }
         if (isClinicPatient) {
-            noteWhereOR.push({ physicianUserId: userId, clinicPatientId: id });
-            tagWhereOR.push({ physicianUserId: userId, clinicPatientId: id });
+            noteWhereOR.push({ physicianUserId, clinicPatientId: id });
+            tagWhereOR.push({ physicianUserId, clinicPatientId: id });
         }
         if (noteWhereOR.length > 0) {
             const noteData = await prisma.patientNote.findFirst({
@@ -1129,7 +1146,7 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
                 prisma.documentShare.findMany({
                     where: {
                         sharedByUserId: patientUserId,
-                        sharedWithUserId: userId,
+                        sharedWithUserId: physicianUserId,
                         status: 'ACTIVE',
                         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
                     },
