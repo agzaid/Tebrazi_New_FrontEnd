@@ -103,12 +103,14 @@ const AssistantDashboardPage = () => {
     }, [fetchQueue]);
 
     // Fetch pending payments for this clinic
-    useEffect(() => {
+    const fetchPendingPayments = useCallback(() => {
         if (!activeClinicId) return;
         api.get(`/payments?status=PENDING&clinicId=${activeClinicId}`)
             .then(r => setPendingPayments(r.data || []))
             .catch(() => {});
-    }, [activeClinicId, queue]); // re-fetch when queue changes (visit completed = new payment)
+    }, [activeClinicId]);
+
+    useEffect(() => { fetchPendingPayments(); }, [fetchPendingPayments, queue]);
 
     const handleCollectCash = async (paymentId) => {
         setCollectingPayment(paymentId);
@@ -147,10 +149,15 @@ const AssistantDashboardPage = () => {
     const handleCheckIn = async (apptId, room = null) => {
         setCheckingIn(apptId);
         try {
-            await api.put(`/appointments/${apptId}/check-in`, { room });
+            const res = await api.put(`/appointments/${apptId}/check-in`, { room });
             setShowRoomFor(null);
             setRoomInput('');
             await fetchQueue();
+            // Payment auto-created at check-in — refresh pending payments
+            fetchPendingPayments();
+            if (res.data?.payment) {
+                toast.success(`Checked in — EGP ${res.data.payment.amount} pending collection`);
+            }
         } catch (err) {
             toast.error(err.response?.data?.error || 'Check-in failed');
         } finally {

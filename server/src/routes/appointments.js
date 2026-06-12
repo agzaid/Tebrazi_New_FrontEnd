@@ -911,7 +911,56 @@ router.put('/:id/check-in', async (req, res) => {
             }
         } catch (e) { console.warn('[CheckIn] Auto-add to waiting room failed:', e.message); }
 
-        return res.json({ ...updated, message: 'Patient checked in', checkedInBy: userId });
+        // ── Auto-create PENDING payment at check-in (Phase 1: Cash) ──
+        // In Egyptian clinics, the receptionist collects cash BEFORE the patient sees the doctor.
+        let autoPayment = null;
+        try {
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: appt.clinicId },
+                select: { id: true, consultationFee: true, followUpFee: true }
+            });
+            if (clinic) {
+                // Detect if follow-up: patient has prior completed visits at this clinic
+                const priorVisitCount = await prisma.visit.count({
+                    where: {
+                        clinicId: appt.clinicId,
+                        patientUserId: appt.patientUserId,
+                        status: 'COMPLETED'
+                    }
+                });
+                const isFollowUp = priorVisitCount > 0;
+                const fee = isFollowUp
+                    ? (clinic.followUpFee || 200)
+                    : (clinic.consultationFee || 300);
+
+                // Avoid duplicate: only create if no payment exists for this appointment
+                const existingPayment = await prisma.payment.findFirst({
+                    where: { appointmentId: id }
+                });
+                if (!existingPayment && fee > 0) {
+                    autoPayment = await prisma.payment.create({
+                        data: {
+                            clinicId: appt.clinicId,
+                            physicianId: appt.physicianId,
+                            patientUserId: appt.patientUserId,
+                            appointmentId: id,
+                            amount: fee,
+                            currency: 'EGP',
+                            method: 'CASH',
+                            description: isFollowUp ? 'Follow-up visit fee' : 'Consultation fee',
+                            status: 'PENDING'
+                        }
+                    });
+                }
+            }
+        } catch (e) { console.warn('[CheckIn] Auto-create payment failed:', e.message); }
+
+        return res.json({
+            ...updated,
+            message: 'Patient checked in',
+            checkedInBy: userId,
+            payment: autoPayment ? { id: autoPayment.id, amount: autoPayment.amount, description: autoPayment.description } : null
+        });
     } catch (error) {
         console.error('[Appointments] Check-in error:', error);
         return res.status(500).json({ error: 'Failed to check in patient' });
