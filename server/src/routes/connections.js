@@ -1355,10 +1355,10 @@ router.delete('/clinic-patients/:id/tags/:tagId', async (req, res) => {
  * Physician generates a 4-digit PIN for a patient to enter.
  * PIN expires in 5 minutes. Only one active PIN per physician at a time.
  */
-router.post('/generate-pin', authCheck, async (req, res) => {
+router.post('/generate-pin', async (req, res) => {
     try {
         const userId = req.user.id;
-        const { clinicId } = req.body;
+        const clinicId = req.body.clinicId || req.headers['x-clinic-id'] || null;
 
         // Resolve physician: direct or via clinic staff
         let physicianUserId = userId;

@@ -261,7 +261,7 @@ const ConnectionsPage = () => {
     const handleGeneratePin = async () => {
         setPinGenerating(true);
         try {
-            const res = await api.post('/connections/generate-pin', { clinicId: activeClinicId || undefined });
+            const res = await api.post('/connections/generate-pin', { clinicId: activeContext?.clinicId || undefined });
             setActivePin(res.data);
             setPinCountdown(res.data.expiresInSeconds || 300);
         } catch (err) { setError(err.response?.data?.error || 'Failed to generate PIN'); }
