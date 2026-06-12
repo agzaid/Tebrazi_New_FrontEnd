@@ -820,26 +820,25 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
                 sections.plan = 'Review AI-generated assessment above and edit as needed.';
             }
 
-            // ── Merge extracted specialty data (only fill empty fields) ──
+            // ── Merge extracted specialty data (overwrite with AI values) ──
             let mergedSpecialtyData = null;
+            console.log(`[Visits] Specialty extraction: activeTemplateKey=${activeTemplateKey}, extractedData=${extractedSpecialtyData ? JSON.stringify(extractedSpecialtyData) : 'null'}`);
             if (extractedSpecialtyData && activeTemplateKey) {
                 const existing = (visit.specialtyData && typeof visit.specialtyData === 'object') ? { ...visit.specialtyData } : {};
                 let fieldsAdded = 0;
                 for (const [key, value] of Object.entries(extractedSpecialtyData)) {
-                    // Only fill if field is currently empty and value is non-empty
                     if (value !== '' && value !== null && value !== undefined) {
-                        const existingVal = existing[key];
-                        if (!existingVal || existingVal === '') {
-                            existing[key] = String(value);
-                            fieldsAdded++;
-                        }
+                        existing[key] = String(value);
+                        fieldsAdded++;
                     }
                 }
                 if (fieldsAdded > 0) {
                     existing.__templateKey = activeTemplateKey;
                     mergedSpecialtyData = existing;
-                    console.log(`[Visits] Merged ${fieldsAdded} specialty fields into visit ${id}`);
+                    console.log(`[Visits] Populated ${fieldsAdded} specialty fields into visit ${id}`);
                 }
+            } else if (activeTemplateKey && !extractedSpecialtyData) {
+                console.log('[Visits] AI did NOT output ##SPECIALTY_DATA## block — check prompt/response');
             }
 
             const updateData = {

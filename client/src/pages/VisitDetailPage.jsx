@@ -197,8 +197,16 @@ const VisitDetailPage = () => {
     };
 
     const handleGenerateSOAP = async (enhance = false) => {
-        // Save raw notes first
-        await api.put(`/visits/${id}`, { rawNotes, chiefComplaint });
+        // Save ALL visit data first (including specialtyData so server sees it)
+        const hasVitals = Object.values(vitals).some(v => v !== '');
+        const fullNotes = hasVitals
+            ? `##VITALS##${JSON.stringify(vitals)}##END_VITALS##\n${rawNotes}`
+            : rawNotes;
+        const hasSpecData = specialtyData && Object.values(specialtyData).some(v => v !== '' && v !== null && v !== undefined);
+        await api.put(`/visits/${id}`, {
+            rawNotes: fullNotes, chiefComplaint,
+            ...(hasSpecData ? { specialtyData } : {}),
+        });
         if (enhance) { setEnhancing(true); } else { setGenerating(true); }
         setAiProvider(null);
         setAiModel(null);
@@ -220,16 +228,9 @@ const VisitDetailPage = () => {
 
             // Auto-populate specialty exam data from dictation
             if (res.data.specialtyData && typeof res.data.specialtyData === 'object') {
-                setSpecialtyData(prev => {
-                    // Merge: only fill fields that are empty in the current state
-                    const merged = { ...prev };
-                    for (const [key, value] of Object.entries(res.data.specialtyData)) {
-                        if (value && (!merged[key] || merged[key] === '')) {
-                            merged[key] = value;
-                        }
-                    }
-                    return merged;
-                });
+                // Overwrite: server already merged with existing, so just apply
+                setSpecialtyData(res.data.specialtyData);
+                console.log('[VisitDetail] AI populated specialty fields:', Object.keys(res.data.specialtyData).filter(k => k !== '__templateKey').length);
                 // Auto-load the specialty template if not already loaded
                 if (res.data.specialtyKey && !requestedSpecialty) {
                     setRequestedSpecialty(res.data.specialtyKey);
