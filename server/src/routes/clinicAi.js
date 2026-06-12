@@ -217,8 +217,16 @@ function detectCategories(q) {
 
 // ══════════════════════════════════════════════════════════════
 // DATA AGGREGATION FUNCTIONS
+//
+// ⚠️  SYNC RULE: Each function below MUST produce numbers consistent
+//    with its counterpart in analytics.js. If you change a query here,
+//    update the matching analytics endpoint (and vice versa).
 // ══════════════════════════════════════════════════════════════
 
+/**
+ * MUST MATCH: analytics.js GET /overview → totalVisits, completedVisits, inProgressVisits
+ * Source: Visit table, filtered by physicianId (PhysicianProfile.id) + clinicId + visitDate
+ */
 async function gatherVisitData(physicianFilter, clinicFilter, dateFilter) {
     const visits = await prisma.visit.findMany({
         where: { ...physicianFilter, ...clinicFilter, visitDate: dateFilter },
@@ -247,6 +255,10 @@ async function gatherVisitData(physicianFilter, clinicFilter, dateFilter) {
     };
 }
 
+/**
+ * MUST MATCH: analytics.js GET /complaints → topComplaints
+ * Source: Visit.chiefComplaint, filtered by physicianId + clinicId + visitDate
+ */
 async function gatherComplaintData(physicianFilter, clinicFilter, dateFilter) {
     const visits = await prisma.visit.findMany({
         where: { ...physicianFilter, ...clinicFilter, visitDate: dateFilter, chiefComplaint: { not: null } },
@@ -272,6 +284,10 @@ async function gatherComplaintData(physicianFilter, clinicFilter, dateFilter) {
     return { totalWithComplaints: visits.length, topComplaints: ranked };
 }
 
+/**
+ * MUST MATCH: analytics.js GET /diagnoses → topDiagnoses
+ * Source: Visit.diagnosis + Visit.diagnosisCodes, filtered by physicianId + clinicId + visitDate
+ */
 async function gatherDiagnosisData(physicianFilter, clinicFilter, dateFilter) {
     const visits = await prisma.visit.findMany({
         where: {
@@ -311,6 +327,11 @@ async function gatherDiagnosisData(physicianFilter, clinicFilter, dateFilter) {
     return { totalVisitsWithDiagnosis: visits.length, topDiagnoses: ranked };
 }
 
+/**
+ * MUST MATCH: analytics.js GET /appointments → total, byStatus, upcoming
+ * Source: Appointment table, filtered by physicianId (PhysicianProfile.id) + clinicId + appointmentDate
+ * Note: Also fetches upcoming (next 30 days, PENDING/CONFIRMED) independently of date filter
+ */
 async function gatherAppointmentData(physicianFilter, clinicFilter, dateFilter) {
     // Historical appointments (within selected period)
     const appointments = await prisma.appointment.findMany({
@@ -374,6 +395,10 @@ async function gatherAppointmentData(physicianFilter, clinicFilter, dateFilter) 
     };
 }
 
+/**
+ * MUST MATCH: analytics.js GET /overview → totalPrescriptions
+ * Source: Prescription table, filtered by physicianId (PhysicianProfile.id) + createdAt
+ */
 async function gatherPrescriptionData(physicianFilter, clinicFilter, dateFilter) {
     // Prescriptions link through Visit
     const prescriptions = await prisma.prescription.findMany({
@@ -410,6 +435,12 @@ async function gatherPrescriptionData(physicianFilter, clinicFilter, dateFilter)
     return { total, byStatus, topMedications: topDrugs };
 }
 
+/**
+ * MUST MATCH: analytics.js GET /overview → totalPatients (line ~141)
+ * Sources: DoctorPatientConnection (connectedPatients) + ClinicPatient (clinicPatients)
+ * The dashboard uses DoctorPatientConnection.count for the "Connected Patients" card.
+ * total = max(connected, clinicPatients) to stay consistent with the dashboard.
+ */
 async function gatherPatientData(physicianId, clinicId, dateFilter) {
     const physician = await prisma.physicianProfile.findUnique({ where: { id: physicianId }, select: { userId: true } });
     if (!physician) return { total: 0 };
@@ -492,6 +523,10 @@ async function gatherPatientData(physicianId, clinicId, dateFilter) {
     };
 }
 
+/**
+ * MUST MATCH: analytics.js GET /revenue → totalAmount, byStatus
+ * Source: Payment table, filtered by physicianId + clinicId + createdAt
+ */
 async function gatherPaymentData(physicianFilter, clinicFilter, dateFilter) {
     try {
         const payments = await prisma.payment.findMany({
@@ -515,6 +550,10 @@ async function gatherPaymentData(physicianFilter, clinicFilter, dateFilter) {
     }
 }
 
+/**
+ * Source: WaitingQueue table, filtered by physicianUserId + clinicId
+ * Note: No date filter — always returns recent 100 entries
+ */
 async function gatherWaitingRoomData(userId, clinicId) {
     try {
         const where = { physicianUserId: userId };
