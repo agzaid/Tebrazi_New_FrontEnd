@@ -399,9 +399,14 @@ const PhysicianDashboardPage = () => {
                 {weekDays.length > 0 ? (
                     <ResponsiveContainer width="100%" height={140}>
                         <BarChart data={weekDays} margin={{ top: 4, right: 8, left: -10, bottom: 0 }}>
-                            <XAxis dataKey="day" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
-                            <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} allowDecimals={false} width={30} />
-                            <Tooltip contentStyle={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: '0.82rem' }} />
+                            <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} />
+                            <YAxis tick={{ fontSize: 11, fill: '#888' }} axisLine={false} tickLine={false} allowDecimals={false} width={30} />
+                            <Tooltip
+                                contentStyle={{ backgroundColor: '#1C1C1C', border: '1px solid #333', borderRadius: 8, fontSize: '0.82rem', color: '#ccc' }}
+                                labelStyle={{ color: '#aaa', fontWeight: 600 }}
+                                itemStyle={{ color: '#E0AA3E' }}
+                                cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                            />
                             <Bar dataKey="count" radius={[6,6,0,0]} barSize={28}>
                                 {weekDays.map((d, i) => (
                                     <Cell key={i} fill={i === weekDays.length - 1 ? '#E0AA3E' : '#3b82f6'} opacity={i === weekDays.length - 1 ? 1 : 0.6} />
