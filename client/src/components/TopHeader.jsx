@@ -108,7 +108,7 @@ const TopHeader = ({ onOpenSidebar, researchMode }) => {
         { id: 'prescriptions', label: t('nav.prescriptions', 'Prescriptions'), path: '/prescriptions', icon: Pill },
         { id: 'messages', label: t('nav.messages', 'Messages'), path: '/messages', icon: MessageSquare },
         { id: 'clinics', label: t('nav.myClinics', 'My Clinics'), path: '/clinics', icon: Building2 },
-        { id: 'clinic-analytics', label: 'Hawi · AI', path: '/clinic-analytics', icon: Sparkles },
+        { id: 'clinic-analytics', label: 'Ask Hawi', path: '/clinic-analytics', icon: Sparkles },
         { id: 'payments', label: t('nav.payments', 'Payments'), path: '/payments', icon: CreditCard },
         { id: 'settings', label: 'Settings', path: '/settings', icon: Settings },
         { id: 'health-profile', label: t('nav.healthProfile', 'Health Profile'), path: '/health-profile', icon: Heart },
