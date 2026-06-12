@@ -497,6 +497,50 @@ router.put('/:id/complete', async (req, res) => {
             });
         } catch (e) { console.warn('[Visits] Auto-complete waiting room failed:', e.message); }
 
+        // ── Auto-create PENDING payment (Phase 1: Cash) ──
+        try {
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: visit.clinicId },
+                select: { id: true, consultationFee: true, followUpFee: true }
+            });
+            if (clinic) {
+                // Detect if this is a follow-up (patient has prior completed visits at this clinic)
+                const priorVisitCount = await prisma.visit.count({
+                    where: {
+                        clinicId: visit.clinicId,
+                        patientUserId: visit.patientUserId,
+                        status: 'COMPLETED',
+                        id: { not: id }
+                    }
+                });
+                const isFollowUp = priorVisitCount > 0;
+                const fee = isFollowUp
+                    ? (clinic.followUpFee || 200)
+                    : (clinic.consultationFee || 300);
+
+                // Avoid duplicate: only create if no payment exists for this visit
+                const existingPayment = await prisma.payment.findFirst({
+                    where: { visitId: id }
+                });
+                if (!existingPayment && fee > 0) {
+                    await prisma.payment.create({
+                        data: {
+                            clinicId: visit.clinicId,
+                            physicianId: visit.physicianId,
+                            patientUserId: visit.patientUserId,
+                            visitId: id,
+                            appointmentId: visit.appointmentId || null,
+                            amount: fee,
+                            currency: 'EGP',
+                            method: 'CASH',
+                            description: isFollowUp ? 'Follow-up visit fee' : 'Consultation fee',
+                            status: 'PENDING'
+                        }
+                    });
+                }
+            }
+        } catch (e) { console.warn('[Visits] Auto-create payment failed:', e.message); }
+
         return res.json({ ...updated, message: 'Visit completed and shared with patient' });
     } catch (error) {
         console.error('[Visits] Complete error:', error);

@@ -15,7 +15,7 @@ import {
     Users, Clock, CheckCircle2, XCircle, AlertCircle, Building2,
     UserCheck, ChevronRight, FileText, RefreshCw, DoorOpen, Search,
     Plus, X as XIcon, Ban, Calendar, MessageSquare, Bell, ClipboardList,
-    UserPlus, ArrowUpRight, Stethoscope
+    UserPlus, ArrowUpRight, Stethoscope, CreditCard, Printer
 } from 'lucide-react';
 import api from '../services/api';
 import toast from '../utils/toast';
@@ -69,6 +69,10 @@ const AssistantDashboardPage = () => {
     // Waiting room count (P2)
     const [waitingCount, setWaitingCount] = useState(0);
 
+    // Pending payments (Phase 1: Cash)
+    const [pendingPayments, setPendingPayments] = useState([]);
+    const [collectingPayment, setCollectingPayment] = useState(null);
+
     const fetchQueue = useCallback(async () => {
         if (!activeClinicId) return;
         try {
@@ -97,6 +101,48 @@ const AssistantDashboardPage = () => {
         const interval = setInterval(fetchQueue, 60_000);
         return () => clearInterval(interval);
     }, [fetchQueue]);
+
+    // Fetch pending payments for this clinic
+    useEffect(() => {
+        if (!activeClinicId) return;
+        api.get(`/payments?status=PENDING&clinicId=${activeClinicId}`)
+            .then(r => setPendingPayments(r.data || []))
+            .catch(() => {});
+    }, [activeClinicId, queue]); // re-fetch when queue changes (visit completed = new payment)
+
+    const handleCollectCash = async (paymentId) => {
+        setCollectingPayment(paymentId);
+        try {
+            await api.put(`/payments/${paymentId}/pay`, { method: 'CASH' });
+            toast.success('Cash collected — receipt ready');
+            setPendingPayments(prev => prev.filter(p => p.id !== paymentId));
+        } catch (err) {
+            toast.error(err.response?.data?.error || 'Failed to collect payment');
+        } finally { setCollectingPayment(null); }
+    };
+
+    const handlePrintReceipt = async (paymentId) => {
+        try {
+            const res = await api.get(`/payments/${paymentId}/receipt`);
+            const r = res.data;
+            const w = window.open('', '_blank', 'width=420,height=600');
+            w.document.write(`<html><head><title>Receipt</title><style>body{font-family:sans-serif;width:80mm;margin:0 auto;padding:10mm 5mm;color:#1a1a1a}.hdr{text-align:center;border-bottom:2px solid #E0AA3E;padding-bottom:12px;margin-bottom:12px}.hdr h1{color:#E0AA3E;margin:0;font-size:1.4rem}.hdr p{color:#888;font-size:0.7rem;margin:2px 0 0}.info{font-size:0.78rem;margin-bottom:12px}.info div{margin:2px 0}.line{border-top:1px dashed #ddd;border-bottom:1px dashed #ddd;padding:10px 0;margin-bottom:12px;display:flex;justify-content:space-between;font-size:0.82rem}.total{text-align:center;font-size:1.2rem;font-weight:800;color:#E0AA3E;margin-bottom:8px}.footer{text-align:center;font-size:0.68rem;color:#aaa;border-top:1px dashed #ddd;padding-top:8px}@media print{body{margin:0;padding:5mm}}</style></head><body>`);
+            w.document.write(`<div class="hdr"><h1>TEBRAZI</h1><p>E-Receipt / إيصال إلكتروني</p></div>`);
+            w.document.write(`<div class="info"><div><b>Receipt #:</b> ${r.receiptNumber}</div><div><b>Date:</b> ${new Date(r.date).toLocaleDateString('en-US',{dateStyle:'long'})}</div>`);
+            w.document.write(`<div style="margin-top:6px"><b>Clinic:</b> ${r.clinic?.name||''}</div>`);
+            if (r.clinic?.address) w.document.write(`<div><b>Address:</b> ${r.clinic.address}</div>`);
+            if (r.clinic?.phone) w.document.write(`<div><b>Phone:</b> ${r.clinic.phone}</div>`);
+            w.document.write(`<div><b>Dr.</b> ${r.physician?.name||''} (${r.physician?.specialty||''})</div>`);
+            w.document.write(`<div style="margin-top:6px"><b>Patient:</b> ${r.patient?.name||''}</div></div>`);
+            w.document.write(`<div class="line"><span>${r.description}</span><span style="font-weight:700">${r.currency} ${parseFloat(r.amount).toFixed(2)}</span></div>`);
+            w.document.write(`<div class="total">Total: ${r.currency} ${parseFloat(r.amount).toFixed(2)}</div>`);
+            w.document.write(`<div style="font-size:0.75rem;text-align:center;color:#888;margin-bottom:8px">Payment Method: 💵 Cash</div>`);
+            w.document.write(`<div class="footer">Thank you for your visit · شكراً لزيارتكم</div>`);
+            w.document.write(`</body></html>`);
+            w.document.close();
+            setTimeout(() => { w.print(); }, 300);
+        } catch { toast.error('Receipt not available'); }
+    };
 
     const handleCheckIn = async (apptId, room = null) => {
         setCheckingIn(apptId);
@@ -715,6 +761,47 @@ const AssistantDashboardPage = () => {
                     );
                 })}
             </div>
+
+            {/* ===== Pending Payments (Phase 1: Cash) ===== */}
+            {pendingPayments.length > 0 && (
+                <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden', marginTop: '20px' }}>
+                    <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <CreditCard size={16} color="#f59e0b" />
+                        <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-primary)' }}>Pending Payments</span>
+                        <span style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: 10, background: '#f59e0b15', color: '#f59e0b', fontWeight: 700, marginLeft: 4 }}>{pendingPayments.length}</span>
+                    </div>
+                    {pendingPayments.map((p, idx) => (
+                        <div key={p.id} style={{
+                            padding: '14px 18px', display: 'flex', alignItems: 'center', gap: '14px',
+                            borderBottom: idx < pendingPayments.length - 1 ? '1px solid var(--border)' : 'none'
+                        }}>
+                            <div style={{ width: 36, height: 36, borderRadius: '50%', background: '#f59e0b15', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f59e0b', fontWeight: 700, fontSize: '0.82rem', flexShrink: 0 }}>
+                                {(p.patientName || '?').charAt(0)}
+                            </div>
+                            <div style={{ flex: 1 }}>
+                                <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    {p.patientName || 'Patient'}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                    {p.description} · {p.clinic?.name}
+                                </div>
+                            </div>
+                            <div style={{ fontSize: '1rem', fontWeight: 800, color: '#E0AA3E', marginRight: 8 }}>
+                                EGP {parseFloat(p.amount).toLocaleString()}
+                            </div>
+                            <button onClick={() => handleCollectCash(p.id)} disabled={collectingPayment === p.id}
+                                style={{
+                                    padding: '6px 14px', borderRadius: 8, border: 'none',
+                                    background: '#22c55e', color: '#fff', fontWeight: 700,
+                                    fontSize: '0.75rem', cursor: 'pointer', display: 'flex',
+                                    alignItems: 'center', gap: 4, whiteSpace: 'nowrap'
+                                }}>
+                                💵 {collectingPayment === p.id ? '...' : 'Collect Cash'}
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
 
 
         </div>

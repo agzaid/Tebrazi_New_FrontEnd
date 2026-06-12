@@ -1042,7 +1042,7 @@ router.put('/:id', async (req, res) => {
             return res.status(403).json({ error: 'Only the clinic owner can edit' });
         }
 
-        const { name, address, city, country, phone, email, specialty, workingHours, logo, isActive } = req.body;
+        const { name, address, city, country, phone, email, specialty, workingHours, logo, isActive, consultationFee, followUpFee } = req.body;
         const updateData = {};
 
         if (name !== undefined) updateData.name = name;
@@ -1055,6 +1055,8 @@ router.put('/:id', async (req, res) => {
         if (workingHours !== undefined) updateData.workingHours = workingHours;
         if (logo !== undefined) updateData.logo = logo;
         if (isActive !== undefined) updateData.isActive = isActive;
+        if (consultationFee !== undefined) updateData.consultationFee = parseFloat(consultationFee) || 0;
+        if (followUpFee !== undefined) updateData.followUpFee = parseFloat(followUpFee) || 0;
 
         const updated = await prisma.clinic.update({
             where: { id },

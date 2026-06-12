@@ -156,6 +156,18 @@ const PaymentsPage = () => {
 
     return (
         <div style={{ padding: '2rem', maxWidth: '1100px', margin: '0 auto' }}>
+            {/* Print-only CSS: hides everything except receipt modal */}
+            <style>{`
+                @media print {
+                    body > *:not([data-print-root]) { display: none !important; }
+                    nav, header, aside, [class*="sidebar"], [class*="Sidebar"] { display: none !important; }
+                    [data-print-root] > *:not(#receipt-print-overlay) { display: none !important; }
+                    #receipt-print-overlay { position: static !important; background: none !important; }
+                    #receipt-print-overlay > div { box-shadow: none !important; border: none !important; width: 80mm !important; margin: 0 auto !important; padding: 10mm 5mm !important; }
+                    #receipt-print-overlay button { display: none !important; }
+                    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                }
+            `}</style>
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
                 <div>
@@ -331,7 +343,7 @@ const PaymentsPage = () => {
 
             {/* ===== Receipt Modal ===== */}
             {viewReceipt && (
-                <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+                <div id="receipt-print-overlay" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
                     <div id="receipt-print" style={{ backgroundColor: '#fff', borderRadius: '16px', padding: '32px', width: '420px', maxHeight: '80vh', overflow: 'auto', color: '#1a1a1a' }}>
                         <div style={{ textAlign: 'center', marginBottom: '20px', borderBottom: '2px solid #E0AA3E', paddingBottom: '16px' }}>
                             <div style={{ fontSize: '1.3rem', fontWeight: '800', color: '#E0AA3E' }}>TEBRAZI</div>
@@ -342,6 +354,7 @@ const PaymentsPage = () => {
                             <div><strong>Date:</strong> {new Date(viewReceipt.date).toLocaleDateString('en-US', { dateStyle: 'long' })}</div>
                             <div style={{ marginTop: '8px' }}><strong>Clinic:</strong> {viewReceipt.clinic?.name}</div>
                             {viewReceipt.clinic?.address && <div><strong>Address:</strong> {viewReceipt.clinic.address}</div>}
+                            {viewReceipt.clinic?.phone && <div><strong>Phone:</strong> {viewReceipt.clinic.phone}</div>}
                             <div><strong>Physician:</strong> Dr. {viewReceipt.physician?.name} ({viewReceipt.physician?.specialty})</div>
                             {viewReceipt.physician?.licenseNumber && <div><strong>License #:</strong> {viewReceipt.physician.licenseNumber}</div>}
                             <div style={{ marginTop: '8px' }}><strong>Patient:</strong> {viewReceipt.patient?.name}</div>
@@ -351,10 +364,13 @@ const PaymentsPage = () => {
                                 <span>{viewReceipt.description}</span>
                                 <span style={{ fontWeight: '700' }}>{formatCurrency(viewReceipt.amount, viewReceipt.currency)}</span>
                             </div>
-                            <div style={{ fontSize: '0.75rem', color: '#888' }}>Payment Method: {METHOD_LABELS[viewReceipt.method] || viewReceipt.method}</div>
+                            <div style={{ fontSize: '0.75rem', color: '#888' }}>Payment Method: 💵 Cash</div>
                         </div>
-                        <div style={{ textAlign: 'center', fontSize: '1.2rem', fontWeight: '800', color: '#E0AA3E', marginBottom: '16px' }}>
+                        <div style={{ textAlign: 'center', fontSize: '1.2rem', fontWeight: '800', color: '#E0AA3E', marginBottom: '10px' }}>
                             Total: {formatCurrency(viewReceipt.amount, viewReceipt.currency)}
+                        </div>
+                        <div style={{ textAlign: 'center', fontSize: '0.68rem', color: '#aaa', borderTop: '1px dashed #ddd', paddingTop: '10px', marginBottom: '16px' }}>
+                            Thank you for your visit · شكراً لزيارتكم
                         </div>
                         <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                             <button onClick={() => window.print()} style={{ padding: '8px 20px', borderRadius: '8px', border: 'none', backgroundColor: '#E0AA3E', color: '#000', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}><Printer size={14} /> Print</button>
@@ -397,13 +413,11 @@ const PaymentsPage = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', backgroundColor: 'rgba(224,170,62,0.06)', borderRadius: '8px', border: '1px solid rgba(224,170,62,0.2)', marginBottom: '12px' }}>
                         <CheckSquare size={16} color="#E0AA3E" />
                         <span style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-primary)' }}>{selectedIds.size} selected</span>
-                        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Pay as:</span>
-                        {['CASH', 'CARD', 'MOBILE_WALLET', 'BANK_TRANSFER'].map(m => (
-                            <button key={m} onClick={() => handleBatchPay(m)} style={{
-                                padding: '3px 8px', borderRadius: '4px', border: '1px solid var(--border)',
-                                background: 'none', color: 'var(--text-primary)', fontSize: '0.68rem', fontWeight: '600', cursor: 'pointer'
-                            }}>{METHOD_SHORT[m]}</button>
-                        ))}
+                        <button onClick={() => handleBatchPay('CASH')} style={{
+                            padding: '5px 14px', borderRadius: '6px', border: 'none',
+                            background: '#22c55e', color: '#fff', fontSize: '0.78rem', fontWeight: '600', cursor: 'pointer',
+                            display: 'flex', alignItems: 'center', gap: '4px'
+                        }}>💵 Collect All Cash</button>
                         <button onClick={() => setSelectedIds(new Set())} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}><X size={14} /></button>
                     </div>
                 )}
@@ -478,17 +492,14 @@ const PaymentsPage = () => {
                                 </div>
                                 <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '0.7rem', fontWeight: '700', backgroundColor: sc.bg, border: `1px solid ${sc.border}`, color: sc.text }}>{p.status}</span>
 
-                                {/* Pay buttons — all 4 methods (I2) */}
+                                {/* Pay button — Cash only (Phase 1) */}
                                 {isPhysician && p.status === 'PENDING' && (
-                                    <div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap' }}>
-                                        {['CASH', 'CARD', 'MOBILE_WALLET', 'BANK_TRANSFER'].map(m => (
-                                            <button key={m} onClick={() => handlePay(p.id, m)} style={{
-                                                padding: '3px 8px', borderRadius: '6px', border: '1px solid var(--border)',
-                                                background: 'none', color: 'var(--text-primary)', fontSize: '0.65rem',
-                                                fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap'
-                                            }}>{METHOD_SHORT[m]}</button>
-                                        ))}
-                                    </div>
+                                    <button onClick={() => handlePay(p.id, 'CASH')} style={{
+                                        padding: '5px 12px', borderRadius: '6px', border: 'none',
+                                        background: '#22c55e', color: '#fff', fontSize: '0.72rem',
+                                        fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap',
+                                        display: 'flex', alignItems: 'center', gap: '4px'
+                                    }}>💵 Collect Cash</button>
                                 )}
 
                                 {/* Invoice button */}

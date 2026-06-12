@@ -315,7 +315,11 @@ model Clinic {
   // Twilio per-clinic messaging
   twilioPhoneNumber    String?   // SMS number e.g. "+12025551234"
   twilioWhatsAppNumber String?   // WhatsApp number e.g. "+14155238886"
-  
+
+  // Consultation fees (Phase 1: Cash)
+  consultationFee      Float?    @default(300)  // Initial consultation fee (EGP)
+  followUpFee          Float?    @default(200)  // Follow-up visit fee (EGP)
+
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
