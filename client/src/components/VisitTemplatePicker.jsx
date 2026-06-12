@@ -433,7 +433,6 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, onSelectSpecialty, mod
                                     <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: '6px' }}>
                                         Save SOAP note templates from within a visit to reuse them here.
                                     </div>
-                                    </div>
                                 </div>
                             ) : (
                                 Object.entries(grouped).map(([specialty, items]) => (
