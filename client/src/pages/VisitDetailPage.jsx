@@ -77,6 +77,7 @@ const VisitDetailPage = () => {
 
     // Phase D — Vitals
     const [vitals, setVitals] = useState({ sys: '', dia: '', hr: '', temp: '', spo2: '', weight: '', height: '' });
+    const [vitalsExpanded, setVitalsExpanded] = useState(false);
 
     // Specialty-specific exam data
     const [specialtyData, setSpecialtyData] = useState({});
@@ -492,47 +493,113 @@ const VisitDetailPage = () => {
                 </div>
             )}
 
-            {/* Phase D — Vitals Section */}
-            <div style={{
-                backgroundColor: 'var(--bg-surface)', borderRadius: '12px',
-                border: '1px solid var(--border)', padding: '24px', marginBottom: '20px'
-            }}>
-                <h2 style={{ margin: '0 0 16px', fontSize: '1.05rem', fontWeight: '600', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Heart size={18} color="#ef4444" /> Vitals
-                </h2>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px,1fr))', gap: '12px' }}>
-                    {[
-                        { key: 'sys',    label: 'Systolic BP',  unit: 'mmHg', color: '#ef4444', placeholder: '120' },
-                        { key: 'dia',    label: 'Diastolic BP', unit: 'mmHg', color: '#f97316', placeholder: '80' },
-                        { key: 'hr',     label: 'Heart Rate',   unit: 'bpm',  color: '#ec4899', placeholder: '72' },
-                        { key: 'temp',   label: 'Temperature',  unit: '°C',   color: '#f59e0b', placeholder: '37.0' },
-                        { key: 'spo2',   label: 'SpO₂',         unit: '%',    color: '#3b82f6', placeholder: '98' },
-                        { key: 'weight', label: 'Weight',       unit: 'kg',   color: '#8b5cf6', placeholder: '70' },
-                        { key: 'height', label: 'Height',       unit: 'cm',   color: '#64748b', placeholder: '170' },
-                    ].map(({ key, label, unit, color, placeholder }) => (
-                        <div key={key}>
-                            <label style={{ display: 'block', marginBottom: 4, fontSize: '0.7rem', fontWeight: 700, color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</label>
-                            {isPhysician && !isCompleted ? (
-                                <div style={{ position: 'relative' }}>
-                                    <input
-                                        type="number" value={vitals[key]}
-                                        onChange={e => setVitals(p => ({ ...p, [key]: e.target.value }))}
-                                        placeholder={placeholder}
-                                        style={{ width: '100%', padding: '8px 10px', paddingRight: 36, borderRadius: 8, border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.9rem', boxSizing: 'border-box', outline: 'none' }}
-                                        onFocus={e => e.target.style.borderColor = color}
-                                        onBlur={e => e.target.style.borderColor = 'var(--border)'}
-                                    />
-                                    <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: '0.65rem', color: 'var(--text-dim)', fontWeight: 600 }}>{unit}</span>
-                                </div>
-                            ) : (
-                                <div style={{ padding: '8px 10px', borderRadius: 8, backgroundColor: 'var(--bg-page)', fontSize: '0.9rem', color: vitals[key] ? 'var(--text-primary)' : 'var(--text-dim)', borderLeft: `3px solid ${color}` }}>
-                                    {vitals[key] ? `${vitals[key]} ${unit}` : '—'}
-                                </div>
+            {/* Phase D — Vitals Section (Collapsible) */}
+            {(() => {
+                const hasVitalsData = Object.values(vitals).some(v => v !== '');
+                const vitalsFields = [
+                    { key: 'sys',    label: 'Systolic BP',  unit: 'mmHg', color: '#ef4444', placeholder: '120' },
+                    { key: 'dia',    label: 'Diastolic BP', unit: 'mmHg', color: '#f97316', placeholder: '80' },
+                    { key: 'hr',     label: 'Heart Rate',   unit: 'bpm',  color: '#ec4899', placeholder: '72' },
+                    { key: 'temp',   label: 'Temperature',  unit: '°C',   color: '#f59e0b', placeholder: '37.0' },
+                    { key: 'spo2',   label: 'SpO₂',         unit: '%',    color: '#3b82f6', placeholder: '98' },
+                    { key: 'weight', label: 'Weight',       unit: 'kg',   color: '#8b5cf6', placeholder: '70' },
+                    { key: 'height', label: 'Height',       unit: 'cm',   color: '#64748b', placeholder: '170' },
+                ];
+                const filledCount = Object.values(vitals).filter(v => v !== '').length;
+
+                // Collapsed state — show "Add Vitals" button
+                if (!vitalsExpanded && !hasVitalsData) {
+                    return isPhysician && !isCompleted ? (
+                        <button
+                            onClick={() => setVitalsExpanded(true)}
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: '8px',
+                                padding: '14px 20px', borderRadius: '12px',
+                                border: '1px dashed var(--border)',
+                                backgroundColor: 'transparent',
+                                color: 'var(--text-muted)', cursor: 'pointer',
+                                width: '100%', marginBottom: '20px',
+                                fontSize: '0.88rem', fontWeight: 600,
+                                transition: 'all 150ms ease'
+                            }}
+                            onMouseEnter={e => {
+                                e.currentTarget.style.borderColor = '#ef4444';
+                                e.currentTarget.style.backgroundColor = 'rgba(239,68,68,0.04)';
+                                e.currentTarget.style.color = '#ef4444';
+                            }}
+                            onMouseLeave={e => {
+                                e.currentTarget.style.borderColor = 'var(--border)';
+                                e.currentTarget.style.backgroundColor = 'transparent';
+                                e.currentTarget.style.color = 'var(--text-muted)';
+                            }}
+                        >
+                            <Heart size={18} /> Add Vitals
+                        </button>
+                    ) : null;
+                }
+
+                // Expanded / has data — show full vitals card
+                return (
+                    <div style={{
+                        backgroundColor: 'var(--bg-surface)', borderRadius: '12px',
+                        border: '1px solid var(--border)', padding: '24px', marginBottom: '20px'
+                    }}>
+                        <div style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            marginBottom: '16px'
+                        }}>
+                            <h2 style={{
+                                margin: 0, fontSize: '1.05rem', fontWeight: '600',
+                                color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px'
+                            }}>
+                                <Heart size={18} color="#ef4444" /> Vitals
+                                {hasVitalsData && (
+                                    <span style={{
+                                        fontSize: '0.62rem', padding: '2px 8px', borderRadius: '10px',
+                                        backgroundColor: 'rgba(239,68,68,0.1)', color: '#ef4444',
+                                        fontWeight: 700
+                                    }}>{filledCount}/{vitalsFields.length}</span>
+                                )}
+                            </h2>
+                            {isPhysician && !isCompleted && !hasVitalsData && (
+                                <button
+                                    onClick={() => { setVitalsExpanded(false); }}
+                                    style={{
+                                        padding: '4px 10px', borderRadius: '6px', border: 'none',
+                                        backgroundColor: 'rgba(255,255,255,0.05)',
+                                        color: 'var(--text-dim)', cursor: 'pointer',
+                                        fontSize: '0.75rem', fontWeight: 600
+                                    }}
+                                >✕ Close</button>
                             )}
                         </div>
-                    ))}
-                </div>
-            </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px,1fr))', gap: '12px' }}>
+                            {vitalsFields.map(({ key, label, unit, color, placeholder }) => (
+                                <div key={key}>
+                                    <label style={{ display: 'block', marginBottom: 4, fontSize: '0.7rem', fontWeight: 700, color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</label>
+                                    {isPhysician && !isCompleted ? (
+                                        <div style={{ position: 'relative' }}>
+                                            <input
+                                                type="number" value={vitals[key]}
+                                                onChange={e => setVitals(p => ({ ...p, [key]: e.target.value }))}
+                                                placeholder={placeholder}
+                                                style={{ width: '100%', padding: '8px 10px', paddingRight: 36, borderRadius: 8, border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.9rem', boxSizing: 'border-box', outline: 'none' }}
+                                                onFocus={e => e.target.style.borderColor = color}
+                                                onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                            />
+                                            <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: '0.65rem', color: 'var(--text-dim)', fontWeight: 600 }}>{unit}</span>
+                                        </div>
+                                    ) : (
+                                        <div style={{ padding: '8px 10px', borderRadius: 8, backgroundColor: 'var(--bg-page)', fontSize: '0.9rem', color: vitals[key] ? 'var(--text-primary)' : 'var(--text-dim)', borderLeft: `3px solid ${color}` }}>
+                                            {vitals[key] ? `${vitals[key]} ${unit}` : '—'}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* Specialty Exam */}
             <SpecialtyExamCard
