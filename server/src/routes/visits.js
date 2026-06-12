@@ -721,33 +721,6 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
                 } catch { /* continue without */ }
             }
 
-            // ── Build specialty extraction prompt ──
-            let specialtyExtractionPrompt = '';
-            if (activeTemplateKey) {
-                const fieldMap = getFieldMapForPrompt(activeTemplateKey);
-                if (fieldMap) {
-                    specialtyExtractionPrompt = `
-
-9. SPECIALTY DATA EXTRACTION: The physician is using a ${SPECIALTY_TEMPLATES[activeTemplateKey].label} template. If the raw notes contain any exam findings that match the fields below, extract them into a JSON block. Output ONLY values explicitly mentioned in the notes. Do NOT invent values.
-
-After your SOAP output, add this block:
-##SPECIALTY_DATA##
-{"field_key": "extracted_value", ...}
-##END_SPECIALTY_DATA##
-
-Available fields:
-${fieldMap}
-
-Rules for extraction:
-- Only include fields where the physician explicitly stated a value
-- Use the exact field key names shown above
-- For paired OD/OS fields, map "right" → _od and "left" → _os
-- For number fields, output just the number (no units)
-- For select fields, use one of the provided options exactly
-- If no specialty data is found in the notes, omit the ##SPECIALTY_DATA## block entirely`;
-                }
-            }
-
             const result = await ai.chat({
                 system: `You are a clinical documentation assistant. Your ONLY job is to organize the physician's raw notes into SOAP format. You are a SCRIBE, not a clinician.
 
@@ -759,7 +732,7 @@ CRITICAL RULES:
 5. If the physician only stated a diagnosis, put ONLY that diagnosis in Assessment — do NOT add differentials
 6. If the physician only listed medications given, put ONLY those medications in Plan — do NOT add recommendations
 7. If information for a section is not in the notes, write "(Not documented)"
-8. If specialty-specific structured exam data is provided, incorporate it into the OBJECTIVE section in a well-organized format${specialtyExtractionPrompt}
+8. If specialty-specific structured exam data is provided, incorporate it into the OBJECTIVE section in a well-organized format
 
 Output format — use these EXACT section headers:
 SUBJECTIVE:
@@ -785,22 +758,8 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
             });
 
             // ── Parse SOAP sections from AI response ──
-            let text = result.text || '';
+            const text = result.text || '';
             const sections = { subjective: '', objective: '', assessment: '', plan: '' };
-
-            // ── Extract ##SPECIALTY_DATA## block before parsing SOAP ──
-            let extractedSpecialtyData = null;
-            const specDataMatch = text.match(/##SPECIALTY_DATA##\s*([\s\S]*?)\s*##END_SPECIALTY_DATA##/);
-            if (specDataMatch) {
-                try {
-                    extractedSpecialtyData = JSON.parse(specDataMatch[1].trim());
-                    console.log('[Visits] AI extracted specialty data:', Object.keys(extractedSpecialtyData).length, 'fields');
-                } catch (parseErr) {
-                    console.warn('[Visits] Failed to parse specialty data JSON:', parseErr.message);
-                }
-                // Remove the block from text so it doesn't appear in SOAP sections
-                text = text.replace(/##SPECIALTY_DATA##[\s\S]*?##END_SPECIALTY_DATA##/, '').trim();
-            }
 
             // Split by section headers
             const soapRegex = /(?:^|\n)\s*(SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN)\s*:\s*/gi;
@@ -820,25 +779,68 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
                 sections.plan = 'Review AI-generated assessment above and edit as needed.';
             }
 
-            // ── Merge extracted specialty data (overwrite with AI values) ──
+            // ── SECOND AI CALL: Extract specialty data (separate, focused) ──
             let mergedSpecialtyData = null;
-            console.log(`[Visits] Specialty extraction: activeTemplateKey=${activeTemplateKey}, extractedData=${extractedSpecialtyData ? JSON.stringify(extractedSpecialtyData) : 'null'}`);
-            if (extractedSpecialtyData && activeTemplateKey) {
-                const existing = (visit.specialtyData && typeof visit.specialtyData === 'object') ? { ...visit.specialtyData } : {};
-                let fieldsAdded = 0;
-                for (const [key, value] of Object.entries(extractedSpecialtyData)) {
-                    if (value !== '' && value !== null && value !== undefined) {
-                        existing[key] = String(value);
-                        fieldsAdded++;
+            if (activeTemplateKey) {
+                const fieldMap = getFieldMapForPrompt(activeTemplateKey);
+                if (fieldMap) {
+                    try {
+                        console.log(`[Visits] Extracting specialty data for template: ${activeTemplateKey}`);
+                        const extractResult = await ai.chat({
+                            system: `You are a medical data extraction tool. Extract structured exam data from clinical notes into JSON format.
+
+RULES:
+- Output ONLY a valid JSON object, nothing else. No markdown, no explanation, no code fences.
+- Only include fields where the physician explicitly stated a value.
+- For OD/OS (right/left eye) fields: "right" or "OD" → field ending in _od, "left" or "OS" → field ending in _os
+- For number fields (like IOP), output just the number as a string.
+- If a value is not mentioned, do NOT include that field.
+- Do NOT invent or guess values.`,
+                            user: `Extract values for these fields from the clinical notes below.
+
+Fields:
+${fieldMap}
+
+Clinical notes:
+${source}`,
+                            temperature: 0.1,
+                            maxTokens: 500,
+                            metadata: { agent: 'specialty_extract', visitId: id, userId },
+                        });
+
+                        // Parse the JSON response
+                        let extractedData = null;
+                        const rawExtract = (extractResult.text || '').trim();
+                        // Try to parse — might be wrapped in code fences
+                        const jsonMatch = rawExtract.match(/\{[\s\S]*\}/);
+                        if (jsonMatch) {
+                            try {
+                                extractedData = JSON.parse(jsonMatch[0]);
+                                console.log(`[Visits] Extracted ${Object.keys(extractedData).length} specialty fields`);
+                            } catch (parseErr) {
+                                console.warn('[Visits] Failed to parse extraction JSON:', parseErr.message, 'Raw:', rawExtract.slice(0, 200));
+                            }
+                        }
+
+                        if (extractedData && Object.keys(extractedData).length > 0) {
+                            const existing = (visit.specialtyData && typeof visit.specialtyData === 'object') ? { ...visit.specialtyData } : {};
+                            let fieldsAdded = 0;
+                            for (const [key, value] of Object.entries(extractedData)) {
+                                if (value !== '' && value !== null && value !== undefined) {
+                                    existing[key] = String(value);
+                                    fieldsAdded++;
+                                }
+                            }
+                            if (fieldsAdded > 0) {
+                                existing.__templateKey = activeTemplateKey;
+                                mergedSpecialtyData = existing;
+                                console.log(`[Visits] Populated ${fieldsAdded} specialty fields into visit ${id}`);
+                            }
+                        }
+                    } catch (extractErr) {
+                        console.error('[Visits] Specialty extraction AI call failed:', extractErr.message);
                     }
                 }
-                if (fieldsAdded > 0) {
-                    existing.__templateKey = activeTemplateKey;
-                    mergedSpecialtyData = existing;
-                    console.log(`[Visits] Populated ${fieldsAdded} specialty fields into visit ${id}`);
-                }
-            } else if (activeTemplateKey && !extractedSpecialtyData) {
-                console.log('[Visits] AI did NOT output ##SPECIALTY_DATA## block — check prompt/response');
             }
 
             const updateData = {

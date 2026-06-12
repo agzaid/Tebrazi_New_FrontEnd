@@ -21,43 +21,42 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, 
     const [loading, setLoading] = useState(true);
     const [collapsed, setCollapsed] = useState({});
     const [selectedKey, setSelectedKey] = useState('');
+    const initRef = React.useRef(false);
 
-    // Fetch template + all available templates
+    // Effect 1: Fetch all available templates + default profile-based template
     useEffect(() => {
         if (!isPhysician) { setLoading(false); return; }
-        // If specialtyData already has __templateKey, use that to restore the template
-        const savedKey = specialtyData?.__templateKey;
-        if (savedKey) {
-            api.get(`/visits/specialty-template/${savedKey}`)
-                .then(res => {
-                    if (res.data?.template) {
-                        setTemplate(res.data.template);
-                        setSelectedKey(savedKey);
-                        if (onTemplateChange) onTemplateChange(savedKey);
-                    }
-                })
-                .catch(() => {})
-                .finally(() => setLoading(false));
-            // Also fetch all templates for the dropdown
-            api.get('/visits/specialty-template')
-                .then(res => setAllTemplates(res.data?.allTemplates || []))
-                .catch(() => {});
-        } else {
-            api.get('/visits/specialty-template')
-                .then(res => {
-                    const matched = res.data?.template || null;
-                    const all = res.data?.allTemplates || [];
-                    setAllTemplates(all);
-                    if (matched) {
-                        setTemplate(matched);
-                        setSelectedKey(matched.key);
-                        if (onTemplateChange) onTemplateChange(matched.key);
-                    }
-                })
-                .catch(() => {})
-                .finally(() => setLoading(false));
-        }
+        api.get('/visits/specialty-template')
+            .then(res => {
+                const matched = res.data?.template || null;
+                const all = res.data?.allTemplates || [];
+                setAllTemplates(all);
+                if (matched && !initRef.current) {
+                    setTemplate(matched);
+                    setSelectedKey(matched.key);
+                    if (onTemplateChange) onTemplateChange(matched.key);
+                }
+            })
+            .catch(() => {})
+            .finally(() => setLoading(false));
     }, [isPhysician]);
+
+    // Effect 2: When specialtyData loads with __templateKey, switch to the saved template
+    // This fires after the visit data loads and overrides the default profile template
+    useEffect(() => {
+        const savedKey = specialtyData?.__templateKey;
+        if (!savedKey || !isPhysician || savedKey === selectedKey) return;
+        initRef.current = true;
+        api.get(`/visits/specialty-template/${savedKey}`)
+            .then(res => {
+                if (res.data?.template) {
+                    setTemplate(res.data.template);
+                    setSelectedKey(savedKey);
+                    if (onTemplateChange) onTemplateChange(savedKey);
+                }
+            })
+            .catch(() => {});
+    }, [specialtyData?.__templateKey, isPhysician]);
 
     // Handle external specialty request (from template picker)
     useEffect(() => {
