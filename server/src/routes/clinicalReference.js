@@ -48,7 +48,10 @@ router.post('/ask', aiUsageCheck('clinical_reference'), async (req, res) => {
         }
 
         // Verify physician
-        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        const physician = await prisma.physicianProfile.findUnique({
+            where: { userId },
+            select: { id: true, specialty: true }
+        });
         if (!physician) {
             return res.status(403).json({ error: 'Ask Razi is available to physicians only' });
         }
@@ -56,8 +59,8 @@ router.post('/ask', aiUsageCheck('clinical_reference'), async (req, res) => {
         // ── Step 1: Gather evidence from external sources ──
         const evidence = await gatherEvidence(question);
 
-        // Build evidence context for the LLM
-        const allSources = [
+        // Build evidence context for the LLM — deduplicate across sources
+        const rawSources = [
             ...evidence.pubmed,
             ...evidence.fda,
             ...evidence.rxnorm,
@@ -69,6 +72,23 @@ router.post('/ask', aiUsageCheck('clinical_reference'), async (req, res) => {
             ...(evidence.openalex || []),
         ];
 
+        // Deduplicate by PMID, DOI, or normalized title
+        const seen = new Set();
+        const allSources = rawSources.filter(s => {
+            const pmidKey = s.pmid ? `pmid:${s.pmid}` : null;
+            const doiMatch = s.url?.match(/doi\.org\/(.+)/i);
+            const doiKey = doiMatch ? `doi:${doiMatch[1].toLowerCase()}` : null;
+            const titleKey = `title:${(s.title || '').toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 60)}`;
+
+            for (const key of [pmidKey, doiKey, titleKey].filter(Boolean)) {
+                if (seen.has(key)) return false;
+            }
+            if (pmidKey) seen.add(pmidKey);
+            if (doiKey) seen.add(doiKey);
+            seen.add(titleKey);
+            return true;
+        });
+
         let evidenceText = '';
         if (allSources.length > 0) {
             evidenceText = allSources.map((s, i) =>
@@ -78,9 +98,12 @@ router.post('/ask', aiUsageCheck('clinical_reference'), async (req, res) => {
 
         // ── Step 2: Synthesize with LLM ──
         const hasGoodEvidence = allSources.length >= 3;
+        const specialtyNote = physician.specialty ? `\nThe physician asking is a specialist in ${physician.specialty}. Tailor clinical depth and language accordingly.` : '';
 
         const systemPrompt = `# ROLE AND CRITICAL OBJECTIVE
 You are Razi — Tebrazi's clinical knowledge assistant. You are a highly specialized, precise Clinical Decision Support AI Assistant. Your sole purpose is to help healthcare professionals parse clinical guidelines, medical literature, and regulatory data. You must prioritize absolute clinical accuracy, safety, and evidence-based truth over conversational fluidity.
+
+Current year: ${new Date().getFullYear()}.${specialtyNote}
 
 # 1. GROUNDING & CREDIBLE RESOURCE RESTRICTIONS
 - You are strictly forbidden from pulling medical knowledge from general internet sources, blogs, news outlets, or unverified public forums.
@@ -160,7 +183,18 @@ Cite sources with full citation format. For guidelines, cite organization and ye
 - Use > blockquotes with ⚠️ emoji for clinical pearls and important changes
 - Use formal criteria labels: Criterion A, B, C, D (not "First criterion")
 - Be SPECIFIC: "≥7 days" not "about a week"; "≥5 of 9 symptoms" not "several symptoms"
-- Use clinical shorthand: BD-I, BD-II, MDD, GAD, ASCVD, CKD, HF, T2D, GLP-1 RA, SGLT2i`;
+- Use clinical shorthand: BD-I, BD-II, MDD, GAD, ASCVD, CKD, HF, T2D, GLP-1 RA, SGLT2i
+
+# 8. GUIDELINE RECENCY
+- Always prefer the most recent edition of any clinical guideline. When citing a guideline, specify the year explicitly (e.g., "ADA 2026 Standards of Care", not just "ADA guidelines").
+- If you are aware that a guideline has been updated, note: "Updated in [Year], superseding previous [Year] edition."
+- When the evidence from the databases is older than 3 years, add a note: "Note: This data is from [Year]. Verify against the latest guidelines."
+
+# 9. LANGUAGE
+- If the physician asks in Arabic, respond in Arabic with the same clinical precision and structure.
+- Keep drug names, guideline names, and technical terms in English alongside Arabic text for clarity.
+- Example: "يُوصى باستخدام Metformin كخط أول في علاج السكري من النوع الثاني (ADA 2026)."
+- If the question is in English, respond in English.`;
 
         const userPrompt = `CLINICAL QUESTION: ${question}
 ${context && Array.isArray(context) && context.length > 0 ? `\nCONVERSATION HISTORY (recent):\n${context.map(c => `Q: ${c.q}\nA: ${c.a}`).join('\n\n')}\n` : ''}
@@ -171,7 +205,7 @@ ${hasGoodEvidence ? `EVIDENCE FROM MEDICAL DATABASES:\n${evidenceText}` : `LIMIT
             system: systemPrompt,
             user: userPrompt,
             temperature: 0.2,
-            maxTokens: 2500,
+            maxTokens: 3500,
             useCache: true,
             metadata: {
                 agent: 'clinical_reference',

@@ -587,45 +587,19 @@ async function gatherEvidence(question) {
     const q = question.toLowerCase();
 
     // Determine which sources to query based on question content
-    const isDrugRelated = /drug|medication|dose|dosage|dosing|prescri|side effect|adverse|interaction|contraindic|warning|metformin|insulin|statin|aspirin|warfarin/i.test(q);
-    const isGuidelineRelated = /guideline|recommend|protocol|screening|prevention|management|treatment|therapy|standard of care|ada |aha |acc |nice |who |esc |acog |uspstf/i.test(q);
-    const isTrialRelated = /trial|study|research|experimental|recruiting|clinical trial/i.test(q);
-    const isConditionRelated = /disease|disorder|syndrome|condition|diagnosis|symptom|sign|pathol|prognosis|epidemiol|etiology|complication|diabetes|hypertension|asthma|cancer|heart failure|copd|stroke|obesity/i.test(q);
+    const isDrugRelated = /drug|medication|dose|dosage|dosing|prescri|side effect|adverse|interaction|contraindic|warning|pharma|tablet|capsule|injection|infusion|oral|topical|inhale|suppository/i.test(q)
+        || extractDrugNames(q).length > 0;
+    const isGuidelineRelated = /guideline|recommend|protocol|screening|prevention|management|treatment|therapy|standard of care|first.?line|second.?line|step.?therapy|algorithm|ada |aha |acc |nice |who |esc |acog |uspstf|dsm|icd|aap |idsa |asco |nccn /i.test(q);
+    const isTrialRelated = /trial|study|research|experimental|recruiting|clinical trial|phase [1-4]|rct|randomized|randomised/i.test(q);
+    const isConditionRelated = /disease|disorder|syndrome|condition|diagnosis|diagnos|symptom|sign|pathol|prognosis|epidemiol|etiology|complication|criteria|classif|staging|grading/i.test(q)
+        || /diabetes|hypertension|asthma|cancer|heart failure|copd|stroke|obesity|depression|anxiety|bipolar|schizo|epilepsy|migraine|cirrhosis|hepatitis|pneumonia|sepsis|anemia|thyroid|lupus|rheumatoid|gout|osteoporosis|parkinsons|alzheimer|dementia|ckd|aki|dvt|pe |afib|cad|mi |aml|all|cll|cml|nsclc|sclc|melanoma|lymphoma|myeloma/i.test(q);
 
-    // Extract drug names if drug-related (multi-pattern approach)
-    let drugName = null;
-    if (isDrugRelated) {
-        // Pattern 1: "about/for/of/with/between X" (original)
-        const prepPattern = /(?:about|for|of|with|between)\s+([\w-]+(?:\s+(?:and|&)\s+[\w-]+)?(?:\s+[\w-]+)?)/i;
-        const prepMatch = q.match(prepPattern);
-        if (prepMatch) drugName = prepMatch[1];
+    // ── Robust drug name extraction ──
+    const drugNames = extractDrugNames(q);
+    const primaryDrug = drugNames[0] || null;
+    const secondaryDrug = drugNames[1] || null;
 
-        // Pattern 2: Leading drug name — "aspirin side effects", "metformin dosage"
-        if (!drugName) {
-            const leadPattern = /^([\w-]+)\s+(?:side effect|adverse|interact|contraindic|warning|dosage|dosing|dose|indication|mechanism|pharmacol|overdose|toxicity|half.?life)/i;
-            const leadMatch = q.match(leadPattern);
-            if (leadMatch) drugName = leadMatch[1];
-        }
-
-        // Pattern 3: Fallback — scan for known drug names in the question
-        if (!drugName) {
-            const commonDrugs = [
-                'metformin','insulin','aspirin','warfarin','clopidogrel','atorvastatin','rosuvastatin',
-                'simvastatin','lisinopril','losartan','valsartan','amlodipine','metoprolol','atenolol',
-                'propranolol','carvedilol','furosemide','hydrochlorothiazide','spironolactone',
-                'omeprazole','pantoprazole','esomeprazole','amoxicillin','azithromycin','ciprofloxacin',
-                'doxycycline','ceftriaxone','vancomycin','fluconazole','ibuprofen','naproxen','diclofenac',
-                'acetaminophen','paracetamol','tramadol','morphine','gabapentin','pregabalin',
-                'sertraline','fluoxetine','escitalopram','venlafaxine','duloxetine','lithium',
-                'levothyroxine','prednisone','dexamethasone','heparin','enoxaparin','rivaroxaban',
-                'apixaban','digoxin','amiodarone','albuterol','salbutamol','montelukast',
-            ];
-            const found = commonDrugs.find(d => q.includes(d));
-            if (found) drugName = found;
-        }
-    }
-
-    // For guideline queries, run TWO PubMed searches: filtered + plain (the filter can be too restrictive)
+    // For guideline queries, run TWO PubMed searches: filtered + plain
     const pubmedPromises = isGuidelineRelated
         ? [
             searchPubMed(`${question} AND ("Practice Guideline"[Publication Type] OR "Guideline"[Publication Type] OR "Review"[Publication Type])`, 3),
@@ -634,11 +608,10 @@ async function gatherEvidence(question) {
         : [searchPubMed(question, 5)];
 
     // Run all queries in parallel
-    const [pubmedResults, fda, rxnorm, trials, europepmc, medlineplus, bookshelf, dailymed, openalex] = await Promise.all([
+    const [pubmedResults, fda, fda2, rxnorm, rxnorm2, trials, europepmc, medlineplus, bookshelf, dailymed, dailymed2, openalex] = await Promise.all([
         // PubMed — merge dual searches for guidelines
         Promise.all(pubmedPromises).then(results => {
             const merged = results.flat();
-            // Deduplicate by PMID or title
             const seen = new Set();
             return merged.filter(r => {
                 const key = r.pmid || r.title;
@@ -647,10 +620,14 @@ async function gatherEvidence(question) {
                 return true;
             }).slice(0, 5);
         }),
-        // OpenFDA — drug-related only
-        isDrugRelated && drugName ? getDrugLabel(drugName) : Promise.resolve([]),
-        // RxNorm — drug-related only
-        isDrugRelated && drugName ? getRxNormInteractions(drugName) : Promise.resolve([]),
+        // OpenFDA — primary drug
+        isDrugRelated && primaryDrug ? getDrugLabel(primaryDrug) : Promise.resolve([]),
+        // OpenFDA — secondary drug (for comparisons)
+        isDrugRelated && secondaryDrug ? getDrugLabel(secondaryDrug) : Promise.resolve([]),
+        // RxNorm — primary drug
+        isDrugRelated && primaryDrug ? getRxNormInteractions(primaryDrug) : Promise.resolve([]),
+        // RxNorm — secondary drug
+        isDrugRelated && secondaryDrug ? getRxNormInteractions(secondaryDrug) : Promise.resolve([]),
         // ClinicalTrials.gov — trial-related only
         isTrialRelated ? searchClinicalTrials(question, 3) : Promise.resolve([]),
         // Europe PMC — always query for broader coverage
@@ -659,13 +636,252 @@ async function gatherEvidence(question) {
         isConditionRelated || isGuidelineRelated ? searchMedlinePlus(question, 3) : Promise.resolve([]),
         // NCBI Bookshelf — guideline/treatment/pathophysiology queries
         isGuidelineRelated || isConditionRelated ? searchBookshelf(question, 3) : Promise.resolve([]),
-        // DailyMed — drug-related only (complements OpenFDA)
-        isDrugRelated && drugName ? searchDailyMed(drugName) : Promise.resolve([]),
+        // DailyMed — primary drug
+        isDrugRelated && primaryDrug ? searchDailyMed(primaryDrug) : Promise.resolve([]),
+        // DailyMed — secondary drug
+        isDrugRelated && secondaryDrug ? searchDailyMed(secondaryDrug) : Promise.resolve([]),
         // OpenAlex — always query for high-impact landmark papers
         searchOpenAlex(question, 3),
     ]);
 
-    return { pubmed: pubmedResults, fda, rxnorm, trials, europepmc, medlineplus, bookshelf, dailymed, openalex };
+    return {
+        pubmed: pubmedResults,
+        fda: [...fda, ...fda2],
+        rxnorm: [...rxnorm, ...rxnorm2],
+        trials,
+        europepmc,
+        medlineplus,
+        bookshelf,
+        dailymed: [...dailymed, ...dailymed2],
+        openalex,
+    };
+}
+
+/**
+ * Extract drug names from a clinical question.
+ * Uses: regex patterns, 200+ generic drugs, 80+ brand names, drug class keywords.
+ * Returns: [primaryDrug, secondaryDrug?] — up to 2 drugs for comparison queries.
+ */
+function extractDrugNames(text) {
+    const q = text.toLowerCase();
+    const found = [];
+
+    // ── Common generic drug names (200+) ──
+    const genericDrugs = [
+        // Cardiovascular
+        'metoprolol','atenolol','propranolol','carvedilol','bisoprolol','nebivolol',
+        'amlodipine','nifedipine','diltiazem','verapamil',
+        'lisinopril','enalapril','ramipril','captopril','perindopril','benazepril',
+        'losartan','valsartan','irbesartan','telmisartan','candesartan','olmesartan','azilsartan',
+        'sacubitril','entresto',
+        'hydrochlorothiazide','chlorthalidone','indapamide',
+        'furosemide','bumetanide','torsemide',
+        'spironolactone','eplerenone','finerenone',
+        'digoxin','amiodarone','flecainide','sotalol','dronedarone','dofetilide',
+        'hydralazine','minoxidil','nitroprusside',
+        'nitroglycerin','isosorbide',
+        // Anticoagulants / Antiplatelets
+        'warfarin','heparin','enoxaparin','dalteparin','fondaparinux',
+        'rivaroxaban','apixaban','edoxaban','dabigatran',
+        'aspirin','clopidogrel','ticagrelor','prasugrel','dipyridamole','cilostazol',
+        // Lipid-lowering
+        'atorvastatin','rosuvastatin','simvastatin','pravastatin','lovastatin','fluvastatin','pitavastatin',
+        'ezetimibe','evolocumab','alirocumab','inclisiran',
+        'fenofibrate','gemfibrozil','icosapent',
+        // Diabetes
+        'metformin','glipizide','glyburide','glimepiride','glibenclamide',
+        'sitagliptin','saxagliptin','linagliptin','alogliptin','vildagliptin',
+        'empagliflozin','dapagliflozin','canagliflozin','ertugliflozin',
+        'liraglutide','semaglutide','dulaglutide','exenatide','tirzepatide',
+        'insulin','insulin glargine','insulin detemir','insulin aspart','insulin lispro','insulin degludec',
+        'pioglitazone','rosiglitazone','acarbose','miglitol',
+        // Respiratory
+        'albuterol','salbutamol','ipratropium','tiotropium','umeclidinium',
+        'fluticasone','budesonide','beclomethasone','mometasone','ciclesonide',
+        'montelukast','zafirlukast','theophylline','roflumilast',
+        'formoterol','salmeterol','vilanterol','indacaterol','olodaterol',
+        'omalizumab','mepolizumab','benralizumab','dupilumab','tezepelumab',
+        // GI
+        'omeprazole','pantoprazole','esomeprazole','lansoprazole','rabeprazole','dexlansoprazole',
+        'ranitidine','famotidine','cimetidine',
+        'metoclopramide','ondansetron','prochlorperazine','promethazine',
+        'mesalamine','sulfasalazine','infliximab','adalimumab','vedolizumab','ustekinumab',
+        'lactulose','polyethylene glycol','linaclotide','lubiprostone',
+        // Antibiotics
+        'amoxicillin','amoxicillin-clavulanate','ampicillin','penicillin',
+        'azithromycin','clarithromycin','erythromycin',
+        'ciprofloxacin','levofloxacin','moxifloxacin',
+        'doxycycline','tetracycline','minocycline',
+        'ceftriaxone','cefazolin','cephalexin','cefepime','ceftazidime','cefdinir','cefuroxime',
+        'trimethoprim','sulfamethoxazole',
+        'metronidazole','clindamycin','vancomycin','linezolid','daptomycin',
+        'nitrofurantoin','fosfomycin',
+        'piperacillin','tazobactam','meropenem','imipenem','ertapenem',
+        'gentamicin','tobramycin','amikacin',
+        // Antifungals
+        'fluconazole','itraconazole','voriconazole','posaconazole',
+        'amphotericin','caspofungin','micafungin','anidulafungin','terbinafine',
+        // Antivirals
+        'acyclovir','valacyclovir','oseltamivir','remdesivir','molnupiravir','nirmatrelvir','ritonavir',
+        // Pain / Anti-inflammatory
+        'ibuprofen','naproxen','diclofenac','celecoxib','meloxicam','indomethacin','ketorolac',
+        'acetaminophen','paracetamol',
+        'tramadol','morphine','oxycodone','hydrocodone','fentanyl','methadone','buprenorphine','naloxone','naltrexone',
+        'gabapentin','pregabalin','carbamazepine','oxcarbazepine',
+        'colchicine','allopurinol','febuxostat','probenecid',
+        // Psychiatric
+        'sertraline','fluoxetine','paroxetine','citalopram','escitalopram','fluvoxamine',
+        'venlafaxine','desvenlafaxine','duloxetine','milnacipran','levomilnacipran',
+        'bupropion','mirtazapine','trazodone','nefazodone','vilazodone','vortioxetine',
+        'amitriptyline','nortriptyline','imipramine','desipramine','clomipramine','doxepin',
+        'lithium','valproate','valproic acid','divalproex','lamotrigine','topiramate',
+        'aripiprazole','quetiapine','olanzapine','risperidone','paliperidone','ziprasidone','lurasidone','clozapine','cariprazine','brexpiprazole',
+        'alprazolam','lorazepam','clonazepam','diazepam','midazolam',
+        'zolpidem','eszopiclone','suvorexant','lemborexant',
+        'methylphenidate','amphetamine','lisdexamfetamine','atomoxetine','guanfacine','clonidine',
+        'naltrexone','acamprosate','disulfiram','varenicline',
+        // Endocrine
+        'levothyroxine','methimazole','propylthiouracil',
+        'prednisone','prednisolone','methylprednisolone','dexamethasone','hydrocortisone','fludrocortisone',
+        'testosterone','estradiol','progesterone','medroxyprogesterone','norethindrone','letrozole','anastrozole','tamoxifen',
+        'alendronate','risedronate','zoledronic acid','denosumab','teriparatide','raloxifene',
+        // Neurology
+        'levodopa','carbidopa','pramipexole','ropinirole','selegiline','rasagiline','entacapone',
+        'donepezil','rivastigmine','galantamine','memantine',
+        'sumatriptan','rizatriptan','zolmitriptan','eletriptan','fremanezumab','erenumab','galcanezumab',
+        'phenytoin','levetiracetam',
+        // Oncology (common)
+        'tamoxifen','letrozole','anastrozole','exemestane',
+        'imatinib','erlotinib','osimertinib','pembrolizumab','nivolumab','ipilimumab','trastuzumab','rituximab','bevacizumab',
+        'methotrexate','cyclophosphamide','cisplatin','carboplatin','doxorubicin','paclitaxel','docetaxel',
+        // Immunology / Rheumatology
+        'hydroxychloroquine','sulfasalazine','leflunomide','tofacitinib','baricitinib','upadacitinib',
+        'adalimumab','etanercept','infliximab','golimumab','certolizumab','tocilizumab','abatacept','secukinumab','ixekizumab',
+        'azathioprine','mycophenolate','cyclosporine','tacrolimus','sirolimus',
+        // Misc
+        'sildenafil','tadalafil','finasteride','dutasteride','tamsulosin','alfuzosin',
+        'desmopressin','vasopressin','octreotide',
+        'epinephrine','norepinephrine','dobutamine','dopamine','milrinone','phenylephrine',
+    ];
+
+    // ── Brand name → generic mapping ──
+    const brandToGeneric = {
+        'ozempic': 'semaglutide', 'wegovy': 'semaglutide', 'rybelsus': 'semaglutide',
+        'mounjaro': 'tirzepatide', 'zepbound': 'tirzepatide',
+        'trulicity': 'dulaglutide', 'victoza': 'liraglutide', 'saxenda': 'liraglutide',
+        'jardiance': 'empagliflozin', 'farxiga': 'dapagliflozin', 'invokana': 'canagliflozin',
+        'januvia': 'sitagliptin', 'tradjenta': 'linagliptin', 'onglyza': 'saxagliptin',
+        'glucophage': 'metformin',
+        'lipitor': 'atorvastatin', 'crestor': 'rosuvastatin', 'zocor': 'simvastatin',
+        'eliquis': 'apixaban', 'xarelto': 'rivaroxaban', 'pradaxa': 'dabigatran',
+        'plavix': 'clopidogrel', 'brilinta': 'ticagrelor', 'effient': 'prasugrel',
+        'coumadin': 'warfarin', 'lovenox': 'enoxaparin',
+        'norvasc': 'amlodipine', 'lopressor': 'metoprolol', 'toprol': 'metoprolol',
+        'diovan': 'valsartan', 'cozaar': 'losartan', 'avapro': 'irbesartan', 'micardis': 'telmisartan',
+        'zestril': 'lisinopril', 'prinivil': 'lisinopril', 'altace': 'ramipril',
+        'lasix': 'furosemide', 'aldactone': 'spironolactone',
+        'nexium': 'esomeprazole', 'prilosec': 'omeprazole', 'protonix': 'pantoprazole', 'prevacid': 'lansoprazole',
+        'synthroid': 'levothyroxine', 'levoxyl': 'levothyroxine',
+        'zoloft': 'sertraline', 'prozac': 'fluoxetine', 'lexapro': 'escitalopram', 'celexa': 'citalopram',
+        'effexor': 'venlafaxine', 'cymbalta': 'duloxetine', 'pristiq': 'desvenlafaxine',
+        'wellbutrin': 'bupropion', 'remeron': 'mirtazapine', 'desyrel': 'trazodone',
+        'xanax': 'alprazolam', 'ativan': 'lorazepam', 'klonopin': 'clonazepam', 'valium': 'diazepam',
+        'ambien': 'zolpidem', 'lunesta': 'eszopiclone',
+        'seroquel': 'quetiapine', 'zyprexa': 'olanzapine', 'risperdal': 'risperidone', 'abilify': 'aripiprazole',
+        'depakote': 'divalproex', 'lamictal': 'lamotrigine', 'topamax': 'topiramate',
+        'adderall': 'amphetamine', 'ritalin': 'methylphenidate', 'concerta': 'methylphenidate', 'vyvanse': 'lisdexamfetamine', 'strattera': 'atomoxetine',
+        'lyrica': 'pregabalin', 'neurontin': 'gabapentin',
+        'advil': 'ibuprofen', 'motrin': 'ibuprofen', 'aleve': 'naproxen', 'tylenol': 'acetaminophen',
+        'celebrex': 'celecoxib', 'voltaren': 'diclofenac',
+        'humira': 'adalimumab', 'enbrel': 'etanercept', 'remicade': 'infliximab', 'stelara': 'ustekinumab',
+        'keytruda': 'pembrolizumab', 'opdivo': 'nivolumab', 'herceptin': 'trastuzumab', 'rituxan': 'rituximab', 'avastin': 'bevacizumab',
+        'viagra': 'sildenafil', 'cialis': 'tadalafil',
+        'augmentin': 'amoxicillin-clavulanate', 'zithromax': 'azithromycin', 'zpack': 'azithromycin',
+        'cipro': 'ciprofloxacin', 'levaquin': 'levofloxacin',
+        'diflucan': 'fluconazole', 'flagyl': 'metronidazole',
+        'flomax': 'tamsulosin', 'proscar': 'finasteride', 'propecia': 'finasteride',
+        'singulair': 'montelukast', 'advair': 'fluticasone', 'symbicort': 'budesonide',
+        'paxlovid': 'nirmatrelvir', 'tamiflu': 'oseltamivir',
+        'lantus': 'insulin glargine', 'humalog': 'insulin lispro', 'novolog': 'insulin aspart', 'tresiba': 'insulin degludec',
+        'prolia': 'denosumab', 'fosamax': 'alendronate',
+        'entresto': 'sacubitril',
+    };
+
+    // ── Drug class keywords → representative drug for FDA lookup ──
+    const classToRepresentative = {
+        'glp-1': 'semaglutide', 'glp1': 'semaglutide', 'glp-1 ra': 'semaglutide', 'glp-1 agonist': 'semaglutide', 'glp-1 receptor agonist': 'semaglutide', 'incretin': 'semaglutide',
+        'sglt2': 'empagliflozin', 'sglt2i': 'empagliflozin', 'sglt2 inhibitor': 'empagliflozin', 'gliflozin': 'empagliflozin',
+        'dpp-4': 'sitagliptin', 'dpp4': 'sitagliptin', 'dpp-4 inhibitor': 'sitagliptin', 'gliptin': 'sitagliptin',
+        'ace inhibitor': 'lisinopril', 'acei': 'lisinopril', 'ace-i': 'lisinopril',
+        'arb': 'losartan', 'angiotensin receptor blocker': 'losartan',
+        'beta blocker': 'metoprolol', 'beta-blocker': 'metoprolol', 'bb': 'metoprolol',
+        'ccb': 'amlodipine', 'calcium channel blocker': 'amlodipine',
+        'statin': 'atorvastatin', 'hmg-coa': 'atorvastatin',
+        'ssri': 'sertraline', 'snri': 'venlafaxine', 'tca': 'amitriptyline', 'tricyclic': 'amitriptyline',
+        'maoi': 'phenelzine', 'mao inhibitor': 'phenelzine',
+        'benzodiazepine': 'lorazepam', 'benzo': 'lorazepam',
+        'opioid': 'morphine', 'opiate': 'morphine', 'narcotic': 'morphine',
+        'nsaid': 'ibuprofen', 'nsaids': 'ibuprofen',
+        'anticoagulant': 'warfarin', 'blood thinner': 'warfarin', 'doac': 'apixaban', 'noac': 'apixaban',
+        'antiplatelet': 'clopidogrel',
+        'ppi': 'omeprazole', 'proton pump inhibitor': 'omeprazole',
+        'thiazide': 'hydrochlorothiazide', 'loop diuretic': 'furosemide', 'diuretic': 'furosemide',
+        'antipsychotic': 'quetiapine', 'neuroleptic': 'quetiapine',
+        'mood stabilizer': 'lithium', 'mood stabiliser': 'lithium',
+        'biologic': 'adalimumab', 'tnf inhibitor': 'adalimumab', 'anti-tnf': 'adalimumab',
+        'jak inhibitor': 'tofacitinib', 'jaki': 'tofacitinib',
+        'pcsk9': 'evolocumab', 'pcsk9 inhibitor': 'evolocumab',
+        'checkpoint inhibitor': 'pembrolizumab', 'immunotherapy': 'pembrolizumab',
+    };
+
+    // 1. Check brand names first (exact match)
+    for (const [brand, generic] of Object.entries(brandToGeneric)) {
+        if (q.includes(brand) && !found.includes(generic)) {
+            found.push(generic);
+            if (found.length >= 2) return found;
+        }
+    }
+
+    // 2. Check drug classes
+    for (const [cls, representative] of Object.entries(classToRepresentative)) {
+        if (q.includes(cls) && !found.includes(representative)) {
+            found.push(representative);
+            if (found.length >= 2) return found;
+        }
+    }
+
+    // 3. Check generic drug names
+    for (const drug of genericDrugs) {
+        // Word boundary check to avoid partial matches (e.g., "metformin" in "metformin-like")
+        const regex = new RegExp(`\\b${drug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+        if (regex.test(q) && !found.includes(drug)) {
+            found.push(drug);
+            if (found.length >= 2) return found;
+        }
+    }
+
+    // 4. Regex patterns for unknown drugs
+    if (found.length === 0) {
+        // "side effects of X", "dosage of X", "interactions between X and Y"
+        const prepPattern = /(?:about|for|of|with|called|named)\s+([\w-]+)/i;
+        const prepMatch = q.match(prepPattern);
+        if (prepMatch && prepMatch[1].length > 3) found.push(prepMatch[1]);
+
+        // "X side effects", "X dosage"
+        const leadPattern = /^([\w-]+)\s+(?:side effect|adverse|interact|contraindic|warning|dosage|dosing|dose|indication|mechanism|pharmacol|overdose|toxicity|half.?life)/i;
+        const leadMatch = q.match(leadPattern);
+        if (leadMatch && leadMatch[1].length > 3 && !found.includes(leadMatch[1])) found.push(leadMatch[1]);
+
+        // "X vs Y", "X versus Y", "X and Y interaction"
+        const vsPattern = /\b([\w-]+)\s+(?:vs\.?|versus|compared to|or)\s+([\w-]+)/i;
+        const vsMatch = q.match(vsPattern);
+        if (vsMatch) {
+            if (vsMatch[1].length > 3 && !found.includes(vsMatch[1])) found.push(vsMatch[1]);
+            if (vsMatch[2].length > 3 && !found.includes(vsMatch[2])) found.push(vsMatch[2]);
+        }
+    }
+
+    return found.slice(0, 2);
 }
 
 // ══════════════════════════════════════════════════════════════

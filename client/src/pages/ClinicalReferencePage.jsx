@@ -46,7 +46,7 @@ const ClinicalReferencePage = () => {
         setError(null);
         try {
             // Build conversation context from last 3 results
-            const context = results.slice(0, 3).map(r => ({ q: r.question, a: (r.answer || '').substring(0, 300) }));
+            const context = results.slice(0, 3).map(r => ({ q: r.question, a: (r.answer || '').substring(0, 600) }));
             const r = await api.post('/clinical-reference/ask', { question: q, context: context.length > 0 ? context : undefined });
             setResults(prev => [{ question: q, ...r.data, timestamp: new Date().toISOString() }, ...prev]);
             if (!retryQuestion) setQuestion('');
