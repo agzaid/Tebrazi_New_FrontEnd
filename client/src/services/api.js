@@ -7,6 +7,7 @@ import axios from 'axios';
  * - Base URL from environment variable
  * - JWT token injection via request interceptor
  * - 401 auto-logout via response interceptor
+ * - Cross-tab session guard (detects login from another tab)
  */
 const api = axios.create({
     baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
@@ -53,6 +54,25 @@ api.interceptors.response.use(
         return Promise.reject(error);
     }
 );
+
+/**
+ * Cross-tab session guard
+ * 
+ * Detects when another browser tab logs in as a different user.
+ * When the 'user' key changes in localStorage (from another tab),
+ * the current tab auto-reloads to pick up the new session.
+ * 
+ * This prevents the "Dr. Omar refreshes and sees Sara Heikal" bug
+ * that happens when testing multiple accounts in the same browser.
+ */
+if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+        if (event.key === 'token' || event.key === 'user') {
+            // Another tab changed the auth — reload to pick up new session
+            window.location.reload();
+        }
+    });
+}
 
 /**
  * Rewrite /uploads/... paths to /api/files/... so they go through the Netlify proxy.
