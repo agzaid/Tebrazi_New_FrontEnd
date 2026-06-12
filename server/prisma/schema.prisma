@@ -616,6 +616,7 @@ model Visit {
   patientFeedbackAt DateTime?   // M2.2: when patient left feedback
   patientDismissedAt DateTime?  // Patient soft-delete: hides visit from patient inbox without affecting physician records
   visitDate         DateTime    @default(now())
+  specialtyData     Json?       // Specialty-specific structured exam data (ophthalmology IOP, cardiology EF%, etc.)
   completedAt       DateTime?
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt

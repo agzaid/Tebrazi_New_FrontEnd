@@ -17,6 +17,7 @@ import InvestigationPanel from '../components/InvestigationPanel';
 import PrescriptionPanel from '../components/PrescriptionPanel';
 import VoiceRecorder from '../components/VoiceRecorder';
 import VisitTemplatePicker from '../components/VisitTemplatePicker';
+import SpecialtyExamCard from '../components/SpecialtyExamCard';
 
 const textareaStyle = {
     width: '100%', minHeight: '120px', padding: '12px', borderRadius: '8px',
@@ -77,6 +78,9 @@ const VisitDetailPage = () => {
     // Phase D — Vitals
     const [vitals, setVitals] = useState({ sys: '', dia: '', hr: '', temp: '', spo2: '', weight: '', height: '' });
 
+    // Specialty-specific exam data
+    const [specialtyData, setSpecialtyData] = useState({});
+
     // M2.2 — Post-visit patient feedback
     const [patientFeedback, setPatientFeedback] = useState('');
     const [feedbackSaving, setFeedbackSaving] = useState(false);
@@ -114,6 +118,7 @@ const VisitDetailPage = () => {
             setPatientFeedback(v.patientFeedback || '');
             setFeedbackSaved(!!v.patientFeedback);
             setDiagnosisCodes(v.diagnosisCodes || []);
+            setSpecialtyData(v.specialtyData || {});
         } catch (err) {
             setError(err.response?.data?.error || 'Failed to load visit');
         } finally {
@@ -124,7 +129,7 @@ const VisitDetailPage = () => {
     useEffect(() => { fetchVisit(); }, [fetchVisit]);
 
     // Phase B: autoSave helper
-    const autoSave = useCallback(async (notes, cc, soapData, vitalsData, fuDate, fuNotes, codes) => {
+    const autoSave = useCallback(async (notes, cc, soapData, vitalsData, fuDate, fuNotes, codes, specData) => {
         try {
             // If visit is completed, only send follow-up fields
             if (visit?.status === 'COMPLETED') {
@@ -137,12 +142,14 @@ const VisitDetailPage = () => {
                 const fullNotes = hasVitals
                     ? `##VITALS##${JSON.stringify(vitalsData)}##END_VITALS##\n${notes}`
                     : notes;
+                const hasSpecData = specData && Object.values(specData).some(v => v !== '' && v !== null && v !== undefined);
                 await api.put(`/visits/${id}`, {
                     rawNotes: fullNotes,
                     chiefComplaint: cc,
                     followUpDate: fuDate || null,
                     followUpNotes: fuNotes,
                     diagnosisCodes: codes,
+                    ...(hasSpecData ? { specialtyData: specData } : {}),
                     ...soapData
                 });
             }
@@ -157,10 +164,10 @@ const VisitDetailPage = () => {
         if (isFirstRender.current) { isFirstRender.current = false; return; }
         clearTimeout(autoSaveTimerRef.current);
         autoSaveTimerRef.current = setTimeout(() => {
-            autoSave(rawNotes, chiefComplaint, soap, vitals, followUpDate, followUpNotes, diagnosisCodes);
+            autoSave(rawNotes, chiefComplaint, soap, vitals, followUpDate, followUpNotes, diagnosisCodes, specialtyData);
         }, 3000);
         return () => clearTimeout(autoSaveTimerRef.current);
-    }, [rawNotes, chiefComplaint, soap, vitals, followUpDate, followUpNotes, diagnosisCodes, autoSave]);
+    }, [rawNotes, chiefComplaint, soap, vitals, followUpDate, followUpNotes, diagnosisCodes, specialtyData, autoSave]);
 
     const handleSave = async () => {
         setSaving(true);
@@ -170,9 +177,11 @@ const VisitDetailPage = () => {
             const fullNotes = hasVitals
                 ? `##VITALS##${JSON.stringify(vitals)}##END_VITALS##\n${rawNotes}`
                 : rawNotes;
+            const hasSpecData = specialtyData && Object.values(specialtyData).some(v => v !== '' && v !== null && v !== undefined);
             await api.put(`/visits/${id}`, {
                 rawNotes: fullNotes, chiefComplaint, followUpDate, followUpNotes,
                 diagnosisCodes,
+                ...(hasSpecData ? { specialtyData } : {}),
                 ...soap
             });
             setSavedAt(new Date());
@@ -523,6 +532,14 @@ const VisitDetailPage = () => {
                     ))}
                 </div>
             </div>
+
+            {/* Specialty Exam */}
+            <SpecialtyExamCard
+                specialtyData={specialtyData}
+                onChange={setSpecialtyData}
+                isCompleted={isCompleted}
+                isPhysician={isPhysician}
+            />
 
             {/* SOAP Notes */}
             <div style={{

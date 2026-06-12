@@ -35,6 +35,30 @@ const authCheck = (req, res, next) => {
 router.use(authCheck);
 
 // ============================================================================
+// SPECIALTY TEMPLATE — Returns structured exam fields for physician's specialty
+// ============================================================================
+
+/**
+ * GET /api/visits/specialty-template
+ * Returns the specialty exam template for the current physician's specialty.
+ * Cached on the frontend — call once per session.
+ */
+router.get('/specialty-template', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        if (!physician) return res.json({ template: null });
+
+        const { getTemplateForSpecialty } = require('../config/specialtyTemplates');
+        const template = getTemplateForSpecialty(physician.specialty);
+        return res.json({ template: template || null, specialty: physician.specialty });
+    } catch (error) {
+        console.error('[Visits] Specialty template error:', error);
+        return res.status(500).json({ error: 'Failed to load specialty template' });
+    }
+});
+
+// ============================================================================
 // PHYSICIAN — LIST VISITS
 // ============================================================================
 
@@ -311,7 +335,7 @@ router.put('/:id', async (req, res) => {
         const userId = req.user.id;
         const {
             rawNotes, rawTranscript, chiefComplaint, diagnosis,
-            diagnosisCodes,
+            diagnosisCodes, specialtyData,
             subjective, objective, assessment, plan,
             followUpDate, followUpNotes
         } = req.body;
@@ -376,6 +400,7 @@ router.put('/:id', async (req, res) => {
         if (objective !== undefined) updateData.objective = objective;
         if (assessment !== undefined) updateData.assessment = assessment;
         if (plan !== undefined) updateData.plan = plan;
+        if (specialtyData !== undefined) updateData.specialtyData = specialtyData;
         if (followUpDate !== undefined) updateData.followUpDate = followUpDate ? new Date(followUpDate) : null;
         if (followUpNotes !== undefined) updateData.followUpNotes = followUpNotes;
 
@@ -635,24 +660,37 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
             const ai = require('../services/aiGateway');
 
 
+            // ── Build specialty exam data context ──
+            let specialtyContext = '';
+            if (visit.specialtyData && typeof visit.specialtyData === 'object') {
+                try {
+                    const { getTemplateForSpecialty, formatSpecialtyDataForPrompt } = require('../config/specialtyTemplates');
+                    const tpl = getTemplateForSpecialty(physician.specialty);
+                    if (tpl) {
+                        specialtyContext = formatSpecialtyDataForPrompt(visit.specialtyData, tpl.key);
+                    }
+                } catch { /* continue without */ }
+            }
+
             const result = await ai.chat({
                 system: `You are a clinical documentation assistant. Your ONLY job is to organize the physician's raw notes into SOAP format. You are a SCRIBE, not a clinician.
 
 CRITICAL RULES:
-1. NEVER add information that is not explicitly stated in the raw notes
+1. NEVER add information that is not explicitly stated in the raw notes or structured exam fields
 2. NEVER suggest differential diagnoses unless the physician mentioned them
 3. NEVER add treatment recommendations (like "smoking cessation advised", "lifestyle modifications", "follow-up appointments") unless the physician explicitly dictated them
 4. NEVER infer or assume clinical findings, assessments, or plans
 5. If the physician only stated a diagnosis, put ONLY that diagnosis in Assessment — do NOT add differentials
 6. If the physician only listed medications given, put ONLY those medications in Plan — do NOT add recommendations
 7. If information for a section is not in the notes, write "(Not documented)"
+8. If specialty-specific structured exam data is provided, incorporate it into the OBJECTIVE section in a well-organized format
 
 Output format — use these EXACT section headers:
 SUBJECTIVE:
 (ONLY symptoms, history, and complaints the physician mentioned)
 
 OBJECTIVE:
-(ONLY physical exam findings and test results the physician mentioned. If none mentioned, write "(Not documented)")
+(ONLY physical exam findings and test results the physician mentioned. Include any structured specialty exam data provided below. Organize specialty data clearly with headings.)
 
 ASSESSMENT:
 (ONLY the diagnosis or clinical impression the physician stated. Include ICD-10 code if you can identify it from the stated diagnosis. Do NOT add differentials unless the physician mentioned them.)
@@ -664,7 +702,7 @@ ${patientContext ? `\nPatient context (for reference only — do NOT add anythin
 
 You are transcribing, not practicing medicine. Output ONLY what the physician said.`,
 
-                user: `Chief complaint: ${visit.chiefComplaint || 'Not specified'}\n\nRaw clinical notes:\n${source}`,
+                user: `Chief complaint: ${visit.chiefComplaint || 'Not specified'}\n\nRaw clinical notes:\n${source}${specialtyContext ? `\n\nStructured Specialty Exam Data:\n${specialtyContext}` : ''}`,
                 temperature: 0.2,
                 maxTokens: enhance ? 3000 : 2000,
                 metadata: { agent: enhance ? 'soap_enhanced' : 'soap', visitId: id, userId },
