@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Calendar, Clock, ChevronLeft, ChevronRight, CheckCircle, MapPin, Stethoscope, ArrowLeft, Check } from 'lucide-react';
+import { Calendar, Clock, ChevronLeft, ChevronRight, CheckCircle, MapPin, Stethoscope, ArrowLeft, Check, Building2 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import toast from '../utils/toast';
@@ -17,6 +17,10 @@ const DoctorSchedulePage = () => {
     const [selectedSlot, setSelectedSlot] = useState(null);
     const [reason, setReason] = useState('');
     const [booking, setBooking] = useState(false);
+    const [selectedClinicId, setSelectedClinicId] = useState(null);
+
+    const clinics = doctor?.clinics || [];
+    const selectedClinic = clinics.find(c => c.id === selectedClinicId) || clinics[0] || null;
 
     // Get the 7 dates for the current week view
     const getWeekDates = useCallback(() => {
@@ -36,14 +40,20 @@ const DoctorSchedulePage = () => {
             try {
                 const res = await api.get('/newsfeed/discover-doctors?q=');
                 const doc = res.data.find(d => d.id === id);
-                if (doc) setDoctor(doc);
+                if (doc) {
+                    setDoctor(doc);
+                    // Auto-select first clinic
+                    if (doc.clinics?.length > 0 && !selectedClinicId) {
+                        setSelectedClinicId(doc.clinics[0].id);
+                    }
+                }
             } catch {} finally { setLoading(false); }
         })();
     }, [id]);
 
-    // Load availability for the visible week
+    // Load availability for the visible week — filtered by selected clinic
     useEffect(() => {
-        if (!id) return;
+        if (!id || !selectedClinicId) return;
         const dates = getWeekDates();
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -54,20 +64,26 @@ const DoctorSchedulePage = () => {
                 if (d < today) return; // Skip past dates
                 const dateStr = d.toISOString().split('T')[0];
                 try {
-                    const res = await api.get(`/appointments/available?physicianUserId=${id}&date=${dateStr}`);
+                    const res = await api.get(`/appointments/available?physicianUserId=${id}&clinicId=${selectedClinicId}&date=${dateStr}`);
                     results[dateStr] = res.data;
                 } catch { results[dateStr] = []; }
             }));
             setSlotsByDate(results);
         })();
-    }, [id, weekOffset, getWeekDates]);
+    }, [id, weekOffset, getWeekDates, selectedClinicId]);
+
+    // When clinic changes, clear selected slot
+    const handleClinicChange = (clinicId) => {
+        setSelectedClinicId(clinicId);
+        setSelectedSlot(null);
+    };
 
     const handleBook = async () => {
         if (!selectedSlot) return;
         setBooking(true);
         try {
             await api.post('/appointments', {
-                clinicId: selectedSlot.clinicId,
+                clinicId: selectedSlot.clinicId || selectedClinicId,
                 physicianUserId: id,
                 appointmentDate: selectedSlot.date,
                 startTime: selectedSlot.startTime,
@@ -103,7 +119,7 @@ const DoctorSchedulePage = () => {
             </button>
 
             {/* Doctor info header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 20, borderRadius: 14, backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', marginBottom: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 20, borderRadius: 14, backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', marginBottom: 16 }}>
                 <div style={{ width: 52, height: 52, borderRadius: 14, background: 'linear-gradient(135deg, #E0AA3E, #c4922e)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '1.3rem', fontWeight: 700, flexShrink: 0 }}>
                     {doctor.displayName?.charAt(0) || 'D'}
                 </div>
@@ -112,13 +128,45 @@ const DoctorSchedulePage = () => {
                         {doctor.displayName} {doctor.verified && <CheckCircle size={16} color="#22c55e" />}
                     </div>
                     <div style={{ fontSize: '0.85rem', color: '#E0AA3E', fontWeight: 600 }}>{doctor.specialty}</div>
-                    {doctor.city && <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 3, marginTop: 2 }}><MapPin size={12} /> {doctor.city}{doctor.clinicName ? ` · ${doctor.clinicName}` : ''}</div>}
+                    {selectedClinic && <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 3, marginTop: 2 }}><MapPin size={12} /> {selectedClinic.city || selectedClinic.country}{selectedClinic.name ? ` · ${selectedClinic.name}` : ''}</div>}
                 </div>
                 <div style={{ textAlign: 'right' }}>
                     <Calendar size={20} color="#E0AA3E" />
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>Schedule</div>
                 </div>
             </div>
+
+            {/* Clinic selector — only shown if physician has multiple clinics */}
+            {clinics.length > 1 && (
+                <div style={{ marginBottom: 20 }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <Building2 size={13} /> Select Clinic
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {clinics.map(c => {
+                            const isActive = c.id === selectedClinicId;
+                            return (
+                                <button key={c.id} onClick={() => handleClinicChange(c.id)}
+                                    style={{
+                                        padding: '10px 16px', borderRadius: 10, cursor: 'pointer',
+                                        border: isActive ? '2px solid #E0AA3E' : '1px solid var(--border)',
+                                        background: isActive ? 'rgba(224,170,62,0.1)' : 'var(--bg-surface)',
+                                        color: isActive ? '#E0AA3E' : 'var(--text-primary)',
+                                        fontWeight: 600, fontSize: '0.82rem',
+                                        display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2,
+                                        transition: 'all 0.15s', minWidth: 160
+                                    }}>
+                                    <span>{c.name}</span>
+                                    <span style={{ fontSize: '0.68rem', fontWeight: 400, color: isActive ? 'rgba(224,170,62,0.7)' : 'var(--text-dim)' }}>
+                                        {[c.city, c.country].filter(Boolean).join(', ') || 'No location'}
+                                        {c.address ? ` · ${c.address}` : ''}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {/* Week navigation */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
@@ -207,7 +255,7 @@ const DoctorSchedulePage = () => {
                         <div style={{ padding: '10px 14px', borderRadius: 8, backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)' }}>
                             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginBottom: 2 }}>Clinic</div>
                             <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                {selectedSlot.clinic?.name || 'Clinic'}
+                                {selectedClinic?.name || selectedSlot.clinic?.name || 'Clinic'}
                             </div>
                         </div>
                     </div>
