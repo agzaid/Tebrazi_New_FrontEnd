@@ -56,6 +56,9 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, 
         if (!key) {
             setTemplate(null);
             setSelectedKey('');
+            // Remove __templateKey from specialtyData
+            const { __templateKey, ...rest } = specialtyData || {};
+            onChange(rest);
             return;
         }
         setSelectedKey(key);
@@ -63,11 +66,13 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, 
             const res = await api.get(`/visits/specialty-template/${key}`);
             if (res.data?.template) {
                 setTemplate(res.data.template);
+                // Save __templateKey so the server knows which template is active
+                onChange({ ...specialtyData, __templateKey: key });
             }
         } catch {
             setTemplate(null);
         }
-    }, []);
+    }, [specialtyData, onChange]);
 
     const handleChange = useCallback((key, value) => {
         const next = { ...specialtyData, [key]: value };

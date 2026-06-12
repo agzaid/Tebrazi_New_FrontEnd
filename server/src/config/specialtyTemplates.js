@@ -492,9 +492,29 @@ function formatSpecialtyDataForPrompt(specialtyData, templateKey) {
     return lines.length > 1 ? lines.join('\n') : '';
 }
 
+/**
+ * Build a compact field map string for AI extraction.
+ * Returns e.g.: "va_uncorrected_od: VA Uncorrected (OD), iop_od: IOP (OD) [mmHg], ..."
+ * Used to tell the AI which JSON keys are valid for specialty data extraction.
+ */
+function getFieldMapForPrompt(templateKey) {
+    const template = SPECIALTY_TEMPLATES[templateKey];
+    if (!template) return '';
+    const parts = [];
+    for (const section of template.sections) {
+        for (const field of section.fields) {
+            const unit = field.unit ? ` [${field.unit}]` : '';
+            const type = field.type === 'select' ? ` (options: ${field.options.join(', ')})` : '';
+            parts.push(`  "${field.key}": "${field.label}${unit}${type}"`);
+        }
+    }
+    return `{\n${parts.join(',\n')}\n}`;
+}
+
 module.exports = {
     SPECIALTY_TEMPLATES,
     SPECIALTY_ALIASES,
     getTemplateForSpecialty,
     formatSpecialtyDataForPrompt,
+    getFieldMapForPrompt,
 };

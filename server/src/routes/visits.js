@@ -684,18 +684,52 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
         // ── AI SOAP Generation ──
         try {
             const ai = require('../services/aiGateway');
+            const { getTemplateForSpecialty, formatSpecialtyDataForPrompt, getFieldMapForPrompt, SPECIALTY_TEMPLATES } = require('../config/specialtyTemplates');
 
+            // ── Detect active specialty template ──
+            // Priority: 1) template key stored in specialtyData.__templateKey
+            //           2) physician's profile specialty
+            let activeTemplateKey = null;
+            if (visit.specialtyData?.__templateKey && SPECIALTY_TEMPLATES[visit.specialtyData.__templateKey]) {
+                activeTemplateKey = visit.specialtyData.__templateKey;
+            } else {
+                const matched = getTemplateForSpecialty(physician.specialty);
+                if (matched) activeTemplateKey = matched.key;
+            }
 
-            // ── Build specialty exam data context ──
+            // ── Build specialty exam data context (existing data → SOAP Objective) ──
             let specialtyContext = '';
-            if (visit.specialtyData && typeof visit.specialtyData === 'object') {
+            if (visit.specialtyData && typeof visit.specialtyData === 'object' && activeTemplateKey) {
                 try {
-                    const { getTemplateForSpecialty, formatSpecialtyDataForPrompt } = require('../config/specialtyTemplates');
-                    const tpl = getTemplateForSpecialty(physician.specialty);
-                    if (tpl) {
-                        specialtyContext = formatSpecialtyDataForPrompt(visit.specialtyData, tpl.key);
-                    }
+                    specialtyContext = formatSpecialtyDataForPrompt(visit.specialtyData, activeTemplateKey);
                 } catch { /* continue without */ }
+            }
+
+            // ── Build specialty extraction prompt ──
+            let specialtyExtractionPrompt = '';
+            if (activeTemplateKey) {
+                const fieldMap = getFieldMapForPrompt(activeTemplateKey);
+                if (fieldMap) {
+                    specialtyExtractionPrompt = `
+
+9. SPECIALTY DATA EXTRACTION: The physician is using a ${SPECIALTY_TEMPLATES[activeTemplateKey].label} template. If the raw notes contain any exam findings that match the fields below, extract them into a JSON block. Output ONLY values explicitly mentioned in the notes. Do NOT invent values.
+
+After your SOAP output, add this block:
+##SPECIALTY_DATA##
+{"field_key": "extracted_value", ...}
+##END_SPECIALTY_DATA##
+
+Available fields:
+${fieldMap}
+
+Rules for extraction:
+- Only include fields where the physician explicitly stated a value
+- Use the exact field key names shown above
+- For paired OD/OS fields, map "right" → _od and "left" → _os
+- For number fields, output just the number (no units)
+- For select fields, use one of the provided options exactly
+- If no specialty data is found in the notes, omit the ##SPECIALTY_DATA## block entirely`;
+                }
             }
 
             const result = await ai.chat({
@@ -709,7 +743,7 @@ CRITICAL RULES:
 5. If the physician only stated a diagnosis, put ONLY that diagnosis in Assessment — do NOT add differentials
 6. If the physician only listed medications given, put ONLY those medications in Plan — do NOT add recommendations
 7. If information for a section is not in the notes, write "(Not documented)"
-8. If specialty-specific structured exam data is provided, incorporate it into the OBJECTIVE section in a well-organized format
+8. If specialty-specific structured exam data is provided, incorporate it into the OBJECTIVE section in a well-organized format${specialtyExtractionPrompt}
 
 Output format — use these EXACT section headers:
 SUBJECTIVE:
@@ -735,8 +769,22 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
             });
 
             // ── Parse SOAP sections from AI response ──
-            const text = result.text || '';
+            let text = result.text || '';
             const sections = { subjective: '', objective: '', assessment: '', plan: '' };
+
+            // ── Extract ##SPECIALTY_DATA## block before parsing SOAP ──
+            let extractedSpecialtyData = null;
+            const specDataMatch = text.match(/##SPECIALTY_DATA##\s*([\s\S]*?)\s*##END_SPECIALTY_DATA##/);
+            if (specDataMatch) {
+                try {
+                    extractedSpecialtyData = JSON.parse(specDataMatch[1].trim());
+                    console.log('[Visits] AI extracted specialty data:', Object.keys(extractedSpecialtyData).length, 'fields');
+                } catch (parseErr) {
+                    console.warn('[Visits] Failed to parse specialty data JSON:', parseErr.message);
+                }
+                // Remove the block from text so it doesn't appear in SOAP sections
+                text = text.replace(/##SPECIALTY_DATA##[\s\S]*?##END_SPECIALTY_DATA##/, '').trim();
+            }
 
             // Split by section headers
             const soapRegex = /(?:^|\n)\s*(SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN)\s*:\s*/gi;
@@ -756,14 +804,41 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
                 sections.plan = 'Review AI-generated assessment above and edit as needed.';
             }
 
+            // ── Merge extracted specialty data (only fill empty fields) ──
+            let mergedSpecialtyData = null;
+            if (extractedSpecialtyData && activeTemplateKey) {
+                const existing = (visit.specialtyData && typeof visit.specialtyData === 'object') ? { ...visit.specialtyData } : {};
+                let fieldsAdded = 0;
+                for (const [key, value] of Object.entries(extractedSpecialtyData)) {
+                    // Only fill if field is currently empty and value is non-empty
+                    if (value !== '' && value !== null && value !== undefined) {
+                        const existingVal = existing[key];
+                        if (!existingVal || existingVal === '') {
+                            existing[key] = String(value);
+                            fieldsAdded++;
+                        }
+                    }
+                }
+                if (fieldsAdded > 0) {
+                    existing.__templateKey = activeTemplateKey;
+                    mergedSpecialtyData = existing;
+                    console.log(`[Visits] Merged ${fieldsAdded} specialty fields into visit ${id}`);
+                }
+            }
+
+            const updateData = {
+                subjective: sections.subjective,
+                objective: sections.objective,
+                assessment: sections.assessment,
+                plan: sections.plan,
+            };
+            if (mergedSpecialtyData) {
+                updateData.specialtyData = mergedSpecialtyData;
+            }
+
             const updated = await prisma.visit.update({
                 where: { id },
-                data: {
-                    subjective: sections.subjective,
-                    objective: sections.objective,
-                    assessment: sections.assessment,
-                    plan: sections.plan,
-                }
+                data: updateData
             });
 
             return res.json({
@@ -778,6 +853,9 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
                 aiModel: result.model,
                 enhanced: !!enhance,
                 aiUsage: req.aiUsage || null,
+                // New: specialty data extracted from dictation
+                specialtyData: mergedSpecialtyData || null,
+                specialtyKey: activeTemplateKey || null,
             });
         } catch (aiError) {
             console.error('[Visits] AI SOAP error, using template fallback:', aiError.message);

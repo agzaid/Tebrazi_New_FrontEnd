@@ -212,6 +212,24 @@ const VisitDetailPage = () => {
             });
             setAiProvider(res.data.aiProvider || null);
             setAiModel(res.data.aiModel || null);
+
+            // Auto-populate specialty exam data from dictation
+            if (res.data.specialtyData && typeof res.data.specialtyData === 'object') {
+                setSpecialtyData(prev => {
+                    // Merge: only fill fields that are empty in the current state
+                    const merged = { ...prev };
+                    for (const [key, value] of Object.entries(res.data.specialtyData)) {
+                        if (value && (!merged[key] || merged[key] === '')) {
+                            merged[key] = value;
+                        }
+                    }
+                    return merged;
+                });
+                // Auto-load the specialty template if not already loaded
+                if (res.data.specialtyKey && !requestedSpecialty) {
+                    setRequestedSpecialty(res.data.specialtyKey);
+                }
+            }
         } catch (err) {
             const errMsg = err.response?.data?.message || err.response?.data?.error || 'Failed to generate SOAP';
             setError(errMsg);
