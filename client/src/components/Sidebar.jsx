@@ -9,7 +9,7 @@ import {
     Home, Users, BarChart3, FileText, HelpCircle,
     GraduationCap, X, BookOpen, LayoutDashboard,
     Stethoscope, ClipboardList, Pill, FolderOpen, Package, Target,
-    Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, MessageSquare, BookOpenCheck, Bot, Shield, UserCog, FilePlus
+    Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, MessageSquare, BookOpenCheck, Bot, Shield, UserCog, FilePlus, Sparkles
 } from 'lucide-react';
 import './Sidebar.css';
 
@@ -68,7 +68,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
         // PRACTICE — business management (less frequent)
         { type: 'section', label: t('nav.practice', 'Practice') },
         { id: 'clinics', label: t('nav.myClinics', 'My Clinics'), path: '/clinics', icon: Building2 },
-        { id: 'clinic-analytics', label: t('nav.clinicAnalytics', 'Analytics'), path: '/clinic-analytics', icon: BarChart3 },
+        { id: 'clinic-analytics', label: t('nav.clinicAnalytics', 'Hawi · AI'), path: '/clinic-analytics', icon: Sparkles },
         { id: 'payments', label: t('nav.payments', 'Payments'), path: '/payments', icon: CreditCard },
         { id: 'crm', label: t('nav.crm', 'Patient CRM'), path: '/crm', icon: Target },
         { id: 'inventory', label: t('nav.inventory', 'Inventory'), path: '/inventory', icon: Package },

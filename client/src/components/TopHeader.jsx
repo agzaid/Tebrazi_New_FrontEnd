@@ -8,7 +8,7 @@ import {
     Sun, Moon, Settings, LogOut, User,
     Home, Users, BarChart3, FileText, HelpCircle,
     Stethoscope, ClipboardList, Pill, FolderOpen, Package, Target,
-    Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, BookOpenCheck, Bot, Shield, UserCog
+    Heart, Clock, Building2, Calendar, Video, CreditCard, Newspaper, Bell, Link2, BookOpenCheck, Bot, Shield, UserCog, Sparkles
 } from 'lucide-react';
 import api, { fileUrl } from '../services/api';
 import './TopHeader.css';
@@ -108,7 +108,7 @@ const TopHeader = ({ onOpenSidebar, researchMode }) => {
         { id: 'prescriptions', label: t('nav.prescriptions', 'Prescriptions'), path: '/prescriptions', icon: Pill },
         { id: 'messages', label: t('nav.messages', 'Messages'), path: '/messages', icon: MessageSquare },
         { id: 'clinics', label: t('nav.myClinics', 'My Clinics'), path: '/clinics', icon: Building2 },
-        { id: 'clinic-analytics', label: t('nav.clinicAnalytics', 'Clinic Analytics'), path: '/clinic-analytics', icon: BarChart3 },
+        { id: 'clinic-analytics', label: 'Hawi · AI', path: '/clinic-analytics', icon: Sparkles },
         { id: 'payments', label: t('nav.payments', 'Payments'), path: '/payments', icon: CreditCard },
         { id: 'settings', label: 'Settings', path: '/settings', icon: Settings },
         { id: 'health-profile', label: t('nav.healthProfile', 'Health Profile'), path: '/health-profile', icon: Heart },

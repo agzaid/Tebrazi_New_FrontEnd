@@ -23,7 +23,7 @@
         "visits": "Visits",
         "prescriptions": "Prescriptions",
         "investigations": "Investigations",
-        "clinicAnalytics": "Clinic Analytics",
+        "clinicAnalytics": "Hawi · AI",
         "myClinics": "My Clinics",
         "system": "System",
         "docs": "Documentation",
@@ -123,8 +123,8 @@
         "subtitle": "Your complete health history in one place"
     },
     "analytics": {
-        "title": "Clinic Analytics",
-        "subtitle": "Practice performance at a glance"
+        "title": "Hawi",
+        "subtitle": "Clinic Intelligence"
     },
     "appointments": {
         "title": "Appointments",

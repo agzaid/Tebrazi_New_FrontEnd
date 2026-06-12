@@ -226,8 +226,8 @@ const ClinicAnalyticsPage = () => {
     <div style={{ padding:'2rem', maxWidth:1100, margin:'0 auto' }}>
       <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:4 }}>
         <div>
-          <h1 style={{ fontSize:'1.6rem', fontWeight:700, color:'var(--text-primary)', margin:0 }}>Clinic Analytics</h1>
-          <p style={{ fontSize:'0.875rem', color:'var(--text-muted)', margin:'4px 0 0' }}>Practice performance · {PERIODS.find(p=>p.key===period)?.label}</p>
+          <h1 style={{ fontSize:'1.6rem', fontWeight:700, color:'var(--text-primary)', margin:0, display:'flex', alignItems:'center', gap:10 }}>Hawi <span style={{ fontSize:'0.9rem', fontWeight:400, color:'var(--text-dim)' }}>حاوي</span></h1>
+          <p style={{ fontSize:'0.875rem', color:'var(--text-muted)', margin:'4px 0 0' }}>Clinic Intelligence · {PERIODS.find(p=>p.key===period)?.label}</p>
         </div>
         <button onClick={() => {
           if (activeTab==='overview') exportCSV(monthData.map(m=>({month:m.month,visits:m.visits})), 'visit-trend.csv');
