@@ -268,43 +268,39 @@ const PrescriptionPanel = ({ visitId, prescriptions = [], isPhysician, isComplet
                 </h2>
                 {canEdit && (
                     <div style={{ display: 'flex', gap: '6px' }}>
-                        {/* Import from Plan button — only show if plan has medication-like lines */}
-                        {planText && planText.trim().length > 3 && !showNew && (() => {
-                            const lines = planText.split('\n').filter(l => l.trim().match(/^[-•*]\s*.{3,}/));
-                            if (lines.length === 0) return null;
-                            return (
-                                <button onClick={() => {
-                                    const parsed = lines.map(line => {
-                                        let text = line.replace(/^[-•*]\s*/, '').trim();
-                                        const med = { drugName: '', dosage: '', frequency: '', duration: '', instructions: '', forms: [] };
-                                        // Try to extract duration: "for X days/weeks/months"
-                                        const durMatch = text.match(/\bfor\s+(\d+\s*(?:days?|weeks?|months?|d|w|m))\b/i);
-                                        if (durMatch) { med.duration = durMatch[1]; text = text.replace(durMatch[0], '').trim(); }
-                                        // Try to extract frequency: "once/twice/three times a day", "BID", "TID", etc.
-                                        const freqPatterns = /(\b(?:once|twice|thrice|three times|four times)\s+(?:a\s+)?(?:day|daily)\b|\b(?:BID|TID|QID|OD|BD|TDS|QDS|PRN|HS|AC|PC)\b|\b(?:every\s+\d+\s*(?:hours?|hrs?))\b|\b(?:once|twice)\s+daily\b)/i;
-                                        const freqMatch = text.match(freqPatterns);
-                                        if (freqMatch) { med.frequency = freqMatch[1]; text = text.replace(freqMatch[0], '').trim(); }
-                                        // Try to extract dosage: number + unit (mg, mcg, ml, g, IU, units)
-                                        const doseMatch = text.match(/(\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ml|mL|g|IU|units?|%|tab(?:let)?s?|cap(?:sule)?s?))/i);
-                                        if (doseMatch) { med.dosage = doseMatch[1].trim(); text = text.replace(doseMatch[0], '').trim(); }
-                                        // Clean up remaining text as drug name
-                                        med.drugName = text.replace(/\s+/g, ' ').replace(/[,;]+$/, '').trim();
-                                        return med;
-                                    }).filter(m => m.drugName);
-                                    if (parsed.length > 0) {
-                                        setMedications(parsed);
-                                        setShowNew(true);
+                        {/* Import from Plan button — uses AI to extract medications */}
+                        {planText && planText.trim().length > 10 && !showNew && (
+                            <button onClick={async () => {
+                                setShowNew(true);
+                                setMedications([{ ...emptyMed(), drugName: '⏳ Extracting from Plan...' }]);
+                                try {
+                                    const res = await api.post('/prescriptions/extract-from-plan', { planText });
+                                    if (res.data.medications && res.data.medications.length > 0) {
+                                        setMedications(res.data.medications.map(m => ({
+                                            drugName: m.drugName || '',
+                                            dosage: m.dosage || '',
+                                            frequency: m.frequency || '',
+                                            duration: m.duration || '',
+                                            instructions: m.instructions || '',
+                                            forms: [],
+                                        })));
+                                    } else {
+                                        setMedications([emptyMed()]);
+                                        setError('No medications found in the Plan text');
                                     }
-                                }} style={{
-                                    display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px',
-                                    borderRadius: '8px', border: '1px solid rgba(168,85,247,0.3)',
-                                    backgroundColor: 'rgba(168,85,247,0.06)', color: '#a855f7',
-                                    fontSize: '0.78rem', fontWeight: '600', cursor: 'pointer'
-                                }}>
-                                    <FileSignature size={14} /> Import from Plan ({lines.length})
-                                </button>
-                            );
-                        })()}
+                                } catch {
+                                    setMedications([emptyMed()]);
+                                    setError('Failed to extract medications from Plan');
+                                }
+                            }} style={{
+                                display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px',
+                                borderRadius: '8px', border: '1px solid rgba(168,85,247,0.3)',
+                                backgroundColor: 'rgba(168,85,247,0.06)', color: '#a855f7',
+                                fontSize: '0.78rem', fontWeight: '600', cursor: 'pointer'
+                            }}>
+                                <FileSignature size={14} /> Import from Plan
+                            </button>
+                        )}
                         <button onClick={() => setShowNew(!showNew)} style={{
                             display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px',
                             borderRadius: '8px', border: 'none',

@@ -983,4 +983,81 @@ Example output: [{"drugName":"Amoxicillin","dosage":"500mg","frequency":"Three t
     }
 });
 
+// ============================================================================
+// EXTRACT PRESCRIPTIONS FROM PLAN TEXT (AI-powered)
+// ============================================================================
+
+/**
+ * POST /api/prescriptions/extract-from-plan
+ * Extracts structured medication data from the SOAP Plan section text.
+ * Body: { planText: string }
+ * Returns: { medications: [{drugName, dosage, frequency, duration, instructions}] }
+ */
+router.post('/extract-from-plan', async (req, res) => {
+    try {
+        const { planText } = req.body;
+        if (!planText || planText.trim().length < 5) {
+            return res.status(400).json({ error: 'Plan text is required' });
+        }
+
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId: req.user.id } });
+        if (!physician) {
+            return res.status(403).json({ error: 'Only physicians can extract prescriptions' });
+        }
+
+        const ai = require('../services/aiGateway');
+
+        const result = await ai.chat({
+            system: `You are a prescription parser. Given the PLAN section of a SOAP note, extract ONLY the medications mentioned. Return a JSON array of medication objects.
+
+For each medication, extract:
+- drugName: The drug name (required)
+- dosage: Dose amount and form (e.g., "500mg", "10mg tablet")
+- frequency: How often (e.g., "Once daily", "Twice daily", "Three times daily", "Every 8 hours")
+- duration: Treatment duration (e.g., "7 days", "30 days", "2 weeks", "ongoing")
+- instructions: Special instructions (e.g., "Take with food", "Before bedtime", "On empty stomach")
+
+Rules:
+- Extract ONLY medications (drugs, drops, injections, etc.). Skip non-medication items (referrals, follow-ups, lifestyle advice).
+- If a field is not mentioned, set it to an empty string "".
+- Normalize drug names to proper capitalization.
+- Normalize frequency to standard phrases (e.g., "once a day" → "Once daily", "BID" → "Twice daily", "TID" → "Three times daily", "QID" → "Four times daily").
+- Return ONLY a JSON array. No markdown, no explanation, no code fences.
+- If no medications found, return an empty array [].`,
+
+            user: planText,
+            temperature: 0.1,
+            maxTokens: 1000,
+            useCache: false,
+            metadata: { agent: 'specialty_extract', userId: req.user.id },
+        });
+
+        let medications = [];
+        try {
+            const jsonMatch = result.text.match(/\[[\s\S]*\]/);
+            if (jsonMatch) {
+                medications = JSON.parse(jsonMatch[0]);
+                if (!Array.isArray(medications)) medications = [];
+                medications = medications
+                    .filter(m => m && m.drugName)
+                    .map(m => ({
+                        drugName: String(m.drugName || '').trim(),
+                        dosage: String(m.dosage || '').trim(),
+                        frequency: String(m.frequency || '').trim(),
+                        duration: String(m.duration || '').trim(),
+                        instructions: String(m.instructions || '').trim(),
+                    }));
+            }
+        } catch (parseErr) {
+            console.error('[Rx Extract] Failed to parse AI response:', result.text?.slice(0, 200));
+        }
+
+        console.log(`[Rx Extract] Extracted ${medications.length} medications from plan text`);
+        return res.json({ medications });
+    } catch (error) {
+        console.error('[Rx Extract] Error:', error);
+        return res.status(500).json({ error: 'Failed to extract medications' });
+    }
+});
+
 module.exports = router;
