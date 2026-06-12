@@ -362,7 +362,7 @@ router.put('/:id/pay', async (req, res) => {
             const { createNotification } = require('../services/notificationService');
             await createNotification({
                 userId: payment.patientUserId,
-                type: 'SYSTEM',
+                type: 'PAYMENT_RECEIVED',
                 title: 'Payment Received',
                 message: `Payment of ${payment.currency} ${payment.amount} has been processed. Invoice: ${invoiceNumber}`,
                 data: { paymentId: id, invoiceNumber },
@@ -413,7 +413,7 @@ router.put('/:id/refund', async (req, res) => {
             const { createNotification } = require('../services/notificationService');
             await createNotification({
                 userId: payment.patientUserId,
-                type: 'SYSTEM',
+                type: 'PAYMENT_REFUNDED',
                 title: 'Payment Refunded',
                 message: `Your payment of ${payment.currency} ${payment.amount} has been refunded.${reason ? ' Reason: ' + reason : ''}`,
                 data: { paymentId: id },

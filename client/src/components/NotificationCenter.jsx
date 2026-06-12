@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Check, CheckCheck, Calendar, MessageSquare, Pill, FileText, UserPlus, UserCheck, Zap, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, Calendar, MessageSquare, Pill, FileText, UserPlus, UserCheck, Zap, X, CreditCard } from 'lucide-react';
 import api from '../services/api';
 
 const TYPE_CONFIG = {
@@ -26,6 +26,8 @@ const TYPE_CONFIG = {
     FAMILY_HEALTH_ALERT: { icon: Bell, color: '#ec4899', label: 'Family' },
     PATIENT_ARRIVED: { icon: UserCheck, color: '#22c55e', label: 'Arrived' },
     INTAKE_NOTE_READY: { icon: FileText, color: '#f59e0b', label: 'Intake' },
+    PAYMENT_RECEIVED: { icon: CreditCard, color: '#22c55e', label: 'Payment' },
+    PAYMENT_REFUNDED: { icon: CreditCard, color: '#f59e0b', label: 'Refund' },
     SYSTEM: { icon: Bell, color: '#64748b', label: 'System' },
 };
 
@@ -104,7 +106,15 @@ const NotificationCenter = () => {
             case 'FAMILY_HEALTH_ALERT':
                 goTo('/family');
                 break;
+            case 'PAYMENT_RECEIVED':
+            case 'PAYMENT_REFUNDED':
+                goTo('/payments');
+                break;
             default:
+                // Fallback: check title for legacy 'SYSTEM' type payment notifications
+                if (n.title && /payment/i.test(n.title)) {
+                    goTo('/payments');
+                }
                 break;
         }
     };
