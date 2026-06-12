@@ -174,17 +174,13 @@ const VisitsPage = () => {
     }, [isPhysician]);
 
     const loadNewVisitData = async () => {
-        try {
-            const [clinicRes, connRes, cpRes] = await Promise.all([
-                api.get('/clinics'),
-                api.get('/connections?status=ACCEPTED'),
-                api.get('/connections/clinic-patients')
-            ]);
-            setClinics(clinicRes.data);
+        // Fetch independently so one failure doesn't block the others
+        api.get('/clinics').then(r => setClinics(r.data || [])).catch(() => setClinics([]));
+        api.get('/connections?status=ACCEPTED').then(r => {
             // Deduplicate connections by patient user ID
             const seen = new Set();
             const uniquePatients = [];
-            (connRes.data || []).forEach(c => {
+            (r.data || []).forEach(c => {
                 const uid = c.patientUser?.id || c.patientUserId;
                 if (uid && !seen.has(uid)) {
                     seen.add(uid);
@@ -198,8 +194,8 @@ const VisitsPage = () => {
                 }
             });
             setPatients(uniquePatients);
-            setClinicPatients(cpRes.data || []);
-        } catch { setError('Failed to load data'); }
+        }).catch(() => setPatients([]));
+        api.get('/connections/clinic-patients').then(r => setClinicPatients(r.data || [])).catch(() => setClinicPatients([]));
     };
 
     const handleShowNew = () => {
