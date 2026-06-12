@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ChevronDown, ChevronUp, Microscope } from 'lucide-react';
+import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
 import api from '../services/api';
 
 /**
@@ -13,19 +13,45 @@ import api from '../services/api';
  */
 const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }) => {
     const [template, setTemplate] = useState(null);
+    const [allTemplates, setAllTemplates] = useState([]);
     const [loading, setLoading] = useState(true);
     const [collapsed, setCollapsed] = useState({});
+    const [selectedKey, setSelectedKey] = useState('');
 
-    // Fetch template once
+    // Fetch template + all available templates
     useEffect(() => {
         if (!isPhysician) { setLoading(false); return; }
         api.get('/visits/specialty-template')
             .then(res => {
-                setTemplate(res.data?.template || null);
+                const matched = res.data?.template || null;
+                const all = res.data?.allTemplates || [];
+                setAllTemplates(all);
+                if (matched) {
+                    setTemplate(matched);
+                    setSelectedKey(matched.key);
+                }
             })
             .catch(() => {})
             .finally(() => setLoading(false));
     }, [isPhysician]);
+
+    // Switch specialty template
+    const handleSwitchTemplate = useCallback(async (key) => {
+        if (!key) {
+            setTemplate(null);
+            setSelectedKey('');
+            return;
+        }
+        setSelectedKey(key);
+        try {
+            const res = await api.get(`/visits/specialty-template/${key}`);
+            if (res.data?.template) {
+                setTemplate(res.data.template);
+            }
+        } catch {
+            setTemplate(null);
+        }
+    }, []);
 
     const handleChange = useCallback((key, value) => {
         const next = { ...specialtyData, [key]: value };
@@ -36,9 +62,9 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }
         setCollapsed(prev => ({ ...prev, [title]: !prev[title] }));
     };
 
-    if (!isPhysician || loading || !template) return null;
+    if (!isPhysician || loading) return null;
 
-    // Check if any data has been filled
+    // Show the card even without auto-match — physician can pick from dropdown
     const hasData = specialtyData && Object.values(specialtyData).some(v => v !== '' && v !== null && v !== undefined);
 
     return (
@@ -46,16 +72,17 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }
             backgroundColor: 'var(--bg-surface)', borderRadius: '12px',
             border: '1px solid var(--border)', padding: '24px', marginBottom: '20px'
         }}>
+            {/* Header with picker */}
             <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                marginBottom: '16px'
+                marginBottom: template ? '16px' : 0, flexWrap: 'wrap', gap: '8px'
             }}>
                 <h2 style={{
                     margin: 0, fontSize: '1.05rem', fontWeight: '600',
                     color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px'
                 }}>
-                    <span style={{ fontSize: '1.15rem' }}>{template.icon}</span>
-                    {template.label}
+                    <span style={{ fontSize: '1.15rem' }}>{template?.icon || '📋'}</span>
+                    {template?.label || 'Specialty Exam'}
                     {hasData && (
                         <span style={{
                             fontSize: '0.62rem', padding: '2px 8px', borderRadius: '10px',
@@ -64,9 +91,44 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }
                         }}>HAS DATA</span>
                     )}
                 </h2>
+
+                {/* Specialty picker */}
+                {!isCompleted && allTemplates.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <select
+                            value={selectedKey}
+                            onChange={(e) => handleSwitchTemplate(e.target.value)}
+                            style={{
+                                padding: '6px 10px', borderRadius: '8px',
+                                border: '1px solid var(--border)',
+                                backgroundColor: 'var(--bg-input)',
+                                color: 'var(--text-primary)',
+                                fontSize: '0.78rem', fontWeight: 600,
+                                outline: 'none', cursor: 'pointer',
+                                appearance: 'auto'
+                            }}
+                        >
+                            <option value="">— Select Specialty —</option>
+                            {allTemplates.map(t => (
+                                <option key={t.key} value={t.key}>{t.icon} {t.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                )}
             </div>
 
-            {template.sections.map((section, si) => {
+            {/* No template selected */}
+            {!template && (
+                <div style={{
+                    textAlign: 'center', padding: '20px',
+                    color: 'var(--text-dim)', fontSize: '0.85rem'
+                }}>
+                    Select a specialty above to load structured exam fields
+                </div>
+            )}
+
+            {/* Template sections */}
+            {template && template.sections.map((section, si) => {
                 const isCollapsed = collapsed[section.title];
                 const sectionHasData = section.fields.some(f =>
                     specialtyData?.[f.key] !== '' && specialtyData?.[f.key] !== null && specialtyData?.[f.key] !== undefined
@@ -149,8 +211,8 @@ const FieldRenderer = ({ field, value, onChange, readOnly }) => {
     };
 
     // OD/OS visual indicator
-    const isOD = field.key.endsWith('_od') || field.key.includes('_r');
-    const isOS = field.key.endsWith('_os') || field.key.includes('_l');
+    const isOD = field.key.endsWith('_od') || field.key.endsWith('_r');
+    const isOS = field.key.endsWith('_os') || field.key.endsWith('_l');
     const sideColor = isOD ? '#3b82f6' : isOS ? '#22c55e' : null;
 
     if (readOnly) {

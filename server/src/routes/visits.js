@@ -47,14 +47,40 @@ router.get('/specialty-template', async (req, res) => {
     try {
         const userId = req.user.id;
         const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
-        if (!physician) return res.json({ template: null });
+        if (!physician) return res.json({ template: null, allTemplates: [] });
 
-        const { getTemplateForSpecialty } = require('../config/specialtyTemplates');
-        const template = getTemplateForSpecialty(physician.specialty);
-        return res.json({ template: template || null, specialty: physician.specialty });
+        const { getTemplateForSpecialty, SPECIALTY_TEMPLATES } = require('../config/specialtyTemplates');
+        const matched = getTemplateForSpecialty(physician.specialty);
+
+        // Return all template summaries for the picker dropdown
+        const allTemplates = Object.values(SPECIALTY_TEMPLATES).map(t => ({
+            key: t.key, label: t.label, icon: t.icon
+        }));
+
+        return res.json({
+            template: matched || null,
+            specialty: physician.specialty,
+            allTemplates
+        });
     } catch (error) {
         console.error('[Visits] Specialty template error:', error);
         return res.status(500).json({ error: 'Failed to load specialty template' });
+    }
+});
+
+/**
+ * GET /api/visits/specialty-template/:key
+ * Returns the full template definition for a specific specialty key.
+ */
+router.get('/specialty-template/:key', async (req, res) => {
+    try {
+        const { SPECIALTY_TEMPLATES } = require('../config/specialtyTemplates');
+        const template = SPECIALTY_TEMPLATES[req.params.key];
+        if (!template) return res.status(404).json({ error: 'Template not found' });
+        return res.json({ template });
+    } catch (error) {
+        console.error('[Visits] Specialty template by key error:', error);
+        return res.status(500).json({ error: 'Failed to load template' });
     }
 });
 
