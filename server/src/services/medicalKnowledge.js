@@ -574,6 +574,153 @@ function reconstructAbstract(invertedIndex) {
 }
 
 // ══════════════════════════════════════════════════════════════
+// CDC — Content Services API (Health Topics & Guidelines)
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search CDC Content Services API for health topics, clinical guidelines,
+ * immunization schedules, and public health recommendations.
+ *
+ * @param {string} query - Health topic or clinical question
+ * @param {number} maxResults - Max results (default 3)
+ * @returns {Array<{ source, title, content, url, citation }>}
+ */
+async function searchCDC(query, maxResults = 3) {
+    const cacheKey = `cdc:${query}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        const url = `https://tools.cdc.gov/api/v2/resources/media?q=${encodeURIComponent(query)}&max=${maxResults}&fmt=json`;
+        const res = await fetchWithTimeout(url);
+        if (!res.ok) return [];
+
+        const data = await res.json();
+        const items = data?.results || [];
+
+        const results = items.map(item => {
+            const title = cleanHtml(item.name || item.title || 'CDC Health Topic');
+            const description = cleanHtml(item.description || '');
+            const sourceUrl = item.sourceUrl || item.persistentUrl || 'https://www.cdc.gov/';
+            const datePublished = item.datePublished || item.dateModified || '';
+
+            return {
+                source: 'CDC',
+                title,
+                content: truncate(description, 600),
+                url: sourceUrl,
+                citation: `CDC: ${title}. Centers for Disease Control and Prevention. ${datePublished ? datePublished.substring(0, 10) : ''}`,
+            };
+        }).filter(r => r.content.length > 20);
+
+        setCache(cacheKey, results);
+        return results;
+    } catch (err) {
+        console.error('[MedKnowledge] CDC error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// GUIDELINE ORG SEARCH — AHA, ACC, NICE, WHO, ESC, etc.
+// ══════════════════════════════════════════════════════════════
+
+/**
+ * Search PubMed specifically for guidelines authored by major clinical
+ * organizations: AHA, ACC, NICE, WHO, ESC, ACOG, ADA, IDSA, ASCO, NCCN.
+ *
+ * These organizations don't have their own public APIs, but their guidelines
+ * are published in peer-reviewed journals indexed by PubMed.
+ *
+ * @param {string} question - The clinical question
+ * @param {number} maxResults - Max results (default 4)
+ * @returns {Array<{ source, title, content, url, citation, pmid }>}
+ */
+async function searchGuidelineOrgs(question, maxResults = 4) {
+    const cacheKey = `guideline_orgs:${question}:${maxResults}`;
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+
+    try {
+        // Build a PubMed query targeting major guideline organizations
+        const orgFilter = [
+            '"American Heart Association"[Corporate Author]',
+            '"American College of Cardiology"[Corporate Author]',
+            '"National Institute for Health and Care Excellence"[Corporate Author]',
+            '"World Health Organization"[Corporate Author]',
+            '"European Society of Cardiology"[Corporate Author]',
+            '"American College of Obstetricians and Gynecologists"[Corporate Author]',
+            '"American Diabetes Association"[Corporate Author]',
+            '"Infectious Diseases Society of America"[Corporate Author]',
+            '"American Society of Clinical Oncology"[Corporate Author]',
+            '"American Academy of Pediatrics"[Corporate Author]',
+            '"Centers for Disease Control and Prevention"[Corporate Author]',
+            '"U.S. Preventive Services Task Force"[Corporate Author]',
+        ].join(' OR ');
+
+        const pubmedQuery = `(${question}) AND (${orgFilter})`;
+
+        const searchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(pubmedQuery)}&retmax=${maxResults}&sort=relevance&retmode=json`;
+        const searchRes = await fetchWithTimeout(searchUrl);
+        if (!searchRes.ok) return [];
+
+        const searchData = await searchRes.json();
+        const pmids = searchData?.esearchresult?.idlist || [];
+        if (pmids.length === 0) return [];
+
+        const fetchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=${pmids.join(',')}&rettype=abstract&retmode=xml`;
+        const fetchRes = await fetchWithTimeout(fetchUrl, {}, 10000);
+        if (!fetchRes.ok) return [];
+
+        const xml = await fetchRes.text();
+        const articles = [];
+        const articleBlocks = xml.split('<PubmedArticle>').slice(1);
+
+        for (const block of articleBlocks) {
+            const pmid = extractXml(block, 'PMID');
+            const title = extractXml(block, 'ArticleTitle');
+            const abstractText = extractAllXml(block, 'AbstractText');
+            const journal = extractXml(block, 'Title');
+            const year = extractXml(block, 'Year');
+            const authorLast = extractXml(block, 'LastName');
+
+            // Try to identify the guideline org from the corporate author
+            const corpAuthorMatch = block.match(/<CollectiveName>([^<]+)<\/CollectiveName>/i);
+            const corpAuthor = corpAuthorMatch ? corpAuthorMatch[1] : '';
+
+            let orgLabel = 'Guideline Org';
+            if (/heart association/i.test(corpAuthor)) orgLabel = 'AHA';
+            else if (/college of cardiology/i.test(corpAuthor)) orgLabel = 'ACC';
+            else if (/health and care excellence|nice/i.test(corpAuthor)) orgLabel = 'NICE';
+            else if (/world health/i.test(corpAuthor)) orgLabel = 'WHO';
+            else if (/european.*cardiology/i.test(corpAuthor)) orgLabel = 'ESC';
+            else if (/obstetricians|acog/i.test(corpAuthor)) orgLabel = 'ACOG';
+            else if (/diabetes association/i.test(corpAuthor)) orgLabel = 'ADA';
+            else if (/infectious diseases/i.test(corpAuthor)) orgLabel = 'IDSA';
+            else if (/clinical oncology/i.test(corpAuthor)) orgLabel = 'ASCO';
+            else if (/pediatrics/i.test(corpAuthor)) orgLabel = 'AAP';
+            else if (/centers for disease|cdc/i.test(corpAuthor)) orgLabel = 'CDC';
+            else if (/preventive services/i.test(corpAuthor)) orgLabel = 'USPSTF';
+
+            articles.push({
+                source: `${orgLabel} Guideline`,
+                pmid,
+                title: cleanHtml(title),
+                content: truncate(cleanHtml(abstractText), 600),
+                url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+                citation: `${corpAuthor || authorLast || 'Unknown'} et al. ${cleanHtml(journal)}. ${year || ''}. PMID: ${pmid}`,
+            });
+        }
+
+        setCache(cacheKey, articles);
+        return articles;
+    } catch (err) {
+        console.error('[MedKnowledge] Guideline Org search error:', err.message);
+        return [];
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
 // SMART QUERY ROUTER
 // ══════════════════════════════════════════════════════════════
 
@@ -608,7 +755,7 @@ async function gatherEvidence(question) {
         : [searchPubMed(question, 5)];
 
     // Run all queries in parallel
-    const [pubmedResults, fda, fda2, rxnorm, rxnorm2, trials, europepmc, medlineplus, bookshelf, dailymed, dailymed2, openalex] = await Promise.all([
+    const [pubmedResults, fda, fda2, rxnorm, rxnorm2, trials, europepmc, medlineplus, bookshelf, dailymed, dailymed2, openalex, cdc, guidelineOrgs] = await Promise.all([
         // PubMed — merge dual searches for guidelines
         Promise.all(pubmedPromises).then(results => {
             const merged = results.flat();
@@ -642,6 +789,10 @@ async function gatherEvidence(question) {
         isDrugRelated && secondaryDrug ? searchDailyMed(secondaryDrug) : Promise.resolve([]),
         // OpenAlex — always query for high-impact landmark papers
         searchOpenAlex(question, 3),
+        // CDC — health topics, immunization, public health (condition/guideline queries)
+        isConditionRelated || isGuidelineRelated ? searchCDC(question, 3) : Promise.resolve([]),
+        // Guideline Org Search — AHA, ACC, NICE, WHO, ESC, etc. (guideline queries)
+        isGuidelineRelated ? searchGuidelineOrgs(question, 4) : Promise.resolve([]),
     ]);
 
     return {
@@ -654,6 +805,8 @@ async function gatherEvidence(question) {
         bookshelf,
         dailymed: [...dailymed, ...dailymed2],
         openalex,
+        cdc,
+        guidelineOrgs,
     };
 }
 
@@ -933,5 +1086,7 @@ module.exports = {
     searchBookshelf,
     searchDailyMed,
     searchOpenAlex,
+    searchCDC,
+    searchGuidelineOrgs,
     gatherEvidence,
 };

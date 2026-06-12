@@ -70,6 +70,8 @@ router.post('/ask', aiUsageCheck('clinical_reference'), async (req, res) => {
             ...(evidence.bookshelf || []),
             ...(evidence.dailymed || []),
             ...(evidence.openalex || []),
+            ...(evidence.cdc || []),
+            ...(evidence.guidelineOrgs || []),
         ];
 
         // Deduplicate by PMID, DOI, or normalized title
@@ -225,6 +227,8 @@ ${hasGoodEvidence ? `EVIDENCE FROM MEDICAL DATABASES:\n${evidenceText}` : `LIMIT
         if ((evidence.bookshelf || []).length > 0) sourceSummary.push({ name: 'NCBI Bookshelf', count: evidence.bookshelf.length, icon: '📖' });
         if ((evidence.dailymed || []).length > 0) sourceSummary.push({ name: 'DailyMed', count: evidence.dailymed.length, icon: '💉' });
         if ((evidence.openalex || []).length > 0) sourceSummary.push({ name: 'OpenAlex', count: evidence.openalex.length, icon: '🏆' });
+        if ((evidence.cdc || []).length > 0) sourceSummary.push({ name: 'CDC', count: evidence.cdc.length, icon: '🛡️' });
+        if ((evidence.guidelineOrgs || []).length > 0) sourceSummary.push({ name: 'AHA/ACC/NICE/WHO', count: evidence.guidelineOrgs.length, icon: '📋' });
 
         return res.json({
             answer: aiResult.text,
@@ -276,6 +280,8 @@ router.get('/sources', async (req, res) => {
         { name: 'NCBI Bookshelf', provider: 'NIH / NLM', description: 'StatPearls & free medical reference textbooks', icon: '📖', status },
         { name: 'DailyMed', provider: 'NLM', description: 'Structured product labels — active ingredients, dosage forms, routes', icon: '💉', status },
         { name: 'OpenAlex', provider: 'OurResearch', description: 'Most-cited landmark papers sorted by impact', icon: '🏆', status },
+        { name: 'CDC', provider: 'U.S. CDC', description: 'Health topics, immunization schedules, public health guidelines', icon: '🛡️', status },
+        { name: 'AHA/ACC/NICE/WHO', provider: 'Multiple', description: 'Official guidelines from AHA, ACC, NICE, WHO, ESC, ADA, IDSA', icon: '📋', status },
     ];
     return res.json({ sources });
 });

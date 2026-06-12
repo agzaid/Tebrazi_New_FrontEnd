@@ -80,7 +80,7 @@ const ClinicalReferencePage = () => {
                     <div style={S.headerIcon}><BookOpen size={24} color="#E0AA3E" /></div>
                     <div>
                         <h1 style={S.title}>Ask Razi</h1>
-                        <p style={S.subtitle}>Evidence-based answers from 9 medical databases</p>
+                        <p style={S.subtitle}>Evidence-based answers from 11 medical databases</p>
                     </div>
                 </div>
 
