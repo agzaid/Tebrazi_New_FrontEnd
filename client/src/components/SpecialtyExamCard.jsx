@@ -93,7 +93,7 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }
                 </h2>
 
                 {/* Specialty picker */}
-                {!isCompleted && allTemplates.length > 0 && (
+                {allTemplates.length > 0 && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <select
                             value={selectedKey}
