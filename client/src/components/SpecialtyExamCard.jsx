@@ -6,12 +6,15 @@ import api from '../services/api';
  * SpecialtyExamCard — Renders specialty-specific structured exam fields
  *
  * Props:
- *   specialtyData    — current values { key: value }
- *   onChange          — (newData) => void — parent syncs to autosave
- *   isCompleted      — read-only mode
- *   isPhysician      — only physicians see this
+ *   specialtyData                — current values { key: value }
+ *   onChange                     — (newData) => void — parent syncs to autosave
+ *   isCompleted                  — read-only mode
+ *   isPhysician                  — only physicians see this
+ *   requestedSpecialty           — specialty key requested from template picker
+ *   onRequestedSpecialtyHandled  — callback after handling the request
  */
-const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }) => {
+const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, requestedSpecialty, onRequestedSpecialtyHandled }) => {
+    const cardRef = React.useRef(null);
     const [template, setTemplate] = useState(null);
     const [allTemplates, setAllTemplates] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -34,6 +37,19 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }
             .catch(() => {})
             .finally(() => setLoading(false));
     }, [isPhysician]);
+
+    // Handle external specialty request (from template picker)
+    useEffect(() => {
+        if (requestedSpecialty && requestedSpecialty !== selectedKey) {
+            handleSwitchTemplate(requestedSpecialty).then(() => {
+                if (onRequestedSpecialtyHandled) onRequestedSpecialtyHandled();
+                // Scroll card into view
+                setTimeout(() => {
+                    cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 200);
+            });
+        }
+    }, [requestedSpecialty]);
 
     // Switch specialty template
     const handleSwitchTemplate = useCallback(async (key) => {
@@ -68,7 +84,7 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician }
     const hasData = specialtyData && Object.values(specialtyData).some(v => v !== '' && v !== null && v !== undefined);
 
     return (
-        <div style={{
+        <div ref={cardRef} style={{
             backgroundColor: 'var(--bg-surface)', borderRadius: '12px',
             border: '1px solid var(--border)', padding: '24px', marginBottom: '20px'
         }}>

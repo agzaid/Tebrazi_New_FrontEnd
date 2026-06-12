@@ -80,6 +80,7 @@ const VisitDetailPage = () => {
 
     // Specialty-specific exam data
     const [specialtyData, setSpecialtyData] = useState({});
+    const [requestedSpecialty, setRequestedSpecialty] = useState(null);
 
     // M2.2 — Post-visit patient feedback
     const [patientFeedback, setPatientFeedback] = useState('');
@@ -539,6 +540,8 @@ const VisitDetailPage = () => {
                 onChange={setSpecialtyData}
                 isCompleted={isCompleted}
                 isPhysician={isPhysician}
+                requestedSpecialty={requestedSpecialty}
+                onRequestedSpecialtyHandled={() => setRequestedSpecialty(null)}
             />
 
             {/* SOAP Notes */}
@@ -1215,6 +1218,10 @@ const VisitDetailPage = () => {
                 isOpen={showTemplatePicker}
                 onClose={() => setShowTemplatePicker(false)}
                 onSelect={handleApplyTemplate}
+                onSelectSpecialty={(key) => {
+                    setRequestedSpecialty(key);
+                    setShowTemplatePicker(false);
+                }}
             />
             <VisitTemplatePicker
                 isOpen={showSaveAsTemplate}

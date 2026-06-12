@@ -19,15 +19,17 @@ const SOAP_FIELDS = [
  * VisitTemplatePicker — Modal to load or save visit templates
  *
  * Props:
- *   isOpen      — Boolean to show/hide modal
- *   onClose     — Callback to close modal
- *   onSelect    — Callback(template) when user picks a template (load mode)
- *   mode        — 'load' (default) or 'save'
- *   visitData   — { chiefComplaint, subjective, objective, assessment, plan } (save mode)
- *   onSaved     — Callback(newTemplate) after save success
+ *   isOpen               — Boolean to show/hide modal
+ *   onClose              — Callback to close modal
+ *   onSelect             — Callback(template) when user picks a SOAP template (load mode)
+ *   onSelectSpecialty     — Callback(specialtyKey) when user picks a specialty exam sheet
+ *   mode                 — 'load' (default) or 'save'
+ *   visitData            — { chiefComplaint, subjective, objective, assessment, plan } (save mode)
+ *   onSaved              — Callback(newTemplate) after save success
  */
-const VisitTemplatePicker = ({ isOpen, onClose, onSelect, mode = 'load', visitData = {}, onSaved }) => {
+const VisitTemplatePicker = ({ isOpen, onClose, onSelect, onSelectSpecialty, mode = 'load', visitData = {}, onSaved }) => {
     const [templates, setTemplates] = useState([]);
+    const [specialtyTemplates, setSpecialtyTemplates] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [previewId, setPreviewId] = useState(null);
@@ -54,8 +56,15 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, mode = 'load', visitDa
         setSaveSpecialty('');
 
         if (mode === 'load' || mode === 'save') {
-            api.get('/templates/visits')
-                .then(res => setTemplates(res.data || []))
+            const promises = [api.get('/templates/visits').catch(() => ({ data: [] }))];
+            if (mode === 'load') {
+                promises.push(api.get('/visits/specialty-template').catch(() => ({ data: { allTemplates: [] } })));
+            }
+            Promise.all(promises)
+                .then(([tplRes, specRes]) => {
+                    setTemplates(tplRes.data || []);
+                    if (specRes?.data?.allTemplates) setSpecialtyTemplates(specRes.data.allTemplates);
+                })
                 .catch(() => setError('Failed to load templates'))
                 .finally(() => setLoading(false));
         } else {
@@ -325,11 +334,71 @@ const VisitTemplatePicker = ({ isOpen, onClose, onSelect, mode = 'load', visitDa
                                 }}>{error}</div>
                             )}
 
+                            {/* ── Specialty Exam Sheets ── */}
+                            {specialtyTemplates.length > 0 && (!searchQuery || specialtyTemplates.some(s => s.label.toLowerCase().includes(searchQuery.toLowerCase()))) && (
+                                <div style={{ marginBottom: '20px' }}>
+                                    <div style={{
+                                        fontSize: '0.72rem', fontWeight: '700', color: '#E0AA3E',
+                                        textTransform: 'uppercase', letterSpacing: '0.6px',
+                                        marginBottom: '10px', padding: '0 4px',
+                                        display: 'flex', alignItems: 'center', gap: '6px'
+                                    }}>
+                                        📋 Specialty Exam Sheets
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(155px, 1fr))', gap: '8px' }}>
+                                        {specialtyTemplates
+                                            .filter(s => !searchQuery || s.label.toLowerCase().includes(searchQuery.toLowerCase()))
+                                            .map(s => (
+                                            <button
+                                                key={s.key}
+                                                onClick={() => {
+                                                    if (onSelectSpecialty) onSelectSpecialty(s.key);
+                                                    onClose();
+                                                }}
+                                                style={{
+                                                    display: 'flex', alignItems: 'center', gap: '8px',
+                                                    padding: '12px 14px', borderRadius: '10px',
+                                                    border: '1px solid var(--border)',
+                                                    backgroundColor: 'transparent',
+                                                    cursor: 'pointer', textAlign: 'left',
+                                                    transition: 'all 150ms ease'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    e.currentTarget.style.borderColor = '#E0AA3E';
+                                                    e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.04)';
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    e.currentTarget.style.borderColor = 'var(--border)';
+                                                    e.currentTarget.style.backgroundColor = 'transparent';
+                                                }}
+                                            >
+                                                <span style={{ fontSize: '1.2rem' }}>{s.icon}</span>
+                                                <span style={{
+                                                    fontSize: '0.82rem', fontWeight: '600',
+                                                    color: 'var(--text-primary)', lineHeight: 1.2
+                                                }}>{s.label.replace(' Exam', '').replace(' Review', '')}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* ── Saved SOAP Templates ── */}
+                            {filtered.length > 0 && (
+                                <div style={{
+                                    fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-dim)',
+                                    textTransform: 'uppercase', letterSpacing: '0.6px',
+                                    marginBottom: '10px', padding: '0 4px'
+                                }}>
+                                    💾 Saved SOAP Templates
+                                </div>
+                            )}
+
                             {loading ? (
                                 <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
                                     Loading templates...
                                 </div>
-                            ) : filtered.length === 0 ? (
+                            ) : filtered.length === 0 && specialtyTemplates.length === 0 ? (
                                 <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-dim)' }}>
                                     <LayoutTemplate size={36} style={{ marginBottom: '8px', opacity: 0.3 }} />
                                     <div style={{ fontSize: '0.9rem' }}>
