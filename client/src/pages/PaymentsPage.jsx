@@ -156,16 +156,56 @@ const PaymentsPage = () => {
 
     return (
         <div style={{ padding: '2rem', maxWidth: '1100px', margin: '0 auto' }}>
-            {/* Print-only CSS: hides everything except receipt modal */}
+            {/* Print-only CSS: force white background, hide everything except receipt */}
             <style>{`
                 @media print {
-                    body > *:not([data-print-root]) { display: none !important; }
-                    nav, header, aside, [class*="sidebar"], [class*="Sidebar"] { display: none !important; }
-                    [data-print-root] > *:not(#receipt-print-overlay) { display: none !important; }
-                    #receipt-print-overlay { position: static !important; background: none !important; }
-                    #receipt-print-overlay > div { box-shadow: none !important; border: none !important; width: 80mm !important; margin: 0 auto !important; padding: 10mm 5mm !important; }
+                    /* Force white page */
+                    html, body {
+                        background: #fff !important;
+                        color: #000 !important;
+                        -webkit-print-color-adjust: exact !important;
+                        print-color-adjust: exact !important;
+                    }
+                    /* Hide everything by default */
+                    body > * { visibility: hidden !important; }
+                    /* Hide sidebar, nav, header */
+                    nav, header, aside,
+                    [class*="sidebar"], [class*="Sidebar"],
+                    [class*="topbar"], [class*="Topbar"] { display: none !important; }
+                    /* Show only the receipt overlay */
+                    #receipt-print-overlay,
+                    #receipt-print-overlay * {
+                        visibility: visible !important;
+                    }
+                    #receipt-print-overlay {
+                        position: fixed !important;
+                        inset: 0 !important;
+                        background: #fff !important;
+                        display: flex !important;
+                        align-items: flex-start !important;
+                        justify-content: center !important;
+                        padding-top: 0 !important;
+                        z-index: 99999 !important;
+                    }
+                    #receipt-print-overlay > div {
+                        box-shadow: none !important;
+                        border: none !important;
+                        width: 80mm !important;
+                        margin: 0 auto !important;
+                        padding: 5mm !important;
+                        background: #fff !important;
+                        color: #000 !important;
+                    }
+                    /* Hide buttons inside receipt */
                     #receipt-print-overlay button { display: none !important; }
-                    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                    /* Ensure receipt text is black */
+                    #receipt-print-overlay div,
+                    #receipt-print-overlay span,
+                    #receipt-print-overlay strong {
+                        color: inherit !important;
+                    }
+                    /* Size for thermal receipt */
+                    @page { size: 80mm auto; margin: 0; }
                 }
             `}</style>
             {/* Header */}
