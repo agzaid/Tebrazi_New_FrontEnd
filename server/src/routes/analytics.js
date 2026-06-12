@@ -496,12 +496,13 @@ router.get('/appointments', async (req, res) => {
         if (!physician) return res.json({
             total: 0, confirmed: 0, completed: 0, noShow: 0, cancelled: 0,
             noShowRate: 0, completionRate: 0,
-            peakDays: [], peakHours: [], byMonth: []
+            peakDays: [], peakHours: [], byMonth: [], upcoming: { total: 0, confirmed: 0, pending: 0 }
         });
 
         const { from, to } = parseDateRange(req.query);
         const { clinicId } = req.query;
 
+        // Historical appointments within the selected period
         const appointments = await prisma.appointment.findMany({
             where: {
                 physicianId: physician.id,
@@ -514,6 +515,19 @@ router.get('/appointments', async (req, res) => {
                 startTime: true,
                 createdAt: true
             }
+        });
+
+        // Upcoming appointments (next 30 days from now, regardless of period filter)
+        const now = new Date();
+        const futureEnd = new Date(now); futureEnd.setDate(futureEnd.getDate() + 30); futureEnd.setHours(23, 59, 59, 999);
+        const upcomingAppts = await prisma.appointment.findMany({
+            where: {
+                physicianId: physician.id,
+                appointmentDate: { gte: now, lte: futureEnd },
+                status: { in: ['PENDING', 'CONFIRMED'] },
+                ...(clinicId ? { clinicId } : {})
+            },
+            select: { status: true, appointmentDate: true, startTime: true }
         });
 
         const total = appointments.length;
@@ -546,17 +560,21 @@ router.get('/appointments', async (req, res) => {
             .sort((a, b) => b.count - a.count)
             .slice(0, 8);
 
-        // Monthly trend — bucket in JS
+        // Monthly trend — bucket in JS (extend range to include future months if upcoming exist)
         const buckets = {};
+        const monthEnd = upcomingAppts.length > 0
+            ? new Date(Math.max(to.getTime(), futureEnd.getTime()))
+            : to;
         const cursor = new Date(from.getFullYear(), from.getMonth(), 1);
-        const endMonth = new Date(to.getFullYear(), to.getMonth(), 1);
+        const endMonth = new Date(monthEnd.getFullYear(), monthEnd.getMonth(), 1);
         while (cursor <= endMonth) {
             const key = `${cursor.getFullYear()}-${cursor.getMonth()}`;
             const label = cursor.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
             buckets[key] = { month: label, count: 0 };
             cursor.setMonth(cursor.getMonth() + 1);
         }
-        appointments.forEach(a => {
+        // Count both historical and upcoming in the monthly trend
+        [...appointments, ...upcomingAppts].forEach(a => {
             const d = new Date(a.appointmentDate);
             const key = `${d.getFullYear()}-${d.getMonth()}`;
             if (buckets[key]) buckets[key].count++;
@@ -572,6 +590,10 @@ router.get('/appointments', async (req, res) => {
             ? Math.round((statusCounts.CANCELLED / total) * 100 * 10) / 10
             : 0;
 
+        // Upcoming summary
+        const upcomingConfirmed = upcomingAppts.filter(a => a.status === 'CONFIRMED').length;
+        const upcomingPending = upcomingAppts.filter(a => a.status === 'PENDING').length;
+
         return res.json({
             total,
             pending: statusCounts.PENDING,
@@ -584,7 +606,12 @@ router.get('/appointments', async (req, res) => {
             cancellationRate,
             peakDays,
             peakHours,
-            byMonth: Object.values(buckets)
+            byMonth: Object.values(buckets),
+            upcoming: {
+                total: upcomingAppts.length,
+                confirmed: upcomingConfirmed,
+                pending: upcomingPending,
+            }
         });
     } catch (error) {
         console.error('[Analytics] Appointments error:', error);

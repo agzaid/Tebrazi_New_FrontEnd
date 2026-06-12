@@ -286,9 +286,23 @@ async function gatherDiagnosisData(physicianFilter, clinicFilter, dateFilter) {
 }
 
 async function gatherAppointmentData(physicianFilter, clinicFilter, dateFilter) {
+    // Historical appointments (within selected period)
     const appointments = await prisma.appointment.findMany({
         where: { ...physicianFilter, ...clinicFilter, appointmentDate: dateFilter },
         select: { status: true, appointmentType: true, appointmentDate: true, startTime: true, reason: true, cancelReason: true },
+    });
+
+    // Upcoming appointments (next 30 days from today, regardless of period filter)
+    const now = new Date();
+    const futureEnd = new Date(now); futureEnd.setDate(futureEnd.getDate() + 30); futureEnd.setHours(23, 59, 59, 999);
+    const upcoming = await prisma.appointment.findMany({
+        where: {
+            ...physicianFilter, ...clinicFilter,
+            appointmentDate: { gte: now, lte: futureEnd },
+            status: { in: ['PENDING', 'CONFIRMED'] },
+        },
+        select: { status: true, appointmentType: true, appointmentDate: true, startTime: true, reason: true },
+        orderBy: { appointmentDate: 'asc' },
     });
 
     const total = appointments.length;
@@ -308,6 +322,16 @@ async function gatherAppointmentData(physicianFilter, clinicFilter, dateFilter) 
     const noShows = byStatus['NO_SHOW'] || 0;
     const cancelled = byStatus['CANCELLED'] || 0;
 
+    // Upcoming summary
+    const upcomingByStatus = {};
+    const upcomingByDay = {};
+    upcoming.forEach(a => {
+        upcomingByStatus[a.status] = (upcomingByStatus[a.status] || 0) + 1;
+        const dayStr = new Date(a.appointmentDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        if (!upcomingByDay[dayStr]) upcomingByDay[dayStr] = [];
+        upcomingByDay[dayStr].push({ time: a.startTime, type: a.appointmentType, reason: a.reason });
+    });
+
     return {
         total,
         byStatus,
@@ -316,6 +340,11 @@ async function gatherAppointmentData(physicianFilter, clinicFilter, dateFilter) 
         cancellationRate: total > 0 ? Math.round((cancelled / total) * 100) + '%' : 'N/A',
         topReasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 10)
             .map(([reason, count]) => ({ reason, count })),
+        upcoming: {
+            total: upcoming.length,
+            byStatus: upcomingByStatus,
+            byDay: upcomingByDay,
+        },
     };
 }
 

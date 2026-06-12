@@ -329,8 +329,9 @@ const ClinicAnalyticsPage = () => {
 
       {/* ── APPOINTMENTS ─────────────────────────── */}
       {activeTab === 'appointments' && (<>
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12, marginBottom:16 }}>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:12, marginBottom:16 }}>
           <StatCard icon={CalendarCheck} label="Total Appointments" value={apptStats?.total||0} color="#3b82f6" />
+          <StatCard icon={Calendar} label="Upcoming" value={apptStats?.upcoming?.total||0} sub={`${apptStats?.upcoming?.confirmed||0} confirmed`} color="#E0AA3E" />
           <StatCard icon={CheckCircle} label="Completed" value={apptStats?.completed||0} sub={`${apptStats?.completionRate||0}% rate`} color="#22c55e" />
           <StatCard icon={TrendingDown} label="No-Shows" value={apptStats?.noShow||0} sub={`${apptStats?.noShowRate||0}% rate`} color="#ef4444" />
           <StatCard icon={Calendar} label="Cancelled" value={apptStats?.cancelled||0} sub={`${apptStats?.cancellationRate||0}% rate`} color="#f59e0b" />
