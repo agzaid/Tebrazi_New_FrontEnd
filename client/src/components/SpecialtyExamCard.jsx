@@ -51,8 +51,6 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, 
                     if (matched) {
                         setTemplate(matched);
                         setSelectedKey(matched.key);
-                        // Save __templateKey so it persists
-                        onChange({ ...specialtyData, __templateKey: matched.key });
                         if (onTemplateChange) onTemplateChange(matched.key);
                     }
                 })
