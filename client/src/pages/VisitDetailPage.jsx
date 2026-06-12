@@ -82,6 +82,7 @@ const VisitDetailPage = () => {
     // Specialty-specific exam data
     const [specialtyData, setSpecialtyData] = useState({});
     const [requestedSpecialty, setRequestedSpecialty] = useState(null);
+    const [activeSpecialtyTemplate, setActiveSpecialtyTemplate] = useState(null); // key of currently loaded template
 
     // M2.2 — Post-visit patient feedback
     const [patientFeedback, setPatientFeedback] = useState('');
@@ -211,11 +212,10 @@ const VisitDetailPage = () => {
         setAiProvider(null);
         setAiModel(null);
         try {
-            // Send current specialty key so server knows which template fields to extract
-            const activeSpecialtyKey = specialtyData?.__templateKey || null;
+            // Send the CURRENTLY LOADED template key (from SpecialtyExamCard)
             const res = await api.post(`/visits/${id}/generate-soap`, {
                 enhance,
-                specialtyKey: activeSpecialtyKey
+                specialtyKey: activeSpecialtyTemplate || specialtyData?.__templateKey || null
             });
             setSoap({
                 subjective: res.data.subjective || '',
@@ -228,11 +228,10 @@ const VisitDetailPage = () => {
 
             // Auto-populate specialty exam data from dictation
             if (res.data.specialtyData && typeof res.data.specialtyData === 'object') {
-                // Overwrite: server already merged with existing, so just apply
                 setSpecialtyData(res.data.specialtyData);
                 console.log('[VisitDetail] AI populated specialty fields:', Object.keys(res.data.specialtyData).filter(k => k !== '__templateKey').length);
-                // Auto-load the specialty template if not already loaded
-                if (res.data.specialtyKey && !requestedSpecialty) {
+                // Only auto-load template if user doesn't already have one loaded
+                if (res.data.specialtyKey && !activeSpecialtyTemplate) {
                     setRequestedSpecialty(res.data.specialtyKey);
                 }
             }
@@ -633,6 +632,7 @@ const VisitDetailPage = () => {
                 isPhysician={isPhysician}
                 requestedSpecialty={requestedSpecialty}
                 onRequestedSpecialtyHandled={() => setRequestedSpecialty(null)}
+                onTemplateChange={setActiveSpecialtyTemplate}
             />
 
             {/* SOAP Notes */}

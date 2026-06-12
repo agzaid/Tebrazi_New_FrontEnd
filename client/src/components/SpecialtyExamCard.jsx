@@ -12,8 +12,9 @@ import api from '../services/api';
  *   isPhysician                  — only physicians see this
  *   requestedSpecialty           — specialty key requested from template picker
  *   onRequestedSpecialtyHandled  — callback after handling the request
+ *   onTemplateChange             — (key) => void — notifies parent which template is active
  */
-const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, requestedSpecialty, onRequestedSpecialtyHandled }) => {
+const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, requestedSpecialty, onRequestedSpecialtyHandled, onTemplateChange }) => {
     const cardRef = React.useRef(null);
     const [template, setTemplate] = useState(null);
     const [allTemplates, setAllTemplates] = useState([]);
@@ -24,18 +25,40 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, 
     // Fetch template + all available templates
     useEffect(() => {
         if (!isPhysician) { setLoading(false); return; }
-        api.get('/visits/specialty-template')
-            .then(res => {
-                const matched = res.data?.template || null;
-                const all = res.data?.allTemplates || [];
-                setAllTemplates(all);
-                if (matched) {
-                    setTemplate(matched);
-                    setSelectedKey(matched.key);
-                }
-            })
-            .catch(() => {})
-            .finally(() => setLoading(false));
+        // If specialtyData already has __templateKey, use that to restore the template
+        const savedKey = specialtyData?.__templateKey;
+        if (savedKey) {
+            api.get(`/visits/specialty-template/${savedKey}`)
+                .then(res => {
+                    if (res.data?.template) {
+                        setTemplate(res.data.template);
+                        setSelectedKey(savedKey);
+                        if (onTemplateChange) onTemplateChange(savedKey);
+                    }
+                })
+                .catch(() => {})
+                .finally(() => setLoading(false));
+            // Also fetch all templates for the dropdown
+            api.get('/visits/specialty-template')
+                .then(res => setAllTemplates(res.data?.allTemplates || []))
+                .catch(() => {});
+        } else {
+            api.get('/visits/specialty-template')
+                .then(res => {
+                    const matched = res.data?.template || null;
+                    const all = res.data?.allTemplates || [];
+                    setAllTemplates(all);
+                    if (matched) {
+                        setTemplate(matched);
+                        setSelectedKey(matched.key);
+                        // Save __templateKey so it persists
+                        onChange({ ...specialtyData, __templateKey: matched.key });
+                        if (onTemplateChange) onTemplateChange(matched.key);
+                    }
+                })
+                .catch(() => {})
+                .finally(() => setLoading(false));
+        }
     }, [isPhysician]);
 
     // Handle external specialty request (from template picker)
@@ -68,11 +91,12 @@ const SpecialtyExamCard = ({ specialtyData, onChange, isCompleted, isPhysician, 
                 setTemplate(res.data.template);
                 // Save __templateKey so the server knows which template is active
                 onChange({ ...specialtyData, __templateKey: key });
+                if (onTemplateChange) onTemplateChange(key);
             }
         } catch {
             setTemplate(null);
         }
-    }, [specialtyData, onChange]);
+    }, [specialtyData, onChange, onTemplateChange]);
 
     const handleChange = useCallback((key, value) => {
         const next = { ...specialtyData, [key]: value };
