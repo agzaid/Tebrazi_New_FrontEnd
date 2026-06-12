@@ -397,19 +397,19 @@ const PhysicianDashboardPage = () => {
                     </div>
                 </div>
                 {weekDays.length > 0 ? (
-                    <ResponsiveContainer width="100%" height={80}>
-                        <BarChart data={weekDays} margin={{ top: 0, right: 0, left: -30, bottom: 0 }}>
-                            <XAxis dataKey="day" tick={{ fontSize: 10, fill: 'var(--text-dim)' }} axisLine={false} tickLine={false} />
-                            <YAxis tick={{ fontSize: 10, fill: 'var(--text-dim)' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                            <Tooltip contentStyle={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: '0.78rem' }} />
-                            <Bar dataKey="count" radius={[4,4,0,0]}>
+                    <ResponsiveContainer width="100%" height={140}>
+                        <BarChart data={weekDays} margin={{ top: 4, right: 8, left: -10, bottom: 0 }}>
+                            <XAxis dataKey="day" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
+                            <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} allowDecimals={false} width={30} />
+                            <Tooltip contentStyle={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: '0.82rem' }} />
+                            <Bar dataKey="count" radius={[6,6,0,0]} barSize={28}>
                                 {weekDays.map((d, i) => (
                                     <Cell key={i} fill={i === weekDays.length - 1 ? '#E0AA3E' : '#3b82f6'} opacity={i === weekDays.length - 1 ? 1 : 0.6} />
                                 ))}
                             </Bar>
                         </BarChart>
                     </ResponsiveContainer>
-                ) : <div style={{ height: 80, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text-dim)', fontSize:'0.8rem' }}>No visit data this week</div>}
+                ) : <div style={{ height: 140, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text-dim)', fontSize:'0.85rem' }}>No visit data this week</div>}
             </div>
 
 
