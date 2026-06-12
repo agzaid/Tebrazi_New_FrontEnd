@@ -163,7 +163,8 @@ DATA SCHEMA REFERENCE:
 - Appointment types: IN_PERSON, VIDEO
 - The "upcoming" field in appointment data = future scheduled appointments (next 30 days from today). All other appointment data = historical within the selected date range.
 - Patient gender values: MALE, FEMALE
-- "newInPeriod" = patients registered within the selected date range`;
+- "connectedPatients" = patients connected via the Tebrazi app (social connection). "clinicPatients" = patients added directly by the physician/receptionist. "total" = the higher of the two.
+- "newInPeriod" = clinic patients registered within the selected date range`;
 
         const userPrompt = `PHYSICIAN'S QUESTION: ${question}
 ${context && Array.isArray(context) && context.length > 0 ? `\nCONVERSATION HISTORY (recent):\n${context.map(c => `Q: ${c.q}\nA: ${c.a}`).join('\n\n')}\n` : ''}
@@ -410,27 +411,32 @@ async function gatherPrescriptionData(physicianFilter, clinicFilter, dateFilter)
 }
 
 async function gatherPatientData(physicianId, clinicId, dateFilter) {
-    // Use the physician's userId to query ClinicPatient (physicianUserId field)
     const physician = await prisma.physicianProfile.findUnique({ where: { id: physicianId }, select: { userId: true } });
     if (!physician) return { total: 0 };
 
-    const baseWhere = { physicianUserId: physician.userId, isActive: true, ...(clinicId ? { clinicId } : {}) };
+    // ── Source 1: Connected patients (DoctorPatientConnection — same as dashboard) ──
+    const connectedCount = await prisma.doctorPatientConnection.count({
+        where: { physicianUserId: physician.userId, status: 'ACCEPTED' },
+    });
 
-    const patients = await prisma.clinicPatient.findMany({
+    // ── Source 2: Clinic patients (physician-owned charts) ──
+    const baseWhere = { physicianUserId: physician.userId, isActive: true, ...(clinicId ? { clinicId } : {}) };
+    const clinicPatients = await prisma.clinicPatient.findMany({
         where: baseWhere,
         select: { gender: true, dateOfBirth: true, bloodType: true, chronicConditions: true, allergies: true, createdAt: true },
     });
 
-    const total = patients.length;
+    const clinicPatientCount = clinicPatients.length;
+    const total = Math.max(connectedCount, clinicPatientCount); // Use whichever is higher to avoid confusion
 
-    // New patients within the date range
+    // New clinic patients within the date range
     const newInPeriod = dateFilter
-        ? patients.filter(p => p.createdAt && p.createdAt >= dateFilter.gte && p.createdAt <= dateFilter.lte).length
-        : total;
+        ? clinicPatients.filter(p => p.createdAt && p.createdAt >= dateFilter.gte && p.createdAt <= dateFilter.lte).length
+        : clinicPatientCount;
 
-    // Gender distribution
+    // Gender distribution (from clinic patients that have demographics)
     const genderDist = {};
-    patients.forEach(p => {
+    clinicPatients.forEach(p => {
         const g = p.gender || 'Unknown';
         genderDist[g] = (genderDist[g] || 0) + 1;
     });
@@ -438,7 +444,7 @@ async function gatherPatientData(physicianId, clinicId, dateFilter) {
     // Age distribution
     const ageBuckets = { '0-17': 0, '18-30': 0, '31-45': 0, '46-60': 0, '61+': 0, 'Unknown': 0 };
     const now = new Date();
-    patients.forEach(p => {
+    clinicPatients.forEach(p => {
         if (!p.dateOfBirth) { ageBuckets['Unknown']++; return; }
         const age = Math.floor((now - new Date(p.dateOfBirth)) / (365.25 * 24 * 60 * 60 * 1000));
         if (age < 18) ageBuckets['0-17']++;
@@ -450,7 +456,7 @@ async function gatherPatientData(physicianId, clinicId, dateFilter) {
 
     // Top chronic conditions
     const condCounts = {};
-    patients.forEach(p => {
+    clinicPatients.forEach(p => {
         (p.chronicConditions || []).forEach(c => {
             const key = c.trim().toLowerCase();
             if (key) condCounts[key] = (condCounts[key] || 0) + 1;
@@ -463,7 +469,7 @@ async function gatherPatientData(physicianId, clinicId, dateFilter) {
 
     // Top allergies
     const allerCounts = {};
-    patients.forEach(p => {
+    clinicPatients.forEach(p => {
         (p.allergies || []).forEach(a => {
             const key = a.trim().toLowerCase();
             if (key) allerCounts[key] = (allerCounts[key] || 0) + 1;
@@ -476,6 +482,8 @@ async function gatherPatientData(physicianId, clinicId, dateFilter) {
 
     return {
         total,
+        connectedPatients: connectedCount,
+        clinicPatients: clinicPatientCount,
         newInPeriod,
         genderDistribution: genderDist,
         ageDistribution: ageBuckets,
