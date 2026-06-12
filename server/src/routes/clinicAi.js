@@ -123,22 +123,47 @@ router.post('/ask', aiUsageCheck('clinic_ai'), async (req, res) => {
             `── ${key.toUpperCase()} ──\n${JSON.stringify(val, null, 2)}`
         ).join('\n\n');
 
+        const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
         const dateRangeStr = `${dateFrom.toISOString().split('T')[0]} to ${dateTo.toISOString().split('T')[0]}`;
+
+        // Resolve clinic name for context
+        let clinicName = 'All clinics';
+        if (clinicId) {
+            try {
+                const clinic = await prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } });
+                if (clinic) clinicName = clinic.name;
+            } catch {}
+        }
 
         const systemPrompt = `You are Hawi (حاوي) — Tebrazi's clinic intelligence assistant, named after Al-Hawi fi al-Tibb, the comprehensive medical encyclopedia by al-Razi.
 
-RULES:
-1. Answer ONLY based on the provided clinic data. Never invent numbers or stats.
-2. Be specific with exact numbers, percentages, and rankings.
-3. Format your answer with clear markdown: headers, bullet points, and bold for key stats.
-4. If the data is empty or insufficient, say so honestly and suggest what the physician could do.
-5. Keep answers concise but data-rich — physicians are busy.
-6. When showing rankings (top complaints, top medications, etc.), show counts and percentages.
-7. Use professional medical language.
-8. If the question doesn't match the available data, explain what data was available and answer as best you can.
-
+TODAY'S DATE: ${today}
 DATE RANGE: ${dateRangeStr}
-${clinicId ? 'SCOPE: Filtered to specific clinic' : 'SCOPE: All clinics'}`;
+SCOPE: ${clinicName}
+
+RULES:
+1. Answer ONLY from the CLINIC DATA provided below. If a number is 0, say 0. Never estimate, infer, or fabricate data.
+2. Distinguish HISTORICAL data (within the date range) from UPCOMING data (future appointments). Never add them together unless explicitly asked for a combined total.
+3. Use exact numbers and percentages (to 1 decimal place) from the data. Do not round or approximate.
+4. If the data is empty or the question cannot be answered from the available data, say: "I don't have data for that in the current period." Do not speculate or provide general medical knowledge.
+5. Never provide clinical advice, treatment recommendations, or medical opinions. You are a data analyst, not a clinician.
+6. Respond in the SAME LANGUAGE as the physician's question (e.g., if they ask in Arabic, respond in Arabic).
+7. When referring to time, use TODAY'S DATE above to interpret "today", "this week", "next week", "this month", etc.
+
+FORMAT:
+- Use markdown: ## headers, **bold** for key numbers, bullet points for lists.
+- For rankings of 5 or more items, use a markdown table with columns: Rank, Name, Count, %.
+- Keep answers between 100–400 words. Be concise — physicians are busy.
+- Always end your response with exactly 2–3 follow-up questions under a section titled: ## Suggested Questions
+
+DATA SCHEMA REFERENCE:
+- Appointment statuses: PENDING, CONFIRMED, COMPLETED, NO_SHOW, CANCELLED
+- Visit statuses: IN_PROGRESS, COMPLETED, CANCELLED
+- Prescription statuses: DRAFT, SIGNED, SENT
+- Appointment types: IN_PERSON, VIDEO
+- The "upcoming" field in appointment data = future scheduled appointments (next 30 days from today). All other appointment data = historical within the selected date range.
+- Patient gender values: MALE, FEMALE
+- "newInPeriod" = patients registered within the selected date range`;
 
         const userPrompt = `PHYSICIAN'S QUESTION: ${question}
 ${context && Array.isArray(context) && context.length > 0 ? `\nCONVERSATION HISTORY (recent):\n${context.map(c => `Q: ${c.q}\nA: ${c.a}`).join('\n\n')}\n` : ''}
@@ -148,7 +173,7 @@ ${dataText || 'No data available for the given criteria.'}`;
         const aiResult = await chat({
             system: systemPrompt,
             user: userPrompt,
-            temperature: 0.3,
+            temperature: 0.1,
             maxTokens: 2000,
             useCache: true,
             metadata: {
