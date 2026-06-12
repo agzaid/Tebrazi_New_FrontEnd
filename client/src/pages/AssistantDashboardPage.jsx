@@ -341,6 +341,18 @@ const AssistantDashboardPage = () => {
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                     <button
+                        onClick={() => setShowRegister(!showRegister)}
+                        style={{
+                            background: showRegister ? 'rgba(59,130,246,0.1)' : '#3b82f6', border: showRegister ? '1px solid #3b82f6' : 'none',
+                            borderRadius: '8px', padding: '8px 14px', cursor: 'pointer',
+                            color: showRegister ? '#3b82f6' : '#fff', display: 'flex', alignItems: 'center', gap: '6px',
+                            fontSize: '0.78rem', fontWeight: 700
+                        }}
+                    >
+                        {showRegister ? <XIcon size={14} /> : <UserPlus size={14} />}
+                        {showRegister ? 'Cancel' : 'Add Patient'}
+                    </button>
+                    <button
                         onClick={() => setShowWalkIn(!showWalkIn)}
                         style={{
                             background: showWalkIn ? 'rgba(34,197,94,0.1)' : '#22c55e', border: showWalkIn ? '1px solid #22c55e' : 'none',
@@ -446,14 +458,12 @@ const AssistantDashboardPage = () => {
                 </div>
             )}
 
-            {/* Stats Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '12px', marginBottom: '28px' }}>
+            {/* Stats Row — simplified funnel */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '28px' }}>
                 {[
-                    { label: 'Total', value: summary.total, color: '#6366f1', icon: Users },
-                    { label: 'Arrived', value: summary.arrived, color: '#22c55e', icon: CheckCircle2 },
-                    { label: 'Pending', value: summary.pending, color: '#f59e0b', icon: Clock },
-                    { label: 'Completed', value: summary.completed, color: '#3b82f6', icon: UserCheck },
-                    { label: 'No Show', value: summary.noShow, color: '#ef4444', icon: XCircle },
+                    { label: 'Waiting', value: (summary.pending || 0) + (summary.arrived || 0) - (summary.completed || 0), color: '#f59e0b', icon: Clock },
+                    { label: 'Checked In', value: summary.arrived || 0, color: '#22c55e', icon: CheckCircle2 },
+                    { label: 'Done', value: summary.completed || 0, color: '#3b82f6', icon: UserCheck },
                 ].map(stat => (
                     <div key={stat.label} style={{
                         background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: '12px',
@@ -707,27 +717,6 @@ const AssistantDashboardPage = () => {
             </div>
 
 
-            {/* P1: Quick Actions */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginTop: '20px' }}>
-                {[
-                    { icon: Calendar, label: 'Appointments', color: '#E0AA3E', path: '/appointments' },
-                    { icon: Users, label: 'Patients', color: '#3b82f6', path: '/connections' },
-                    { icon: Bell, label: 'Reminders', color: '#f59e0b', path: '/reminders' },
-                    { icon: ClipboardList, label: waitingCount > 0 ? `Waiting (${waitingCount})` : 'Waiting Room', color: waitingCount > 0 ? '#ef4444' : '#6366f1', path: '/waiting-room' },
-                ].map(qa => (
-                    <button key={qa.label} onClick={() => navigate(qa.path)} style={{
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
-                        padding: '14px 10px', borderRadius: '10px', cursor: 'pointer',
-                        background: 'var(--bg-surface)', border: '1px solid var(--border)',
-                        color: 'var(--text-primary)', transition: 'all 0.15s'
-                    }}>
-                        <div style={{ width: 36, height: 36, borderRadius: 10, background: `${qa.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <qa.icon size={17} color={qa.color} />
-                        </div>
-                        <span style={{ fontSize: '0.75rem', fontWeight: 500 }}>{qa.label}</span>
-                    </button>
-                ))}
-            </div>
         </div>
     );
 };
