@@ -5,7 +5,7 @@ import {
     ArrowLeft, Building2, Users, Calendar, MapPin,
     Phone, Mail, Clock, Settings, Plus, Trash2,
     Stethoscope, Activity, Edit3, UserPlus, Save,
-    X, CheckCircle, AlertCircle, Send
+    X, CheckCircle, AlertCircle, Send, DollarSign
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -75,6 +75,8 @@ const ClinicDetailPage = () => {
                 phone: response.data.phone || '',
                 email: response.data.email || '',
                 workingHours: typeof response.data.workingHours === 'string' ? response.data.workingHours : (response.data.workingHours ? JSON.stringify(response.data.workingHours) : ''),
+                consultationFee: response.data.consultationFee ?? 300,
+                followUpFee: response.data.followUpFee ?? 200,
             });
         } catch (err) {
             setError(err.response?.data?.error || 'Failed to load clinic');
@@ -313,6 +315,24 @@ const ClinicDetailPage = () => {
                                 <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: '500' }}>{item.value}</div>
                             </div>
                         ))}
+                    </div>
+
+                    {/* Consultation Fees card */}
+                    <div style={{ marginTop: '16px', padding: '16px 20px', borderRadius: '10px', background: 'rgba(34,197,94,0.04)', border: '1px solid rgba(34,197,94,0.15)' }}>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#22c55e', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <DollarSign size={14} /> Consultation Fees
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                            <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-page)', border: '1px solid var(--border-subtle, var(--border))' }}>
+                                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>Initial Consultation</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#E0AA3E' }}>EGP {clinic.consultationFee ?? 300}</div>
+                            </div>
+                            <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-page)', border: '1px solid var(--border-subtle, var(--border))' }}>
+                                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>Follow-up Visit</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#E0AA3E' }}>EGP {clinic.followUpFee ?? 200}</div>
+                            </div>
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '8px' }}>Edit in <button onClick={() => setActiveTab('settings')} style={{ background: 'none', border: 'none', color: '#E0AA3E', cursor: 'pointer', fontWeight: 600, padding: 0, fontSize: 'inherit' }}>Settings</button></div>
                     </div>
                 </div>
             )}
@@ -588,6 +608,46 @@ const ClinicDetailPage = () => {
                                 />
                             </div>
                         ))}
+                    </div>
+
+                    {/* ── Consultation Fees Section ── */}
+                    <div style={{ marginTop: '24px', borderTop: '1px solid var(--border)', paddingTop: '20px' }}>
+                        <h4 style={{ margin: '0 0 14px 0', fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <DollarSign size={16} color="#22c55e" /> Consultation Fees
+                        </h4>
+                        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 14px 0' }}>
+                            Set the default fees charged when a patient checks in. The receptionist will see these amounts automatically.
+                        </p>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                            <div>
+                                <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+                                    <DollarSign size={12} /> Initial Consultation (EGP)
+                                </label>
+                                <input
+                                    type="number" min="0" step="10"
+                                    value={settingsForm.consultationFee}
+                                    onChange={e => setSettingsForm(prev => ({ ...prev, consultationFee: e.target.value }))}
+                                    placeholder="300"
+                                    style={inputStyle}
+                                    onFocus={e => e.target.style.borderColor = '#22c55e'}
+                                    onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                />
+                            </div>
+                            <div>
+                                <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+                                    <DollarSign size={12} /> Follow-up Visit (EGP)
+                                </label>
+                                <input
+                                    type="number" min="0" step="10"
+                                    value={settingsForm.followUpFee}
+                                    onChange={e => setSettingsForm(prev => ({ ...prev, followUpFee: e.target.value }))}
+                                    placeholder="200"
+                                    style={inputStyle}
+                                    onFocus={e => e.target.style.borderColor = '#22c55e'}
+                                    onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                />
+                            </div>
+                        </div>
                     </div>
 
                     <div style={{ marginTop: 20, padding: '12px 16px', borderRadius: 8, backgroundColor: 'rgba(239,68,68,0.04)', border: '1px solid rgba(239,68,68,0.1)' }}>
