@@ -280,7 +280,10 @@ const HawiChat = ({ period, clinicId }) => {
                             {/* Question */}
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: '0.82rem', fontWeight: 600, color: '#06b6d4', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
                                 <Search size={13} style={{ flexShrink: 0, marginTop: 2 }} />
-                                <span>{result.question}</span>
+                                <span style={{ flex: 1 }}>{result.question}</span>
+                                <button onClick={() => setResults(prev => prev.filter((_, i) => i !== idx))} title="Delete" style={{ flexShrink: 0, width: 22, height: 22, borderRadius: 6, border: '1px solid transparent', background: 'transparent', color: 'var(--text-dim)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.5, transition: 'opacity 150ms, background 150ms' }} onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.background = 'rgba(239,68,68,0.1)'; e.currentTarget.style.color = '#ef4444'; }} onMouseLeave={e => { e.currentTarget.style.opacity = '0.5'; e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-dim)'; }}>
+                                    <X size={12} />
+                                </button>
                             </div>
 
                             {/* Category badges */}
