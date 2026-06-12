@@ -424,7 +424,7 @@ const SPECIALTY_ALIASES = {
     'pulmonary': 'pulmonology',
     'respiratory': 'pulmonology',
     'chest': 'pulmonology',
-    // Internal Medicine
+    // Internal Medicine (also maps GP & Family Medicine)
     'internal medicine': 'internal_medicine',
     'internal_medicine': 'internal_medicine',
     'im': 'internal_medicine',
@@ -435,8 +435,7 @@ const SPECIALTY_ALIASES = {
     // Dermatology
     'dermatology': 'dermatology',
     'derm': 'dermatology',
-    'skin': 'dermatology',
-    // OB/GYN
+    // OB/GYN — exact match from specialties.json: "Obstetrics & Gynecology"
     'obgyn': 'obgyn',
     'ob/gyn': 'obgyn',
     'obstetrics': 'obgyn',
@@ -448,8 +447,9 @@ const SPECIALTY_ALIASES = {
     'psychiatry': 'psychiatry',
     'psych': 'psychiatry',
     'mental health': 'psychiatry',
-    // ENT
+    // ENT — exact match from specialties.json: "ENT (Ear, Nose, Throat)"
     'ent': 'ent',
+    'ent (ear, nose, throat)': 'ent',
     'otolaryngology': 'ent',
     'ear nose throat': 'ent',
     'ear, nose & throat': 'ent',
