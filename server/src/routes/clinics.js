@@ -832,6 +832,53 @@ router.post('/', async (req, res) => {
     }
 });
 
+/**
+ * DELETE /api/clinics/:id
+ * 
+ * Permanently deletes a clinic and its associated organization.
+ * All related data (visits, prescriptions, staff, inventory) is cascade-deleted.
+ * Access: Clinic owner (physician) only
+ */
+router.delete('/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const clinic = await prisma.clinic.findUnique({
+            where: { id },
+            include: {
+                physician: true,
+                _count: { select: { visits: true, staffMembers: true } }
+            }
+        });
+
+        if (!clinic) {
+            return res.status(404).json({ error: 'Clinic not found' });
+        }
+
+        if (clinic.physician.userId !== userId) {
+            return res.status(403).json({ error: 'Only the clinic owner can delete a clinic' });
+        }
+
+        // Delete clinic and organization in a transaction
+        await prisma.$transaction(async (tx) => {
+            // Delete the clinic first (cascades to visits, staff, prescriptions, etc.)
+            await tx.clinic.delete({ where: { id } });
+
+            // Delete the associated organization (cascades to members, subscriptions)
+            await tx.organization.delete({ where: { id: clinic.organizationId } }).catch(() => {
+                // Organization might have been deleted by cascade or might not exist
+            });
+        });
+
+        console.log(`[Clinics] Deleted clinic "${clinic.name}" (${id}) by user ${userId}`);
+        return res.json({ message: 'Clinic deleted successfully' });
+    } catch (error) {
+        console.error('[Clinics] Delete error:', error);
+        return res.status(500).json({ error: 'Failed to delete clinic' });
+    }
+});
+
 // ============================================================================
 // STAFF PIN & QR — Instant staff onboarding
 // ============================================================================

@@ -20,6 +20,8 @@ const ClinicsPage = () => {
     const [staffList, setStaffList] = useState([]);
     const [staffLoading, setStaffLoading] = useState(false);
     const [confirmRemove, setConfirmRemove] = useState(null);
+    const [confirmDeleteClinic, setConfirmDeleteClinic] = useState(null);
+    const [deleting, setDeleting] = useState(false);
 
     useEffect(() => { fetchClinics(); }, []);
 
@@ -74,6 +76,20 @@ const ClinicsPage = () => {
             fetchClinics(); // refresh counts
         } catch (err) {
             setError(err.response?.data?.error || 'Failed to remove staff');
+        }
+    };
+
+    // Delete a clinic
+    const handleDeleteClinic = async (clinicId) => {
+        setDeleting(true);
+        try {
+            await api.delete(`/clinics/${clinicId}`);
+            setConfirmDeleteClinic(null);
+            fetchClinics();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to delete clinic');
+        } finally {
+            setDeleting(false);
         }
     };
 
@@ -229,22 +245,44 @@ const ClinicsPage = () => {
                         </div>
 
                         {/* C3: Quick Actions — visible on hover */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: hoveredId === clinic.id ? 1 : 0, transition: 'opacity 150ms ease' }} onClick={e => e.stopPropagation()}>
-                            <button onClick={() => navigate('/appointments')} title="Schedule" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                onMouseEnter={e => { e.currentTarget.style.borderColor = '#E0AA3E'; e.currentTarget.style.color = '#E0AA3E'; }}
-                                onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
-                                <Calendar size={15} />
-                            </button>
-                            <button onClick={() => navigate('/clinic-analytics')} title="Analytics" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                onMouseEnter={e => { e.currentTarget.style.borderColor = '#3b82f6'; e.currentTarget.style.color = '#3b82f6'; }}
-                                onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
-                                <BarChart3 size={15} />
-                            </button>
-                            <button onClick={() => navigate('/messages')} title="Messages" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                onMouseEnter={e => { e.currentTarget.style.borderColor = '#22c55e'; e.currentTarget.style.color = '#22c55e'; }}
-                                onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
-                                <MessageSquare size={15} />
-                            </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: hoveredId === clinic.id || confirmDeleteClinic === clinic.id ? 1 : 0, transition: 'opacity 150ms ease' }} onClick={e => e.stopPropagation()}>
+                            {confirmDeleteClinic === clinic.id ? (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                    <span style={{ fontSize: '0.72rem', color: '#fca5a5', fontWeight: 600, whiteSpace: 'nowrap' }}>Delete?</span>
+                                    <button onClick={() => handleDeleteClinic(clinic.id)} disabled={deleting} style={{
+                                        padding: '5px 12px', borderRadius: 6, border: 'none',
+                                        backgroundColor: '#ef4444', color: '#fff', fontSize: '0.72rem',
+                                        fontWeight: 700, cursor: deleting ? 'wait' : 'pointer', opacity: deleting ? 0.6 : 1
+                                    }}>{deleting ? '...' : 'Yes'}</button>
+                                    <button onClick={() => setConfirmDeleteClinic(null)} style={{
+                                        padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border)',
+                                        background: 'none', color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer'
+                                    }}>No</button>
+                                </div>
+                            ) : (
+                                <>
+                                    <button onClick={() => navigate('/appointments')} title="Schedule" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#E0AA3E'; e.currentTarget.style.color = '#E0AA3E'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
+                                        <Calendar size={15} />
+                                    </button>
+                                    <button onClick={() => navigate('/clinic-analytics')} title="Analytics" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#3b82f6'; e.currentTarget.style.color = '#3b82f6'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
+                                        <BarChart3 size={15} />
+                                    </button>
+                                    <button onClick={() => navigate('/messages')} title="Messages" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#22c55e'; e.currentTarget.style.color = '#22c55e'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
+                                        <MessageSquare size={15} />
+                                    </button>
+                                    <button onClick={() => setConfirmDeleteClinic(clinic.id)} title="Delete Clinic" style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-page)', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#ef4444'; e.currentTarget.style.color = '#ef4444'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}>
+                                        <Trash2 size={15} />
+                                    </button>
+                                </>
+                            )}
                         </div>
 
                         <ChevronRight size={18} color="var(--text-dim)" style={{ flexShrink: 0 }} />
