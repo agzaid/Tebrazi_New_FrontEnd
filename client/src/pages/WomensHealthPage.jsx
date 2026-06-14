@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import CalendarPicker from '../components/CalendarPicker';
 import { useTranslation } from 'react-i18next';
 import {
     Heart, Plus, X, Check, Calendar, Baby,
@@ -485,12 +486,10 @@ const WomensHealthPage = () => {
                         <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border)', padding: '20px', marginBottom: '16px' }}>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Start Date *</label>
-                                    <input type="date" value={cycleForm.startDate} onChange={e => setCycleForm(p => ({ ...p, startDate: e.target.value }))} style={inputStyle} />
+                                    <CalendarPicker label="Start Date" required value={cycleForm.startDate} onChange={v => setCycleForm(p => ({ ...p, startDate: v }))} accentColor="#ec4899" />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>End Date</label>
-                                    <input type="date" value={cycleForm.endDate} onChange={e => setCycleForm(p => ({ ...p, endDate: e.target.value }))} style={inputStyle} />
+                                    <CalendarPicker label="End Date" value={cycleForm.endDate} onChange={v => setCycleForm(p => ({ ...p, endDate: v }))} accentColor="#ec4899" />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Flow</label>
@@ -611,17 +610,14 @@ const WomensHealthPage = () => {
                         <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border)', padding: '20px', marginBottom: '16px' }}>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Last Period Date *</label>
-                                    <input type="date" value={pregForm.lastPeriodDate} onChange={e => {
-                                        const lmp = e.target.value;
-                                        const due = new Date(lmp);
+                                    <CalendarPicker label="Last Period Date" required value={pregForm.lastPeriodDate} onChange={v => {
+                                        const due = new Date(v);
                                         due.setDate(due.getDate() + 280);
-                                        setPregForm(p => ({ ...p, lastPeriodDate: lmp, dueDate: due.toISOString().split('T')[0] }));
-                                    }} style={inputStyle} />
+                                        setPregForm(p => ({ ...p, lastPeriodDate: v, dueDate: due.toISOString().split('T')[0] }));
+                                    }} accentColor="#f472b6" />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Estimated Due Date {pregForm.dueDate && <span style={{ color: '#f472b6', fontWeight: 400 }}>(auto-calculated)</span>}</label>
-                                    <input type="date" value={pregForm.dueDate} onChange={e => setPregForm(p => ({ ...p, dueDate: e.target.value }))} style={inputStyle} />
+                                    <CalendarPicker label={pregForm.dueDate ? 'Estimated Due Date (auto-calculated)' : 'Estimated Due Date'} value={pregForm.dueDate} onChange={v => setPregForm(p => ({ ...p, dueDate: v }))} accentColor="#f472b6" />
                                 </div>
                             </div>
                             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
@@ -993,8 +989,7 @@ const WomensHealthPage = () => {
                                     <input value={babyForm.name} onChange={e => setBabyForm(p => ({ ...p, name: e.target.value }))} style={inputStyle} placeholder="Baby's name" />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>DOB *</label>
-                                    <input type="date" value={babyForm.dateOfBirth} onChange={e => setBabyForm(p => ({ ...p, dateOfBirth: e.target.value }))} style={inputStyle} />
+                                    <CalendarPicker label="DOB" required value={babyForm.dateOfBirth} onChange={v => setBabyForm(p => ({ ...p, dateOfBirth: v }))} accentColor="#a78bfa" />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.78rem', fontWeight: '600', color: 'var(--text-muted)' }}>Gender</label>
@@ -1087,7 +1082,7 @@ const WomensHealthPage = () => {
                                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 100px 1fr', gap: '8px', marginBottom: '8px' }}>
                                                 <input value={vaxForm.vaccineName} onChange={e => setVaxForm(p => ({ ...p, vaccineName: e.target.value }))} style={inputStyle} placeholder="Vaccine name" />
                                                 <input type="number" value={vaxForm.doseNumber} onChange={e => setVaxForm(p => ({ ...p, doseNumber: parseInt(e.target.value) }))} style={inputStyle} placeholder="Dose #" min={1} />
-                                                <input type="date" value={vaxForm.scheduledDate} onChange={e => setVaxForm(p => ({ ...p, scheduledDate: e.target.value }))} style={inputStyle} />
+                                                <CalendarPicker value={vaxForm.scheduledDate} onChange={v => setVaxForm(p => ({ ...p, scheduledDate: v }))} accentColor="#a78bfa" placeholder="Schedule date" />
                                             </div>
                                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                                                 <button onClick={() => setShowVaxForm(null)} style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontSize: '0.78rem', cursor: 'pointer' }}>Cancel</button>
@@ -1101,7 +1096,7 @@ const WomensHealthPage = () => {
                                         <div style={{ backgroundColor: 'rgba(34,197,94,0.04)', borderRadius: '8px', padding: '12px', marginBottom: '12px', border: '1px solid rgba(34,197,94,0.1)' }}>
                                             <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase' }}>Log Growth Measurement</div>
                                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '8px', marginBottom: '8px' }}>
-                                                <input type="date" value={growthForm.date} onChange={e => setGrowthForm(f => ({ ...f, date: e.target.value }))} style={inputStyle} />
+                                                <CalendarPicker value={growthForm.date} onChange={v => setGrowthForm(f => ({ ...f, date: v }))} accentColor="#22c55e" placeholder="Date" />
                                                 <input value={growthForm.weight} onChange={e => setGrowthForm(f => ({ ...f, weight: e.target.value }))} placeholder="Weight (kg)" style={inputStyle} />
                                                 <input value={growthForm.height} onChange={e => setGrowthForm(f => ({ ...f, height: e.target.value }))} placeholder="Height (cm)" style={inputStyle} />
                                                 <input value={growthForm.headCircumference} onChange={e => setGrowthForm(f => ({ ...f, headCircumference: e.target.value }))} placeholder="Head (cm)" style={inputStyle} />
