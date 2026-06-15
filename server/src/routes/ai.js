@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
 const { aiUsageCheck } = require('../services/aiUsageLimiter');
+const logger = require('../lib/logger');
 
 /**
  * AI Routes — Phase 2: RAG Health Assistant + Smart Reply
@@ -19,15 +19,6 @@ const AI_API_URL = process.env.AI_API_URL || 'https://dev.aimicromind.com';
 const AI_API_KEY = process.env.AI_API_KEY;
 const DEFAULT_CHATFLOW_ID = process.env.AI_CHATFLOW_ID;
 
-// Auth middleware
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
-        req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-        next();
-    } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 // ============================================================================
 // PHASE 2A: RAG HEALTH ASSISTANT
@@ -84,11 +75,13 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
         const allAllergies = myAllergies.length > 0 ? myAllergies : profileAllergies;
         const allConditions = myConditions.length > 0 ? myConditions : profileConditions;
 
-        // Recent visits (last 5)
+        // Recent visits (last 5) — include full SOAP for treatment plan questions
         const recentVisits = await prisma.visit.findMany({
             where: { patientUserId: userId, status: { in: ['COMPLETED', 'IN_PROGRESS'] } },
             include: {
                 physician: { select: { specialty: true, user: { select: { displayName: true } } } },
+                clinic: { select: { name: true } },
+                prescriptions: { select: { medications: true } },
             },
             orderBy: { visitDate: 'desc' },
             take: 5
@@ -127,9 +120,10 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             profile?.dateOfBirth ? `Age: ${Math.floor((Date.now() - new Date(profile.dateOfBirth)) / 31557600000)} years` : '',
             profile?.gender ? `Gender: ${profile.gender}` : '',
             profile?.bloodType ? `Blood Type: ${profile.bloodType}` : '',
+            profile?.emergencyContact ? `Emergency Contact: ${profile.emergencyContact}` : '',
             '',
             '--- ALLERGIES ---',
-            ...(allAllergies.length ? allAllergies.map(a => `• ${a.allergen} (${a.severity || 'unspecified'})${a.reaction ? ` — ${a.reaction}` : ''}`) : ['• No known allergies']),
+            ...(allAllergies.length ? allAllergies.map(a => `• ${a.allergen} (${a.severity || 'unspecified'})${a.reaction ? ` — Reaction: ${a.reaction}` : ''}`) : ['• No known allergies']),
             '',
             '--- CHRONIC CONDITIONS ---',
             ...(allConditions.length ? allConditions.map(c => `• ${c.condition || c.name}${c.diagnosedDate ? ` (since ${new Date(c.diagnosedDate).getFullYear()})` : ''}`) : ['• None documented']),
@@ -145,14 +139,29 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
                 return meds.filter(m => m.drugName).map(m => `• ${m.drugName} ${m.dosage || ''} ${m.frequency || ''} — from Dr. ${stripDr(ev.doctorName)} (${new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })})`);
             })] : []),
             '',
-            '--- RECENT VISITS ---',
-            ...(recentVisits.length ? recentVisits.map(v => {
+            '--- RECENT VISITS (Full Clinical Notes) ---',
+            ...(recentVisits.length ? recentVisits.flatMap(v => {
                 const date = new Date(v.visitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                return `• ${date} — Dr. ${v.physician?.user?.displayName || '?'} (${v.physician?.specialty || 'General'}): ${v.chiefComplaint || 'Checkup'}${v.assessment ? ` → ${v.assessment.substring(0, 100)}` : ''}`;
+                const drName = v.physician?.user?.displayName || '?';
+                const specialty = v.physician?.specialty || 'General';
+                const clinicName = v.clinic?.name || '';
+                const lines = [`\n### Visit: ${date} — Dr. ${drName} (${specialty})${clinicName ? ` at ${clinicName}` : ''}`];
+                if (v.chiefComplaint) lines.push(`  Chief Complaint: ${v.chiefComplaint}`);
+                if (v.subjective) lines.push(`  Subjective: ${v.subjective.substring(0, 300)}`);
+                if (v.objective) lines.push(`  Objective: ${v.objective.substring(0, 300)}`);
+                if (v.assessment) lines.push(`  Assessment: ${v.assessment.substring(0, 300)}`);
+                if (v.plan) lines.push(`  Treatment Plan: ${v.plan.substring(0, 300)}`);
+                // Visit-level prescriptions
+                const rxDrugs = (v.prescriptions || []).flatMap(p => {
+                    const meds = Array.isArray(p.medications) ? p.medications : [];
+                    return meds.filter(m => m.drugName).map(m => m.drugName);
+                });
+                if (rxDrugs.length > 0) lines.push(`  Prescribed: ${rxDrugs.join(', ')}`);
+                return lines;
             }) : ['• No recent visits']),
             ...(externalVisits.length ? ['', '--- EXTERNAL VISITS (Self-Logged) ---', ...externalVisits.map(ev => {
                 const date = new Date(ev.visitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                return `• ${date} — Dr. ${stripDr(ev.doctorName)} (${ev.specialty || 'General'})${ev.chiefComplaint ? `: ${ev.chiefComplaint}` : ''}${ev.diagnosis ? ` → ${ev.diagnosis}` : ''}`;
+                return `• ${date} — Dr. ${stripDr(ev.doctorName)} (${ev.specialty || 'General'})${ev.chiefComplaint ? `: ${ev.chiefComplaint}` : ''}${ev.diagnosis ? ` → Diagnosis: ${ev.diagnosis}` : ''}${ev.notes ? ` | Notes: ${ev.notes.substring(0, 150)}` : ''}`;
             })] : []),
             '',
             '--- UPCOMING APPOINTMENTS ---',
@@ -162,19 +171,22 @@ router.post('/health-chat', authCheck, aiUsageCheck('health_chat'), async (req, 
             ...(familyMembers.length ? familyMembers.map(f => `• ${f.name} (${f.relation}): ${f.allergies?.length || 0} allergies, ${f.conditions?.length || 0} conditions, ${f.medications?.length || 0} medications`) : ['• No family members registered']),
         ].filter(l => l !== '').join('\n');
 
-        // 2. Load conversation history (last 6 messages for context)
+        // 2. Load conversation history (last 10 messages, session-aware)
         let conversationHistory = [];
-        if (sessionId) {
-            const history = await prisma.chatHistory.findMany({
-                where: { userId, agentType: 'health_assistant' },
-                orderBy: { createdAt: 'desc' },
-                take: 6,
-            });
-            conversationHistory = history.reverse().flatMap(h => [
-                `Patient: ${h.message}`,
-                `Assistant: ${h.response.substring(0, 500)}`
-            ]);
+        const historyWhere = { userId, agentType: 'health_assistant' };
+        // If sessionId is provided and is NOT just the userId (new session), filter by session
+        if (sessionId && sessionId !== userId) {
+            historyWhere.metadata = { path: ['sessionId'], equals: sessionId };
         }
+        const history = await prisma.chatHistory.findMany({
+            where: historyWhere,
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+        });
+        conversationHistory = history.reverse().flatMap(h => [
+            `Patient: ${h.message}`,
+            `Assistant: ${h.response.substring(0, 800)}`
+        ]);
 
         const historyBlock = conversationHistory.length > 0
             ? `\n\n--- CONVERSATION HISTORY ---\n${conversationHistory.join('\n')}`
@@ -189,35 +201,42 @@ PATIENT HEALTH RECORDS:
 ${contextLines}
 ${historyBlock}
 
-RULES:
-1. Answer health questions based on the patient's actual records
-2. Be warm, clear, and use simple language (avoid excessive medical jargon)
-3. NEVER diagnose conditions or prescribe medications
-4. For symptoms, recommend consulting their doctor and suggest booking an appointment
-5. Always cite which record you're referencing (e.g., "According to your visit on May 3...")
-6. If asked about something not in their records, say so honestly
-7. End every response with a brief medical disclaimer
+CRITICAL RULES — YOU MUST FOLLOW THESE:
+1. ONLY use information from the PATIENT HEALTH RECORDS above. NEVER fabricate, invent, or assume data not present in the records.
+2. If information is not in the records, explicitly say: "I don't have that information in your records."
+3. When records contain conflicting data (e.g. different dosages), present BOTH sources and recommend the patient verify with their doctor.
+4. For prescribed medications, ALWAYS prioritize doctor-prescribed data over self-reported data.
+5. Always cite the specific source: visit date, doctor name, or record section you're referencing.
+6. Be warm, clear, and use simple language. Avoid excessive medical jargon.
+7. NEVER diagnose conditions, prescribe medications, or provide dosage recommendations.
+8. For symptoms or health concerns, recommend consulting their doctor and suggest booking an appointment.
+9. If the response would be very long, prioritize the most recent and most relevant records first.
+10. For family members, only share data that belongs to the patient's family profile.
 
-ACTION TRIGGERS — If the patient's question matches these intents, include a JSON action at the very end of your response on a new line starting with "ACTION:":
-- Wants to book an appointment → ACTION:{"type":"BOOK_APPOINTMENT"}
-- Wants to message their doctor → ACTION:{"type":"SEND_MESSAGE"}
-- Wants to see their medications → ACTION:{"type":"VIEW_MEDICATIONS"}
-- Wants to see their visits → ACTION:{"type":"VIEW_VISITS"}
+FORMAT: Use markdown with **bold** for key terms, bullet lists for multiple items, and ### headers for sections.
 
+DISCLAIMER: End every response with: "⚕️ *This information is from your health records and is not medical advice. Always consult your healthcare provider for medical decisions.*"
+
+ACTION TRIGGERS — If the patient's question clearly matches one of these intents, include a JSON action block at the end of your response on its own line starting with "ACTION:":
+- Wants to book/schedule an appointment → ACTION:{"type":"BOOK_APPOINTMENT"}
+- Wants to message/contact their doctor → ACTION:{"type":"SEND_MESSAGE"}
+- Wants to see/review their medications → ACTION:{"type":"VIEW_MEDICATIONS"}
+- Wants to see/review their visits → ACTION:{"type":"VIEW_VISITS"}
 Only include ONE action if clearly applicable. Do not force an action.`;
 
         const result = await ai.chat({
             system: systemPrompt,
             user: question,
-            temperature: 0.4,
-            maxTokens: 1000,
+            temperature: 0.15,
+            maxTokens: 1200,
             metadata: { agent: 'health_chat', userId },
         });
 
         // 4. Parse action trigger if present
         let responseText = result.text;
         let action = null;
-        const actionMatch = responseText.match(/\nACTION:\s*(\{[^}]+\})\s*$/);
+        // Flexible action parsing — search in last 300 chars, any position
+        const actionMatch = responseText.match(/ACTION:\s*(\{[^}]+\})/i);
         if (actionMatch) {
             try {
                 action = JSON.parse(actionMatch[1]);
@@ -235,9 +254,9 @@ Only include ONE action if clearly applicable. Do not force an action.`;
                     agentType: 'health_assistant',
                     message: question,
                     response: responseText,
-                    metadata: { provider: result.provider, model: result.model, action }
+                    metadata: { provider: result.provider, model: result.model, action, sessionId: sessionId || userId }
                 }
-            }).catch(e => console.error('[AI] Chat history save error:', e.message));
+            }).catch(e => logger.error({ err: e }, '[AI] Chat history save error'));
         }
 
         return res.json({
@@ -248,9 +267,9 @@ Only include ONE action if clearly applicable. Do not force an action.`;
             sessionId: sessionId || userId,
         });
     } catch (aiError) {
-        console.error('[AI] Health chat error:', aiError.message);
+        logger.error({ err: aiError }, '[AI] Health chat error');
 
-        // Fallback to MicroMind proxy
+        // Fallback to MicroMind proxy — send ONLY the question, never patient data (PHI protection)
         try {
             const targetUrl = `${AI_API_URL}/api/v1/prediction/${DEFAULT_CHATFLOW_ID}`;
             const mmRes = await fetch(targetUrl, {
@@ -264,7 +283,7 @@ Only include ONE action if clearly applicable. Do not force an action.`;
             }
         } catch { /* both failed */ }
 
-        return res.status(502).json({ error: 'AI service unavailable. Please try again later.' });
+        return res.status(502).json({ error: 'AI service unavailable. Please try again later.', fallback: true });
     }
 });
 
@@ -357,7 +376,7 @@ ${patientContext ? `Patient context: ${patientContext}` : ''}`,
 
         return res.json({ suggestions: suggestions.slice(0, 3) });
     } catch (error) {
-        console.error('[AI] Smart reply error:', error.message);
+        logger.error({ err: error }, '[AI] Smart reply error');
         return res.json({
             suggestions: [
                 'Thank you for your message. I\'ll review and respond shortly.',
@@ -386,7 +405,7 @@ router.get('/chat-history', authCheck, async (req, res) => {
         });
         return res.json(history);
     } catch (error) {
-        console.error('[AI] Chat history fetch error:', error.message);
+        logger.error({ err: error }, '[AI] Chat history fetch error');
         return res.json([]);
     }
 });
@@ -407,7 +426,7 @@ router.post('/chat/:chatflowId', async (req, res) => {
 
     const targetUrl = `${AI_API_URL}/api/v1/prediction/${targetChatflowId}`;
 
-    console.log(`🤖 AI Proxy: ${targetUrl}`);
+    logger.info({ targetUrl }, '[AI] Proxy request');
 
     try {
         const payload = { question };
@@ -424,7 +443,7 @@ router.post('/chat/:chatflowId', async (req, res) => {
 
         if (!response.ok) {
             const errorText = await response.text();
-            console.error(`❌ AI API error ${response.status}:`, errorText);
+            logger.error({ statusCode: response.status, errorText }, '[AI] AI API error');
             return res.status(response.status).json({
                 error: `AI service returned ${response.status}`,
                 message: errorText
@@ -434,7 +453,7 @@ router.post('/chat/:chatflowId', async (req, res) => {
         const data = await response.json();
         res.json(data);
     } catch (error) {
-        console.error('❌ AI proxy error:', error.message);
+        logger.error({ err: error }, '[AI] Proxy error');
         res.status(502).json({
             error: 'AI service unavailable',
             message: 'Could not connect to MicroMind AI backend. Please try again later.'

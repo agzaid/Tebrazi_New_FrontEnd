@@ -1,4 +1,5 @@
 const { checkQuota } = require('../utils/subscriptionPlans');
+const prisma = require('../../lib/prisma');
 
 /**
  * Quota Check Middleware
@@ -10,9 +11,6 @@ const checkResourceQuota = (resource, count = 1) => {
             if (!req.organizationId) {
                 return res.status(403).json({ error: 'No organization selected' });
             }
-
-            const { PrismaClient } = require('@prisma/client');
-            const prisma = new PrismaClient();
 
             const quotaCheck = await checkQuota(prisma, req.organizationId, resource, count);
 

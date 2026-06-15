@@ -9,7 +9,9 @@
         "prisma:generate": "prisma generate",
         "prisma:migrate": "prisma migrate dev",
         "prisma:seed": "node prisma/seed.js",
-        "prisma:studio": "prisma studio"
+        "prisma:studio": "prisma studio",
+        "test": "jest --forceExit --detectOpenHandles",
+        "test:watch": "jest --watch --forceExit --detectOpenHandles"
     },
     "prisma": {
         "seed": "node prisma/seed.js"
@@ -20,7 +22,9 @@
     "dependencies": {
         "@google/generative-ai": "^0.24.1",
         "@prisma/client": "^5.7.0",
+        "@sentry/node": "^10.57.0",
         "bcrypt": "^5.1.1",
+        "compression": "^1.8.1",
         "cors": "^2.8.5",
         "dotenv": "^16.3.1",
         "express": "^4.18.2",
@@ -33,7 +37,10 @@
         "resend": "^6.9.2"
     },
     "devDependencies": {
+        "@jest/globals": "^30.4.1",
+        "jest": "^30.4.2",
         "nodemon": "^3.0.2",
-        "prisma": "^5.7.0"
+        "prisma": "^5.7.0",
+        "supertest": "^7.2.2"
     }
 }

@@ -20,9 +20,11 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-icons': ['lucide-react'],
-          'vendor-utils': ['axios', 'i18next', 'react-i18next'],
-          'vendor-docs': ['react-markdown', 'react-syntax-highlighter', 'remark-gfm'],
+          'vendor-i18n': ['i18next', 'react-i18next'],
+          'vendor-http': ['axios'],
+          // lucide-react tree-shakes per-icon; no separate chunk needed
+          // react-markdown, react-syntax-highlighter, recharts auto-split
+          // into page-level chunks via lazy() imports
         },
       },
     },

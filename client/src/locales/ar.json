@@ -40,7 +40,31 @@
         "screenings": "الفحوصات الدورية",
         "clinic": "العيادة",
         "patientFiles": "ملفات المرضى",
-        "searchPlaceholder": "انتقل إلى... (Ctrl+K)"
+        "searchPlaceholder": "انتقل إلى... (Ctrl+K)",
+        "appointments": "المواعيد",
+        "messages": "الرسائل",
+        "payments": "المدفوعات",
+        "reminders": "التذكيرات",
+        "waitingRoom": "غرفة الانتظار",
+        "telemedicine": "الطب عن بُعد",
+        "newsfeed": "آخر الأخبار",
+        "clubs": "النوادي المتخصصة",
+        "crm": "إدارة المرضى",
+        "inventory": "المخزون",
+        "womensHealth": "صحة المرأة",
+        "healthVault": "الخزنة الصحية",
+        "healthFeed": "الأخبار الصحية",
+        "healthAlerts": "التنبيهات الصحية",
+        "healthProfile": "الملف الصحي",
+        "visitHistory": "سجل الزيارات",
+        "today": "اليوم",
+        "practice": "الممارسة",
+        "care": "الرعاية",
+        "community": "المجتمع",
+        "support": "الدعم",
+        "researchMode": "وضع البحث",
+        "clinicalRef": "المرجع السريري",
+        "joinClinic": "الانضمام لعيادة"
     },
     "userType": {
         "physician": "طبيب",
@@ -673,6 +697,128 @@
         "edit": "تعديل",
         "search": "بحث",
         "filter": "تصفية",
-        "add": "إضافة"
+        "add": "إضافة",
+        "back": "رجوع",
+        "next": "التالي",
+        "close": "إغلاق",
+        "confirm": "تأكيد",
+        "yes": "نعم",
+        "no": "لا",
+        "noData": "لا توجد بيانات",
+        "retry": "إعادة المحاولة",
+        "offline": {
+            "noConnection": "لا يوجد اتصال بالإنترنت",
+            "syncNow": "مزامنة الآن",
+            "syncing": "جارٍ المزامنة...",
+            "syncComplete": "تمت المزامنة بنجاح",
+            "syncFailed": "فشلت المزامنة",
+            "pendingItems": "عناصر معلقة",
+            "pendingUploads": "تحميلات معلقة",
+            "retry": "إعادة المحاولة",
+            "discard": "تجاهل",
+            "confirmDiscard": "هل أنت متأكد أنك تريد تجاهل التغييرات المعلقة؟"
+        }
+    },
+    "visits": {
+        "title": "الزيارات",
+        "physSubtitle": "إدارة الزيارات السريرية وملاحظات SOAP",
+        "patSubtitle": "عرض سجل زياراتك الطبية",
+        "newVisit": "زيارة جديدة",
+        "inbox": "صندوق الوارد"
+    },
+    "prescriptions": {
+        "title": "الوصفات الطبية",
+        "physSubtitle": "إنشاء وإدارة الوصفات الطبية للمرضى",
+        "patSubtitle": "عرض وصفاتك الطبية"
+    },
+    "appointments": {
+        "title": "المواعيد",
+        "physSubtitle": "إدارة جدول مواعيدك",
+        "patSubtitle": "حجز وإدارة مواعيدك الطبية"
+    },
+    "connections": {
+        "addDoctor": "إضافة طبيب",
+        "addPatient": "إضافة مريض",
+        "myDoctors": "أطبائي",
+        "myPatients": "مرضاي",
+        "physSubtitle": "إدارة اتصالاتك مع المرضى",
+        "patSubtitle": "إدارة اتصالاتك مع الأطباء"
+    },
+    "family": {
+        "title": "العائلة",
+        "subtitle": "إدارة الملفات الصحية لأفراد عائلتك",
+        "addMember": "إضافة فرد",
+        "newMember": "فرد جديد",
+        "noMembers": "لم يتم إضافة أفراد بعد",
+        "addFirst": "أضف أول فرد من العائلة لتبدأ"
+    },
+    "patient": {
+        "title": "الملف الشخصي",
+        "subtitle": "معلوماتك الصحية الشخصية",
+        "personalInfo": "المعلومات الشخصية",
+        "allergies": "الحساسية",
+        "conditions": "الأمراض المزمنة",
+        "medications": "الأدوية الحالية"
+    },
+    "payments": {
+        "title": "المدفوعات",
+        "physSubtitle": "إدارة فواتير ومدفوعات المرضى",
+        "patSubtitle": "عرض سجل مدفوعاتك"
+    },
+    "reminders": {
+        "title": "التذكيرات",
+        "physSubtitle": "إنشاء وإدارة تذكيرات المتابعة",
+        "patSubtitle": "عرض تذكيراتك الصحية"
+    },
+    "telemedicine": {
+        "title": "الطب عن بُعد",
+        "subtitle": "استشارات طبية مرئية عبر الفيديو"
+    },
+    "womensHealth": {
+        "title": "صحة المرأة",
+        "subtitle": "تتبع الدورة الشهرية والحمل وصحة الطفل"
+    },
+    "vault": {
+        "title": "الخزنة الصحية",
+        "subtitle": "تخزين ومشاركة الوثائق والتقارير الطبية"
+    },
+    "timeline": {
+        "title": "السجل الصحي",
+        "subtitle": "عرض تاريخي شامل لسجلك الطبي"
+    },
+    "newsfeed": {
+        "title": "آخر الأخبار الطبية",
+        "subtitle": "مقالات ونقاشات ومستجدات طبية"
+    },
+    "clinics": {
+        "title": "عياداتي",
+        "subtitle": "إدارة عيادتك وطاقم العمل",
+        "createNew": "إنشاء عيادة جديدة",
+        "createTitle": "إنشاء عيادة",
+        "createSubtitle": "أضف تفاصيل عيادتك",
+        "createBtn": "إنشاء العيادة",
+        "createFirstClinic": "أنشئ عيادتك الأولى للبدء",
+        "noClinicYet": "لا توجد عيادات بعد",
+        "backToList": "العودة للقائمة",
+        "overview": "نظرة عامة",
+        "details": "التفاصيل",
+        "staff": "الطاقم",
+        "staffMembers": "أعضاء الطاقم",
+        "settings": "الإعدادات",
+        "addStaff": "إضافة موظف",
+        "basicInfo": "المعلومات الأساسية",
+        "clinicName": "اسم العيادة",
+        "specialty": "التخصص",
+        "phone": "الهاتف",
+        "email": "البريد الإلكتروني",
+        "location": "الموقع",
+        "address": "العنوان",
+        "city": "المدينة",
+        "country": "البلد",
+        "workingHours": "ساعات العمل"
+    },
+    "analytics": {
+        "title": "حاوي",
+        "subtitle": "ذكاء العيادة"
     }
 }

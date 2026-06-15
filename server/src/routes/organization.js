@@ -7,30 +7,13 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
+const { authCheck } = require('../middleware/auth');
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../lib/prisma');
 const { getUsageStats, checkQuota } = require('../utils/subscriptionPlans');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -106,7 +89,7 @@ router.get('/', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Organization] Get details error:', error);
+        logger.error({ err: error }, '[Organization] Get details error');
         return res.status(500).json({ error: 'Failed to get organization details' });
     }
 });
@@ -163,7 +146,7 @@ router.put('/', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Organization] Update error:', error);
+        logger.error({ err: error }, '[Organization] Update error');
         return res.status(500).json({ error: 'Failed to update organization' });
     }
 });
@@ -213,7 +196,7 @@ router.get('/members', async (req, res) => {
         })));
 
     } catch (error) {
-        console.error('[Organization] List members error:', error);
+        logger.error({ err: error }, '[Organization] List members error');
         return res.status(500).json({ error: 'Failed to list members' });
     }
 });
@@ -262,7 +245,7 @@ router.put('/members/:id/role', async (req, res) => {
         return res.json({ id: updated.id, role: updated.role, message: 'Role updated successfully' });
 
     } catch (error) {
-        console.error('[Organization] Change role error:', error);
+        logger.error({ err: error }, '[Organization] Change role error');
         return res.status(500).json({ error: 'Failed to change member role' });
     }
 });
@@ -307,7 +290,7 @@ router.delete('/members/:id', async (req, res) => {
         return res.json({ message: `${targetMember.user.displayName} has been removed` });
 
     } catch (error) {
-        console.error('[Organization] Remove member error:', error);
+        logger.error({ err: error }, '[Organization] Remove member error');
         return res.status(500).json({ error: 'Failed to remove member' });
     }
 });
@@ -441,7 +424,7 @@ router.post('/invite', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Organization] Invite error:', error);
+        logger.error({ err: error }, '[Organization] Invite error');
         return res.status(500).json({ error: 'Failed to create invitation' });
     }
 });
@@ -484,7 +467,7 @@ router.get('/invitations', async (req, res) => {
         })));
 
     } catch (error) {
-        console.error('[Organization] List invitations error:', error);
+        logger.error({ err: error }, '[Organization] List invitations error');
         return res.status(500).json({ error: 'Failed to list invitations' });
     }
 });
@@ -519,7 +502,7 @@ router.delete('/invitations/:id', async (req, res) => {
         return res.json({ message: `Invitation to ${invitation.email} revoked` });
 
     } catch (error) {
-        console.error('[Organization] Revoke invitation error:', error);
+        logger.error({ err: error }, '[Organization] Revoke invitation error');
         return res.status(500).json({ error: 'Failed to revoke invitation' });
     }
 });
@@ -561,7 +544,7 @@ router.get('/subscription', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Organization] Get subscription error:', error);
+        logger.error({ err: error }, '[Organization] Get subscription error');
         return res.status(500).json({ error: 'Failed to get subscription info' });
     }
 });

@@ -127,6 +127,7 @@ model User {
   physicianConnections  DoctorPatientConnection[] @relation("PhysicianConnections")
   patientConnections    DoctorPatientConnection[] @relation("PatientConnections")
   aiAuditLogs           AiAuditLog[]              @relation("AiAuditLogs")
+  deviceTokens          DeviceToken[]             @relation("DeviceTokens")
   
   @@index([email])
   @@index([phone])
@@ -441,6 +442,8 @@ model Allergy {
   severity          String?
   reaction          String?
   createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
   patientProfile    PatientProfile?   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
   subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
@@ -459,6 +462,8 @@ model ChronicCondition {
   notes             String?
   isActive          Boolean   @default(true)
   createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
   patientProfile    PatientProfile?   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
   subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
@@ -480,6 +485,8 @@ model CurrentMedication {
   endDate           DateTime?
   isActive          Boolean   @default(true)
   createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
   patientProfile    PatientProfile?   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
   subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: Cascade)
@@ -620,6 +627,7 @@ model Visit {
   completedAt       DateTime?
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
+  deletedAt         DateTime?   // Soft delete — null means active
 
   organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
@@ -638,6 +646,8 @@ model Visit {
   @@index([clinicPatientId])
   @@index([visitDate])
   @@index([status])
+  @@index([clinicId, visitDate])
+  @@index([patientUserId, visitDate])
   @@map("visits")
 }
 
@@ -657,6 +667,7 @@ model Prescription {
   refillNotes       String?     // M3.4: physician notes on refill decision
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
+  deletedAt         DateTime?          // Soft delete — null means active
 
   visit             Visit              @relation(fields: [visitId], references: [id], onDelete: Cascade)
   physician         PhysicianProfile   @relation(fields: [physicianId], references: [id], onDelete: Cascade)
@@ -856,6 +867,7 @@ model Investigation {
   resultNotes       String?
   requestedAt       DateTime            @default(now())
   completedAt       DateTime?
+  updatedAt         DateTime            @updatedAt
 
   visit             Visit               @relation(fields: [visitId], references: [id], onDelete: Cascade)
   subprofile        FamilySubprofile?   @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
@@ -1198,6 +1210,7 @@ model Appointment {
   recurringGroupId  String?           // groups linked recurring instances
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
+  deletedAt         DateTime?         // Soft delete — null means active
 
   clinic            Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   physician         PhysicianProfile  @relation(fields: [physicianId], references: [id], onDelete: Cascade)
@@ -1210,6 +1223,7 @@ model Appointment {
   @@index([clinicPatientId])
   @@index([appointmentDate])
   @@index([status])
+  @@index([clinicId, appointmentDate])
   @@map("appointments")
 }
 
@@ -1294,6 +1308,7 @@ model Payment {
   @@index([physicianId])
   @@index([patientUserId])
   @@index([status])
+  @@index([clinicId, createdAt])
   @@map("payments")
 }
 
@@ -1619,7 +1634,23 @@ model Notification {
   @@index([isRead])
   @@index([type])
   @@index([createdAt])
+  @@index([userId, isRead])
   @@map("notifications")
+}
+
+// ── Push Notification Tokens (FCM) ──────────────────────
+model DeviceToken {
+  id              String    @id @default(uuid())
+  userId          String
+  token           String    @unique
+  platform        String    @default("web") // web, ios, android
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user            User      @relation("DeviceTokens", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
 }
 
 model Message {
@@ -1668,6 +1699,7 @@ model SpecialtyClub {
   createdAt       DateTime @default(now())
 
   members         ClubMembership[]
+  posts           ClubPost[]
 
   @@index([specialty])
   @@map("specialty_clubs")
@@ -1685,6 +1717,39 @@ model ClubMembership {
   @@unique([clubId, userId])
   @@index([userId])
   @@map("club_memberships")
+}
+
+model ClubPost {
+  id              String        @id @default(uuid())
+  clubId          String
+  authorId        String        // userId
+  title           String
+  content         String        @db.Text
+  likes           Json          @default("[]")  // [userId, ...]
+  isPinned        Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  club            SpecialtyClub @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  comments        ClubComment[]
+
+  @@index([clubId, createdAt])
+  @@index([authorId])
+  @@map("club_posts")
+}
+
+model ClubComment {
+  id              String   @id @default(uuid())
+  postId          String
+  authorId        String   // userId
+  content         String   @db.Text
+  createdAt       DateTime @default(now())
+
+  post            ClubPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([authorId])
+  @@map("club_comments")
 }
 
 // ============================================================================
@@ -1775,4 +1840,22 @@ model AiAuditLog {
   @@index([agent, createdAt])
   @@index([userId])
   @@map("ai_audit_logs")
+}
+
+// ── Activity / Audit Log ────────────────────────────────
+model ActivityLog {
+  id          String   @id @default(cuid())
+  userId      String
+  action      String   // CREATE, UPDATE, DELETE, VIEW, LOGIN, LOGOUT
+  resource    String   // visit, prescription, patient, clinic, appointment
+  resourceId  String?
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([resource, resourceId])
+  @@index([action, createdAt])
+  @@map("activity_logs")
 }

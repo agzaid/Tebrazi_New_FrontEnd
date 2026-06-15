@@ -6,10 +6,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { authCheck } = require('../middleware/auth');
+const { validateUpload } = require('../middleware/uploadValidation');
+const prisma = require('../lib/prisma');
 const twilioService = require('../services/twilioService');
+const logger = require('../lib/logger');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -37,15 +38,6 @@ const msgUpload = multer({
     cb(null, ext || mime);
   }
 });
-
-const authCheck = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
-    req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-    next();
-  } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 
@@ -129,7 +121,7 @@ router.get('/conversations', async (req, res) => {
 
     return res.json(conversations);
   } catch (error) {
-    console.error('[Messages] List conversations error:', error);
+    logger.error({ err: error }, '[Messages] List conversations error');
     return res.status(500).json({ error: 'Failed to list conversations' });
   }
 });
@@ -195,7 +187,7 @@ router.get('/:otherUserId', async (req, res) => {
 });
 
 // POST /api/messages — send a message (in-app, SMS, or WhatsApp)
-router.post('/', msgUpload.single('file'), async (req, res) => {
+router.post('/', msgUpload.single('file'), validateUpload, async (req, res) => {
   try {
     const userId = req.user.id;
     const { receiverUserId, clinicPatientId, content, channel = 'IN_APP' } = req.body;
@@ -308,7 +300,7 @@ router.post('/', msgUpload.single('file'), async (req, res) => {
       externalResult: externalResult ? { success: externalResult.success, error: externalResult.error, simulated: externalResult.simulated } : null,
     });
   } catch (error) {
-    console.error('[Messages] Send error:', error);
+    logger.error({ err: error }, '[Messages] Send error');
     return res.status(500).json({ error: 'Failed to send message' });
   }
 });
@@ -344,7 +336,7 @@ router.delete('/:id', async (req, res) => {
 
     return res.json({ success: true });
   } catch (error) {
-    console.error('[Messages] Delete error:', error);
+    logger.error({ err: error }, '[Messages] Delete error');
     return res.status(500).json({ error: 'Failed to delete message' });
   }
 });
@@ -368,7 +360,7 @@ router.get('/:id/attachment', async (req, res) => {
     if (msg.attachmentType) res.setHeader('Content-Type', msg.attachmentType);
     return res.sendFile(path.resolve(filePath));
   } catch (error) {
-    console.error('[Messages] Attachment download error:', error);
+    logger.error({ err: error }, '[Messages] Attachment download error');
     return res.status(500).json({ error: 'Failed to download attachment' });
   }
 });

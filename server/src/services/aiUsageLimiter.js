@@ -12,8 +12,7 @@
  * Usage: Add as middleware before any AI agent route.
  */
 
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 
 // ── Tier definitions ──
 const TIER_LIMITS = {

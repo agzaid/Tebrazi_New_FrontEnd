@@ -5,18 +5,10 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const authCheck = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
-    req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-    next();
-  } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 
@@ -77,6 +69,157 @@ router.delete('/:id/leave', async (req, res) => {
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to leave club' });
+  }
+});
+
+// ============================================================================
+// CLUB DISCUSSIONS
+// ============================================================================
+
+// GET /api/clubs/:id/posts — list posts in a club
+router.get('/:id/posts', async (req, res) => {
+  try {
+    const { limit, offset } = req.query;
+    const posts = await prisma.clubPost.findMany({
+      where: { clubId: req.params.id },
+      orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
+      take: parseInt(limit) || 20,
+      skip: parseInt(offset) || 0,
+      include: { _count: { select: { comments: true } } }
+    });
+
+    // Enrich with author names
+    const authorIds = [...new Set(posts.map(p => p.authorId))];
+    const authors = await prisma.user.findMany({
+      where: { id: { in: authorIds } },
+      select: { id: true, displayName: true, profilePicture: true }
+    });
+    const authorMap = Object.fromEntries(authors.map(a => [a.id, a]));
+
+    const enriched = posts.map(p => ({
+      ...p,
+      authorName: authorMap[p.authorId]?.displayName || 'Unknown',
+      authorAvatar: authorMap[p.authorId]?.profilePicture || null,
+      commentCount: p._count.comments,
+      likeCount: Array.isArray(p.likes) ? p.likes.length : 0,
+      isLiked: Array.isArray(p.likes) ? p.likes.includes(req.user.id) : false,
+      _count: undefined,
+    }));
+
+    const total = await prisma.clubPost.count({ where: { clubId: req.params.id } });
+    return res.json({ posts: enriched, total });
+  } catch (error) {
+    logger.error({ err: error }, '[Clubs] List posts');
+    return res.status(500).json({ error: 'Failed to list posts' });
+  }
+});
+
+// POST /api/clubs/:id/posts — create a post
+router.post('/:id/posts', async (req, res) => {
+  try {
+    const { title, content } = req.body;
+    if (!title || !content) return res.status(400).json({ error: 'title and content required' });
+
+    // Verify membership
+    const membership = await prisma.clubMembership.findFirst({
+      where: { clubId: req.params.id, userId: req.user.id }
+    });
+    if (!membership) return res.status(403).json({ error: 'Must be a club member to post' });
+
+    const post = await prisma.clubPost.create({
+      data: { clubId: req.params.id, authorId: req.user.id, title, content }
+    });
+    return res.status(201).json(post);
+  } catch (error) {
+    logger.error({ err: error }, '[Clubs] Create post');
+    return res.status(500).json({ error: 'Failed to create post' });
+  }
+});
+
+// GET /api/clubs/posts/:postId — get single post with comments
+router.get('/posts/:postId', async (req, res) => {
+  try {
+    const post = await prisma.clubPost.findUnique({
+      where: { id: req.params.postId },
+      include: { comments: { orderBy: { createdAt: 'asc' } } }
+    });
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+
+    // Enrich authors
+    const allAuthorIds = [post.authorId, ...post.comments.map(c => c.authorId)];
+    const uniqueIds = [...new Set(allAuthorIds)];
+    const authors = await prisma.user.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, displayName: true, profilePicture: true }
+    });
+    const authorMap = Object.fromEntries(authors.map(a => [a.id, a]));
+
+    return res.json({
+      ...post,
+      authorName: authorMap[post.authorId]?.displayName || 'Unknown',
+      authorAvatar: authorMap[post.authorId]?.profilePicture || null,
+      likeCount: Array.isArray(post.likes) ? post.likes.length : 0,
+      isLiked: Array.isArray(post.likes) ? post.likes.includes(req.user.id) : false,
+      comments: post.comments.map(c => ({
+        ...c,
+        authorName: authorMap[c.authorId]?.displayName || 'Unknown',
+        authorAvatar: authorMap[c.authorId]?.profilePicture || null,
+      })),
+    });
+  } catch (error) {
+    logger.error({ err: error }, '[Clubs] Get post');
+    return res.status(500).json({ error: 'Failed to get post' });
+  }
+});
+
+// POST /api/clubs/posts/:postId/comments — add a comment
+router.post('/posts/:postId/comments', async (req, res) => {
+  try {
+    const { content } = req.body;
+    if (!content) return res.status(400).json({ error: 'content required' });
+
+    const post = await prisma.clubPost.findUnique({ where: { id: req.params.postId }, select: { clubId: true } });
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+
+    // Verify membership
+    const membership = await prisma.clubMembership.findFirst({
+      where: { clubId: post.clubId, userId: req.user.id }
+    });
+    if (!membership) return res.status(403).json({ error: 'Must be a club member to comment' });
+
+    const comment = await prisma.clubComment.create({
+      data: { postId: req.params.postId, authorId: req.user.id, content }
+    });
+    return res.status(201).json(comment);
+  } catch (error) {
+    logger.error({ err: error }, '[Clubs] Add comment');
+    return res.status(500).json({ error: 'Failed to add comment' });
+  }
+});
+
+// POST /api/clubs/posts/:postId/like — toggle like
+router.post('/posts/:postId/like', async (req, res) => {
+  try {
+    const post = await prisma.clubPost.findUnique({ where: { id: req.params.postId } });
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+
+    const likes = Array.isArray(post.likes) ? [...post.likes] : [];
+    const idx = likes.indexOf(req.user.id);
+    if (idx > -1) {
+      likes.splice(idx, 1); // unlike
+    } else {
+      likes.push(req.user.id); // like
+    }
+
+    await prisma.clubPost.update({
+      where: { id: req.params.postId },
+      data: { likes }
+    });
+
+    return res.json({ liked: idx === -1, likeCount: likes.length });
+  } catch (error) {
+    logger.error({ err: error }, '[Clubs] Toggle like');
+    return res.status(500).json({ error: 'Failed to toggle like' });
   }
 });
 

@@ -12,31 +12,15 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
 // ============================================================================
 // AUTH MIDDLEWARE (physician only)
 // ============================================================================
 
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        if (req.user.userType !== 'PHYSICIAN') {
-            return res.status(403).json({ error: 'Physician access only' });
-        }
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -166,7 +150,7 @@ router.get('/overview', async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('[Analytics] Overview error:', error);
+        logger.error({ err: error }, '[Analytics] Overview error');
         return res.status(500).json({ error: 'Failed to load analytics' });
     }
 });
@@ -214,7 +198,7 @@ router.get('/visits-by-month', async (req, res) => {
 
         return res.json(Object.values(buckets));
     } catch (error) {
-        console.error('[Analytics] Visits by month error:', error);
+        logger.error({ err: error }, '[Analytics] Visits by month error');
         return res.status(500).json({ error: 'Failed to load visit trends' });
     }
 });
@@ -267,7 +251,7 @@ router.get('/top-diagnoses', async (req, res) => {
 
         return res.json(sorted);
     } catch (error) {
-        console.error('[Analytics] Top diagnoses error:', error);
+        logger.error({ err: error }, '[Analytics] Top diagnoses error');
         return res.status(500).json({ error: 'Failed to load diagnoses' });
     }
 });
@@ -323,7 +307,7 @@ router.get('/recent-activity', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Analytics] Recent activity error:', error);
+        logger.error({ err: error }, '[Analytics] Recent activity error');
         return res.status(500).json({ error: 'Failed to load activity' });
     }
 });
@@ -406,7 +390,7 @@ router.get('/demographics', async (req, res) => {
 
         return res.json({ ageBuckets, genderDist, bloodTypes, total: profiles.length });
     } catch (error) {
-        console.error('[Analytics] Demographics error:', error);
+        logger.error({ err: error }, '[Analytics] Demographics error');
         return res.status(500).json({ error: 'Failed to load demographics' });
     }
 });
@@ -476,7 +460,7 @@ router.get('/prescription-stats', async (req, res) => {
 
         return res.json({ topMedications, byMonth, statusDist, total: prescriptions.length });
     } catch (error) {
-        console.error('[Analytics] Prescription stats error:', error);
+        logger.error({ err: error }, '[Analytics] Prescription stats error');
         return res.status(500).json({ error: 'Failed to load prescription stats' });
     }
 });
@@ -614,7 +598,7 @@ router.get('/appointments', async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('[Analytics] Appointments error:', error);
+        logger.error({ err: error }, '[Analytics] Appointments error');
         return res.status(500).json({ error: 'Failed to load appointment analytics' });
     }
 });
@@ -688,7 +672,7 @@ router.get('/investigations', async (req, res) => {
             byType, byStatus, byMonth: Object.values(buckets)
         });
     } catch (error) {
-        console.error('[Analytics] Investigations error:', error);
+        logger.error({ err: error }, '[Analytics] Investigations error');
         return res.status(500).json({ error: 'Failed to load investigation analytics' });
     }
 });
@@ -746,7 +730,7 @@ router.get('/conditions', async (req, res) => {
 
         return res.json(result);
     } catch (error) {
-        console.error('[Analytics] Conditions error:', error);
+        logger.error({ err: error }, '[Analytics] Conditions error');
         return res.status(500).json({ error: 'Failed to load conditions' });
     }
 });
@@ -792,7 +776,7 @@ router.get('/visits-by-day', async (req, res) => {
 
         return res.json(days);
     } catch (error) {
-        console.error('[Analytics] Visits-by-day error:', error);
+        logger.error({ err: error }, '[Analytics] Visits-by-day error');
         return res.status(500).json({ error: 'Failed to load daily visits' });
     }
 });

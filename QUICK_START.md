@@ -1,6 +1,6 @@
-# 🚀 Medera — Quick Start Guide
+# 🚀 Tebrazi — Quick Start Guide
 
-> **Get Medera running locally in 5 minutes.**
+> **Get Tebrazi running locally in 5 minutes.**
 
 ---
 
@@ -19,7 +19,7 @@
 ```bash
 # Clone the repository
 git clone <repository-url>
-cd Medera
+cd Tebrazi
 
 # Install server dependencies
 cd server && npm install
@@ -42,7 +42,7 @@ cp .env.example .env
 Open `server/.env` and fill in your PostgreSQL connection:
 
 ```env
-DATABASE_URL="postgresql://username:password@localhost:5432/medera"
+DATABASE_URL="postgresql://username:password@localhost:5432/tebrazi"
 JWT_SECRET="generate-a-random-64-character-string-here"
 ```
 
@@ -64,9 +64,9 @@ npm run prisma:seed
 You should see:
 
 ```
-🌱 MEDERA — Database Seeding
+🌱 TEBRAZI — Database Seeding
 ═══════════════════════════════════════════
-✅ Created organization: Medera
+✅ Created organization: Tebrazi
 ✅ Created organization: Cairo Heart Clinic
 ✅ Created organization: Gulf Family Clinic
 ...
@@ -84,7 +84,7 @@ Open **two terminals**:
 cd server && npm run dev
 
 # Expected output:
-# 🚀 Medera by MicroMind Server
+# 🚀 Tebrazi by MicroMind Server
 # 📡 Server running on port 3000
 # ✅ Health check: http://localhost:3000/api/health
 ```
@@ -108,14 +108,14 @@ All accounts use password: **`Admin123!`**
 
 | Account | Email | Role | Has Demo Data |
 |---------|-------|------|---------------|
-| **Dr. Ahmed** | `dr.ahmed@medera.com` | Physician (Cardiology) | Clinic, visits, prescriptions, connections |
-| **Dr. Fatima** | `dr.fatima@medera.com` | Physician (Family Medicine) | Clinic, connections |
-| **Sarah** | `sarah@medera.com` | Patient | Health profile, family, allergies |
-| **Khalid** | `khalid@medera.com` | Patient | Health profile, family |
-| **Nour** | `nour@medera.com` | Receptionist | Staff at Cairo Heart Clinic |
-| **Admin** | `admin@medera.com` | Platform Admin | Full access |
+| **Dr. Ahmed** | `dr.ahmed@tebrazi.com` | Physician (Cardiology) | Clinic, visits, prescriptions, connections |
+| **Dr. Fatima** | `dr.fatima@tebrazi.com` | Physician (Family Medicine) | Clinic, connections |
+| **Sarah** | `sarah@tebrazi.com` | Patient | Health profile, family, allergies |
+| **Khalid** | `khalid@tebrazi.com` | Patient | Health profile, family |
+| **Nour** | `nour@tebrazi.com` | Receptionist | Staff at Cairo Heart Clinic |
+| **Admin** | `admin@tebrazi.com` | Platform Admin | Full access |
 
-**Start with `dr.ahmed@medera.com`** — this account has the most demo data.
+**Start with `dr.ahmed@tebrazi.com`** — this account has the most demo data.
 
 ---
 

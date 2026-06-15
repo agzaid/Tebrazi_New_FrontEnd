@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="client/public/assets/logo.png" alt="Medera Logo" width="80" />
+  <img src="client/public/assets/logo.png" alt="Tebrazi Logo" width="80" />
 </p>
 
-<h1 align="center">Medera by MicroMind</h1>
+<h1 align="center">Tebrazi by MicroMind</h1>
 
 <p align="center">
   <strong>Physician-first healthcare platform for connected medicine</strong><br/>
@@ -24,7 +24,7 @@
 
 Become the **digital infrastructure layer for connected medicine** across the MENA region — starting with private clinics.
 
-Medera connects physicians and patients through a social graph model, automating clinical documentation via AI-powered voice/text → SOAP note generation, with integrated prescription management, family health tracking, and real-time analytics.
+Tebrazi connects physicians and patients through a social graph model, automating clinical documentation via AI-powered voice/text → SOAP note generation, with integrated prescription management, family health tracking, and real-time analytics.
 
 ---
 
@@ -126,7 +126,7 @@ Medera connects physicians and patients through a social graph model, automating
 
 ```bash
 git clone <repository-url>
-cd Medera
+cd Tebrazi
 
 # Install server dependencies
 cd server && npm install
@@ -145,7 +145,7 @@ cp .env.example .env
 Edit `.env` with your values:
 
 ```env
-DATABASE_URL="postgresql://user:password@localhost:5432/medera"
+DATABASE_URL="postgresql://user:password@localhost:5432/tebrazi"
 JWT_SECRET="your-64-char-random-secret"
 JWT_EXPIRES_IN="7d"
 PORT=3000
@@ -190,19 +190,19 @@ Open `http://localhost:5173` and use any test account:
 
 | Account | Email | Type | Password |
 |---------|-------|------|----------|
-| Dr. Ahmed | `dr.ahmed@medera.com` | Physician (Cardiology) | `Admin123!` |
-| Dr. Fatima | `dr.fatima@medera.com` | Physician (Family Med) | `Admin123!` |
-| Sarah | `sarah@medera.com` | Patient | `Admin123!` |
-| Khalid | `khalid@medera.com` | Patient | `Admin123!` |
-| Nour | `nour@medera.com` | Receptionist | `Admin123!` |
-| Admin | `admin@medera.com` | Platform Admin | `Admin123!` |
+| Dr. Ahmed | `dr.ahmed@tebrazi.com` | Physician (Cardiology) | `Admin123!` |
+| Dr. Fatima | `dr.fatima@tebrazi.com` | Physician (Family Med) | `Admin123!` |
+| Sarah | `sarah@tebrazi.com` | Patient | `Admin123!` |
+| Khalid | `khalid@tebrazi.com` | Patient | `Admin123!` |
+| Nour | `nour@tebrazi.com` | Receptionist | `Admin123!` |
+| Admin | `admin@tebrazi.com` | Platform Admin | `Admin123!` |
 
 ---
 
 ## Project Structure
 
 ```
-Medera/
+Tebrazi/
 ├── client/                     # React Frontend (Vite)
 │   ├── public/
 │   │   ├── assets/             # Logo, images
@@ -355,7 +355,7 @@ npm run preview  # Preview production build
 
 ## Design System
 
-Medera uses the **Executive Gold** design language:
+Tebrazi uses the **Executive Gold** design language:
 
 - **Primary:** `#E0AA3E` (Gold)
 - **Background:** `#0F0F0F` (Deep Black)

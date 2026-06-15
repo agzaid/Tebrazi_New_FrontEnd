@@ -78,9 +78,15 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="health"
         options={{
-          title: isPhysician ? 'Schedule' : 'Health',
+          href: null, // Hidden from tab bar, accessible via navigation
+        }}
+      />
+      <Tabs.Screen
+        name="appointments"
+        options={{
+          title: 'Appts',
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji={isPhysician ? '📅' : '❤️'} focused={focused} />
+            <TabIcon emoji="📅" focused={focused} />
           ),
         }}
       />
@@ -100,6 +106,12 @@ export default function TabsLayout() {
           tabBarIcon: ({ focused }) => (
             <TabIcon emoji="⚙️" focused={focused} />
           ),
+        }}
+      />
+      <Tabs.Screen
+        name="notifications"
+        options={{
+          href: null, // Hidden from tab bar, accessed via bell icon
         }}
       />
     </Tabs>

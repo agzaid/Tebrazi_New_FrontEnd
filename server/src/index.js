@@ -1,3 +1,5 @@
+// ── Sentry must be initialized FIRST ────────────────────
+const Sentry = require('./lib/sentry');
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
@@ -15,7 +17,10 @@ if (typeof globalThis.File === 'undefined') {
     }
 }
 const helmet = require('helmet');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
+const prisma = require('./lib/prisma');
+const redis = require('./lib/redis');
 
 dotenv.config();
 
@@ -26,6 +31,12 @@ const PORT = process.env.PORT || 3000;
 
 // Helmet — sets 15+ security HTTP headers (X-Frame-Options, CSP, HSTS, etc.)
 app.use(helmet());
+
+// Compression — gzip all responses > 1KB (~70% smaller API payloads)
+app.use(compression());
+
+// ETag — enables 304 Not Modified responses for unchanged data
+app.set('etag', 'strong');
 
 // CORS — restrict to configured frontend origin(s)
 const corsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -70,13 +81,25 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 app.use('/api/files', express.static(path.join(__dirname, '../uploads')));
 
 // Global rate limiter — 100 requests per minute per IP
-const globalLimiter = rateLimit({
+const rateLimitConfig = {
     windowMs: 60 * 1000,
     max: 100,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many requests, please try again later' }
-});
+};
+
+// Use Redis store in production for PM2 cluster mode
+if (redis) {
+    try {
+        const { RedisStore } = require('rate-limit-redis');
+        rateLimitConfig.store = new RedisStore({ sendCommand: (...args) => redis.call(...args) });
+    } catch (e) {
+        // rate-limit-redis not installed — use memory store
+    }
+}
+
+const globalLimiter = rateLimit(rateLimitConfig);
 app.use('/api', globalLimiter);
 
 // Auth rate limiter — 10 attempts per 15 minutes (brute-force protection)
@@ -91,19 +114,64 @@ app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 
 // Request logging middleware
+const logger = require('./lib/logger');
 app.use((req, res, next) => {
-    console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
+    logger.info({ method: req.method, path: req.path, ip: req.ip }, 'request');
     next();
 });
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-    res.json({
-        status: 'ok',
+// Request metrics middleware
+const metrics = require('./lib/metrics');
+app.use(metrics.middleware);
+
+// Health check endpoint (enhanced)
+app.get('/api/health', async (req, res) => {
+    const start = Date.now();
+    let dbStatus = 'unknown';
+    let redisStatus = 'not configured';
+    try {
+        await prisma.$queryRaw`SELECT 1`;
+        dbStatus = 'connected';
+    } catch (e) {
+        dbStatus = 'error: ' + e.message;
+    }
+    // Check Redis
+    if (redis) {
+        try {
+            await redis.ping();
+            redisStatus = 'connected';
+        } catch (e) {
+            redisStatus = 'error: ' + e.message;
+        }
+    }
+    const mem = process.memoryUsage();
+    const isHealthy = dbStatus === 'connected';
+    res.status(isHealthy ? 200 : 503).json({
+        status: isHealthy ? 'ok' : 'degraded',
         timestamp: new Date().toISOString(),
         service: 'Tebrazi API',
-        version: '1.0.2'
+        version: '1.0.4',
+        uptime: Math.floor(process.uptime()) + 's',
+        db: dbStatus,
+        redis: redisStatus,
+        latencyMs: Date.now() - start,
+        memory: {
+            rss: Math.round(mem.rss / 1048576) + 'MB',
+            heap: Math.round(mem.heapUsed / 1048576) + 'MB'
+        }
     });
+});
+
+// Metrics endpoint (protected in production)
+app.get('/api/metrics', (req, res, next) => {
+    // In production, require auth token
+    if (process.env.NODE_ENV === 'production') {
+        const token = req.headers['x-metrics-token'];
+        if (token !== process.env.METRICS_TOKEN) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+    }
+    metrics.handler(req, res);
 });
 
 // API Routes
@@ -231,12 +299,13 @@ app.use((err, req, res, next) => {
 });
 
 // Start server
-app.listen(PORT, () => {
+const _server = app.listen(PORT, () => {
     console.log('');
     console.log('🚀 Tebrazi Server');
     console.log(`📡 Server running on port ${PORT}`);
     console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`✅ Health check: http://localhost:${PORT}/api/health`);
+    console.log(`📊 Metrics:      http://localhost:${PORT}/api/metrics`);
 
     // Start background reminder scheduler
     try {
@@ -246,5 +315,60 @@ app.listen(PORT, () => {
 
     console.log('');
 });
+app._server = _server;
 
 module.exports = app;
+
+// ── Global error safety net ──────────────────────────────
+process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled Rejection:', reason);
+    Sentry.captureException(reason);
+});
+
+process.on('uncaughtException', (error) => {
+    console.error('Uncaught Exception:', error);
+    Sentry.captureException(error);
+});
+
+// ── Graceful shutdown ────────────────────────────────────
+let isShuttingDown = false;
+
+function gracefulShutdown(signal) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    logger.info({ signal }, 'Graceful shutdown initiated');
+
+    // Stop accepting new connections
+    const server = app._server;
+    if (server) {
+        server.close(async () => {
+            logger.info('HTTP server closed');
+            try {
+                await prisma.$disconnect();
+                logger.info('Database disconnected');
+            } catch (e) {
+                logger.error({ err: e }, 'Error disconnecting database');
+            }
+            if (redis) {
+                try {
+                    await redis.quit();
+                    logger.info('Redis disconnected');
+                } catch (e) {
+                    // Redis may already be disconnected
+                }
+            }
+            process.exit(0);
+        });
+    } else {
+        process.exit(0);
+    }
+
+    // Force shutdown after 10s
+    setTimeout(() => {
+        logger.error('Forced shutdown after timeout');
+        process.exit(1);
+    }, 10000);
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

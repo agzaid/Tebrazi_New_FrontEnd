@@ -7,13 +7,14 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
+const { authCheck } = require('../middleware/auth');
+const { validateUpload } = require('../middleware/uploadValidation');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
 // ── Multer config for file uploads ──────────────────────
 const UPLOAD_DIR = path.join(__dirname, '../../uploads/health-vault');
@@ -53,24 +54,6 @@ const upload = multer({
     }
 });
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
-
 router.use(authCheck);
 
 // ============================================================================
@@ -101,7 +84,7 @@ router.get('/', async (req, res) => {
 
         return res.json(documents);
     } catch (error) {
-        console.error('[HealthVault] List error:', error);
+        logger.error({ err: error }, '[HealthVault] List error');
         return res.status(500).json({ error: 'Failed to list documents' });
     }
 });
@@ -277,7 +260,7 @@ router.get('/timeline', async (req, res) => {
 
         return res.json(timeline.slice(0, limit));
     } catch (error) {
-        console.error('[HealthVault] Timeline error:', error);
+        logger.error({ err: error }, '[HealthVault] Timeline error');
         return res.status(500).json({ error: 'Failed to load timeline' });
     }
 });
@@ -352,7 +335,7 @@ router.get('/shared-with-me', async (req, res) => {
 
         return res.json(results);
     } catch (error) {
-        console.error('[HealthVault] Shared-with-me error:', error);
+        logger.error({ err: error }, '[HealthVault] Shared-with-me error');
         return res.status(500).json({ error: 'Failed to load shared documents' });
     }
 });
@@ -399,7 +382,7 @@ router.get('/shared-by-me', async (req, res) => {
 
         return res.json(results);
     } catch (error) {
-        console.error('[HealthVault] Shared-by-me error:', error);
+        logger.error({ err: error }, '[HealthVault] Shared-by-me error');
         return res.status(500).json({ error: 'Failed to load shared documents' });
     }
 });
@@ -438,7 +421,7 @@ router.patch('/shares/:shareId/viewed', async (req, res) => {
 
         return res.json({ message: 'Marked as viewed' });
     } catch (error) {
-        console.error('[HealthVault] Mark viewed error:', error);
+        logger.error({ err: error }, '[HealthVault] Mark viewed error');
         return res.status(500).json({ error: 'Failed to mark as viewed' });
     }
 });
@@ -537,7 +520,7 @@ router.get('/export', async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="tebrazi-health-export-${new Date().toISOString().slice(0, 10)}.json"`);
         return res.json(exportData);
     } catch (error) {
-        console.error('[HealthVault] Export error:', error);
+        logger.error({ err: error }, '[HealthVault] Export error');
         return res.status(500).json({ error: 'Failed to export health data' });
     }
 });
@@ -593,12 +576,12 @@ router.post('/', async (req, res) => {
                 });
             }
         } catch (notifErr) {
-            console.warn('[HealthVault] Notification error (non-blocking):', notifErr.message);
+            logger.warn({ err: notifErr }, '[HealthVault] Notification error (non-blocking)');
         }
 
         return res.status(201).json(document);
     } catch (error) {
-        console.error('[HealthVault] Create error:', error);
+        logger.error({ err: error }, '[HealthVault] Create error');
         return res.status(500).json({ error: 'Failed to create document' });
     }
 });
@@ -613,7 +596,7 @@ router.post('/', async (req, res) => {
  * Fields: title, category, description?, subprofileId?
  * File field: "file"
  */
-router.post('/upload', upload.single('file'), async (req, res) => {
+router.post('/upload', upload.single('file'), validateUpload, async (req, res) => {
     try {
         const userId = req.user.id;
         const { title, category, description, subprofileId } = req.body;
@@ -659,12 +642,12 @@ router.post('/upload', upload.single('file'), async (req, res) => {
                 });
             }
         } catch (notifErr) {
-            console.warn('[HealthVault] Notification error (non-blocking):', notifErr.message);
+            logger.warn({ err: notifErr }, '[HealthVault] Notification error (non-blocking)');
         }
 
         return res.status(201).json(document);
     } catch (error) {
-        console.error('[HealthVault] Upload error:', error);
+        logger.error({ err: error }, '[HealthVault] Upload error');
         // Clean up uploaded file on DB failure
         if (req.file) {
             try { fs.unlinkSync(req.file.path); } catch {}
@@ -722,7 +705,7 @@ router.get('/:id/download', async (req, res) => {
 
         res.download(filePath, doc.title + path.extname(filePath));
     } catch (error) {
-        console.error('[HealthVault] Download error:', error);
+        logger.error({ err: error }, '[HealthVault] Download error');
         return res.status(500).json({ error: 'Failed to download file' });
     }
 });
@@ -750,7 +733,7 @@ router.get('/:id', async (req, res) => {
 
         return res.json(doc);
     } catch (error) {
-        console.error('[HealthVault] Get error:', error);
+        logger.error({ err: error }, '[HealthVault] Get error');
         return res.status(500).json({ error: 'Failed to get document' });
     }
 });
@@ -783,7 +766,7 @@ router.put('/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[HealthVault] Update error:', error);
+        logger.error({ err: error }, '[HealthVault] Update error');
         return res.status(500).json({ error: 'Failed to update document' });
     }
 });
@@ -812,7 +795,7 @@ router.delete('/:id', async (req, res) => {
 
         return res.json({ message: 'Document deleted' });
     } catch (error) {
-        console.error('[HealthVault] Delete error:', error);
+        logger.error({ err: error }, '[HealthVault] Delete error');
         return res.status(500).json({ error: 'Failed to delete document' });
     }
 });
@@ -892,7 +875,7 @@ router.post('/:id/share', async (req, res) => {
 
         return res.status(201).json(share);
     } catch (error) {
-        console.error('[HealthVault] Share error:', error);
+        logger.error({ err: error }, '[HealthVault] Share error');
         return res.status(500).json({ error: 'Failed to share document' });
     }
 });
@@ -932,7 +915,7 @@ router.delete('/:id/share/:shareId', async (req, res) => {
 
         return res.json({ message: 'Share revoked' });
     } catch (error) {
-        console.error('[HealthVault] Revoke error:', error);
+        logger.error({ err: error }, '[HealthVault] Revoke error');
         return res.status(500).json({ error: 'Failed to revoke share' });
     }
 });

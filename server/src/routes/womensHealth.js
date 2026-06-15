@@ -7,24 +7,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -42,7 +29,7 @@ router.get('/cycles', async (req, res) => {
         });
         return res.json(cycles);
     } catch (error) {
-        console.error('[WomensHealth] Cycles list error:', error);
+        logger.error({ err: error }, '[WomensHealth] Cycles list error');
         return res.status(500).json({ error: 'Failed to list cycles' });
     }
 });
@@ -92,7 +79,7 @@ router.post('/cycles', async (req, res) => {
         });
         return res.status(201).json(cycle);
     } catch (error) {
-        console.error('[WomensHealth] Cycle create error:', error);
+        logger.error({ err: error }, '[WomensHealth] Cycle create error');
         return res.status(500).json({ error: 'Failed to log cycle' });
     }
 });
@@ -134,7 +121,7 @@ router.put('/cycles/:id', async (req, res) => {
         const updated = await prisma.cycleLog.update({ where: { id: req.params.id }, data });
         return res.json(updated);
     } catch (error) {
-        console.error('[WomensHealth] Cycle update error:', error);
+        logger.error({ err: error }, '[WomensHealth] Cycle update error');
         return res.status(500).json({ error: 'Failed to update' });
     }
 });

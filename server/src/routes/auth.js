@@ -10,12 +10,12 @@ const router = express.Router();
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../lib/prisma');
+const { authCheck } = require('../middleware/auth');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-
-const prisma = new PrismaClient();
+const logger = require('../lib/logger');
 
 // ── Profile picture upload config ──────────────────────
 const PROFILE_PIC_DIR = path.join(__dirname, '../../uploads/profile-pictures');
@@ -163,7 +163,7 @@ router.post('/login', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Auth] Login error:', error);
+        logger.error({ err: error }, '[Auth] Login error');
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Login failed'
@@ -224,7 +224,7 @@ router.get('/me', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Auth] Me error:', error);
+        logger.error({ err: error }, '[Auth] Me error');
         return res.status(401).json({ error: 'Invalid token' });
     }
 });
@@ -442,15 +442,15 @@ router.post('/register', async (req, res) => {
                     });
 
                     if (!emailResult.success) {
-                        console.error(`[Auth] Failed to send plan request email:`, emailResult.error);
+                        logger.error({ err: emailResult.error }, '[Auth] Failed to send plan request email');
                     } else {
-                        console.log(`[Auth] Plan request email sent to ${ownerEmail} via ${emailResult.transport}`);
+                        logger.info({ ownerEmail, transport: emailResult.transport }, '[Auth] Plan request email sent');
                     }
                 } else {
-                    console.log(`[Auth] OWNER_EMAIL not set — skipping plan request notification for ${result.planKey} plan`);
+                    logger.info({ planKey: result.planKey }, '[Auth] OWNER_EMAIL not set — skipping plan request notification');
                 }
             } catch (emailErr) {
-                console.error('[Auth] Plan request email error (non-blocking):', emailErr.message);
+                logger.error({ err: emailErr }, '[Auth] Plan request email error (non-blocking)');
             }
         }
 
@@ -472,7 +472,7 @@ router.post('/register', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Auth] Register error:', error);
+        logger.error({ err: error }, '[Auth] Register error');
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Registration failed'
@@ -531,7 +531,7 @@ router.get('/invite/:token', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Auth] Invite validation error:', error);
+        logger.error({ err: error }, '[Auth] Invite validation error');
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Failed to validate invitation'
@@ -677,7 +677,7 @@ router.post('/accept-invite', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Auth] Accept invite error:', error);
+        logger.error({ err: error }, '[Auth] Accept invite error');
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Failed to accept invitation'
@@ -726,7 +726,7 @@ router.post('/forgot-password', async (req, res) => {
 
         if (!user || !user.active) {
             // User doesn't exist or is inactive — return success anyway
-            console.log(`[Auth] Password reset requested for unknown email: ${normalizedEmail}`);
+            logger.info({ email: normalizedEmail }, '[Auth] Password reset requested for unknown email');
             return res.json(successResponse);
         }
 
@@ -774,15 +774,15 @@ router.post('/forgot-password', async (req, res) => {
         });
 
         if (!emailResult.success) {
-            console.error(`[Auth] Failed to send reset email to ${user.email}:`, emailResult.error);
+            logger.error({ email: user.email, err: emailResult.error }, '[Auth] Failed to send reset email');
         } else {
-            console.log(`[Auth] Password reset email sent to ${user.email} via ${emailResult.transport}`);
+            logger.info({ email: user.email, transport: emailResult.transport }, '[Auth] Password reset email sent');
         }
 
         return res.json(successResponse);
 
     } catch (error) {
-        console.error('[Auth] Forgot password error:', error);
+        logger.error({ err: error }, '[Auth] Forgot password error');
         // Still return success to prevent information leakage
         return res.json({
             message: 'If an account with that email exists, a password reset link has been sent.'
@@ -882,14 +882,14 @@ router.post('/reset-password', async (req, res) => {
             })
         ]);
 
-        console.log(`[Auth] Password reset successful for ${resetToken.user.email}`);
+        logger.info({ email: resetToken.user.email }, '[Auth] Password reset successful');
 
         return res.json({
             message: 'Your password has been reset successfully. You can now log in with your new password.'
         });
 
     } catch (error) {
-        console.error('[Auth] Reset password error:', error);
+        logger.error({ err: error }, '[Auth] Reset password error');
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Failed to reset password'
@@ -940,7 +940,7 @@ router.get('/reset-password/:token', async (req, res) => {
         return res.json({ valid: true, email: maskedEmail });
 
     } catch (error) {
-        console.error('[Auth] Validate reset token error:', error);
+        logger.error({ err: error }, '[Auth] Validate reset token error');
         return res.status(500).json({ valid: false, error: 'Failed to validate token' });
     }
 });
@@ -991,7 +991,7 @@ router.get('/export-data', async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="tebrazi-data-export-${new Date().toISOString().split('T')[0]}.json"`);
         return res.json(data);
     } catch (error) {
-        console.error('[Auth] Export data error:', error);
+        logger.error({ err: error }, '[Auth] Export data error');
         return res.status(500).json({ error: 'Failed to export data' });
     }
 });
@@ -1027,11 +1027,252 @@ router.delete('/delete-account', async (req, res) => {
             }
         });
 
-        console.log(`[Auth] Account soft-deleted: ${userId}`);
+        logger.info({ userId }, '[Auth] Account soft-deleted');
         return res.json({ message: 'Account deleted successfully' });
     } catch (error) {
-        console.error('[Auth] Delete account error:', error);
+        logger.error({ err: error }, '[Auth] Delete account error');
         return res.status(500).json({ error: 'Failed to delete account' });
+    }
+});
+
+// ============================================================================
+// SESSION MANAGEMENT — Active Sessions & Revocation
+// ============================================================================
+
+/**
+ * GET /api/auth/sessions
+ * List all active sessions for the current user.
+ */
+router.get('/sessions', authCheck, async (req, res) => {
+    try {
+        const sessions = await prisma.session.findMany({
+            where: { userId: req.user.id, expiresAt: { gt: new Date() } },
+            select: {
+                id: true, deviceInfo: true, ipAddress: true,
+                createdAt: true, expiresAt: true
+            },
+            orderBy: { createdAt: 'desc' }
+        });
+
+        // Mark current session
+        const currentToken = req.headers.authorization?.substring(7);
+        const currentSession = currentToken
+            ? await prisma.session.findFirst({ where: { token: currentToken, userId: req.user.id }, select: { id: true } })
+            : null;
+
+        return res.json(sessions.map(s => ({
+            ...s,
+            isCurrent: s.id === currentSession?.id,
+        })));
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] Sessions list error');
+        return res.status(500).json({ error: 'Failed to list sessions' });
+    }
+});
+
+/**
+ * DELETE /api/auth/sessions/:id
+ * Revoke a specific session (logout that device).
+ */
+router.delete('/sessions/:id', authCheck, async (req, res) => {
+    try {
+        const session = await prisma.session.findFirst({
+            where: { id: req.params.id, userId: req.user.id }
+        });
+        if (!session) return res.status(404).json({ error: 'Session not found' });
+
+        await prisma.session.delete({ where: { id: session.id } });
+        return res.json({ success: true, message: 'Session revoked' });
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] Revoke session error');
+        return res.status(500).json({ error: 'Failed to revoke session' });
+    }
+});
+
+/**
+ * DELETE /api/auth/sessions
+ * Revoke all sessions except the current one.
+ */
+router.delete('/sessions', authCheck, async (req, res) => {
+    try {
+        const currentToken = req.headers.authorization?.substring(7);
+        await prisma.session.deleteMany({
+            where: {
+                userId: req.user.id,
+                token: { not: currentToken }
+            }
+        });
+        return res.json({ success: true, message: 'All other sessions revoked' });
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] Revoke all sessions error');
+        return res.status(500).json({ error: 'Failed to revoke sessions' });
+    }
+});
+
+// ============================================================================
+// GDPR DATA EXPORT — Right to Data Portability
+// ============================================================================
+
+/**
+ * GET /api/auth/export-my-data
+ * Generates a full export of all user data for GDPR compliance.
+ * Returns JSON containing: profile, visits, prescriptions, messages, 
+ * health vault metadata, family profiles, reminders, and notifications.
+ */
+
+router.get('/export-my-data', authCheck, async (req, res) => {
+    try {
+        const userId = req.user.id;
+
+        // Gather all user data in parallel
+        const [
+            user,
+            visits,
+            prescriptions,
+            messages,
+            documents,
+            familyProfiles,
+            reminders,
+            notifications,
+            appointments,
+        ] = await Promise.all([
+            // User profile
+            prisma.user.findUnique({
+                where: { id: userId },
+                select: {
+                    id: true, email: true, phone: true, displayName: true,
+                    userType: true, role: true, language: true, timezone: true,
+                    createdAt: true, updatedAt: true, lastLoginAt: true,
+                }
+            }),
+            // Visits (as patient)
+            prisma.visit.findMany({
+                where: { patientUserId: userId, deletedAt: null },
+                select: {
+                    id: true, visitDate: true, status: true,
+                    chiefComplaint: true, subjective: true, objective: true,
+                    assessment: true, plan: true, diagnosis: true,
+                    followUpDate: true, followUpNotes: true,
+                    createdAt: true,
+                    clinic: { select: { name: true } },
+                    physician: { select: { user: { select: { displayName: true } }, specialty: true } },
+                },
+                orderBy: { visitDate: 'desc' }
+            }),
+            // Prescriptions (via visits)
+            prisma.prescription.findMany({
+                where: { visit: { patientUserId: userId }, deletedAt: null },
+                select: {
+                    id: true, medications: true, notes: true, status: true,
+                    signedAt: true, sentToPatientAt: true, createdAt: true,
+                    physician: { select: { user: { select: { displayName: true } } } },
+                },
+                orderBy: { createdAt: 'desc' }
+            }),
+            // Messages
+            prisma.message.findMany({
+                where: { OR: [{ senderUserId: userId }, { receiverUserId: userId }] },
+                select: {
+                    id: true, content: true, channel: true, isRead: true,
+                    senderUserId: true, receiverUserId: true, createdAt: true,
+                    attachmentName: true, attachmentType: true,
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 1000
+            }),
+            // Health vault document metadata (not the actual files)
+            prisma.document.findMany({
+                where: { uploadedById: userId },
+                select: {
+                    id: true, title: true, category: true, description: true,
+                    fileType: true, fileSize: true, createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' }
+            }),
+            // Family subprofiles
+            prisma.familySubprofile.findMany({
+                where: { patientProfile: { userId } },
+                select: {
+                    id: true, name: true, relation: true, dateOfBirth: true,
+                    gender: true, bloodType: true, createdAt: true,
+                }
+            }),
+            // Reminders
+            prisma.reminder.findMany({
+                where: { userId },
+                select: {
+                    id: true, title: true, description: true, type: true,
+                    status: true, remindAt: true, recurrence: true, createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' }
+            }),
+            // Notifications (last 200)
+            prisma.notification.findMany({
+                where: { userId },
+                select: {
+                    id: true, type: true, title: true, message: true,
+                    isRead: true, createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 200
+            }),
+            // Appointments
+            prisma.appointment.findMany({
+                where: { patientUserId: userId, deletedAt: null },
+                select: {
+                    id: true, appointmentDate: true, startTime: true, endTime: true,
+                    status: true, reason: true, appointmentType: true, createdAt: true,
+                    clinic: { select: { name: true } },
+                },
+                orderBy: { appointmentDate: 'desc' }
+            }),
+        ]);
+
+        const exportData = {
+            exportedAt: new Date().toISOString(),
+            exportVersion: '1.0',
+            platform: 'Tebrazi',
+            user,
+            visits: visits.map(v => ({
+                ...v,
+                clinicName: v.clinic?.name,
+                physicianName: v.physician?.user?.displayName,
+                specialty: v.physician?.specialty,
+                clinic: undefined, physician: undefined,
+            })),
+            prescriptions: prescriptions.map(p => ({
+                ...p,
+                physicianName: p.physician?.user?.displayName,
+                physician: undefined,
+            })),
+            messages,
+            healthVaultDocuments: documents,
+            familyProfiles,
+            reminders,
+            notifications,
+            appointments: appointments.map(a => ({
+                ...a,
+                clinicName: a.clinic?.name,
+                clinic: undefined,
+            })),
+            _metadata: {
+                totalVisits: visits.length,
+                totalPrescriptions: prescriptions.length,
+                totalMessages: messages.length,
+                totalDocuments: documents.length,
+                totalFamilyProfiles: familyProfiles.length,
+            }
+        };
+
+        // Set download filename
+        const filename = `tebrazi-data-export-${userId.slice(0, 8)}-${new Date().toISOString().split('T')[0]}.json`;
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.setHeader('Content-Type', 'application/json');
+        return res.json(exportData);
+
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] GDPR export error');
+        return res.status(500).json({ error: 'Failed to export data' });
     }
 });
 
@@ -1087,7 +1328,7 @@ router.post('/profile-picture', ppAuth, (req, res) => {
 
             return res.json({ profilePictureUrl });
         } catch (error) {
-            console.error('[Auth] Profile picture upload error:', error);
+            logger.error({ err: error }, '[Auth] Profile picture upload error');
             return res.status(500).json({ error: 'Failed to save profile picture' });
         }
     });
@@ -1110,7 +1351,7 @@ router.delete('/profile-picture', ppAuth, async (req, res) => {
         await prisma.user.update({ where: { id: userId }, data: { profilePictureUrl: null } });
         return res.json({ message: 'Profile picture removed' });
     } catch (error) {
-        console.error('[Auth] Profile picture delete error:', error);
+        logger.error({ err: error }, '[Auth] Profile picture delete error');
         return res.status(500).json({ error: 'Failed to remove profile picture' });
     }
 });

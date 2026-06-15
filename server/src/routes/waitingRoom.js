@@ -8,19 +8,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
-        req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-        next();
-    } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 
@@ -74,7 +66,7 @@ router.get('/:clinicId', async (req, res) => {
             stats: { total: queue.length, waiting, beingSeen, completed }
         });
     } catch (error) {
-        console.error('[WaitingRoom] Get queue error:', error);
+        logger.error({ err: error }, '[WaitingRoom] Get queue error');
         return res.status(500).json({ error: 'Failed to get queue' });
     }
 });
@@ -143,11 +135,11 @@ router.post('/:clinicId/add', async (req, res) => {
                     data: { clinicId, queueId: entry.id, patientUserId: patientUserId || null }
                 });
             }
-        } catch (e) { console.warn('[WaitingRoom] Notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[WaitingRoom] Notification error'); }
 
         return res.status(201).json(entry);
     } catch (error) {
-        console.error('[WaitingRoom] Add patient error:', error);
+        logger.error({ err: error }, '[WaitingRoom] Add patient error');
         return res.status(500).json({ error: 'Failed to add patient' });
     }
 });
@@ -251,7 +243,7 @@ router.post('/:clinicId/auto-populate', async (req, res) => {
 
         return res.json({ added: created.length, total: existingEntries.length + created.length });
     } catch (error) {
-        console.error('[WaitingRoom] Auto-populate error:', error);
+        logger.error({ err: error }, '[WaitingRoom] Auto-populate error');
         return res.status(500).json({ error: 'Failed to auto-populate queue' });
     }
 });
@@ -299,7 +291,7 @@ router.patch('/:id/status', async (req, res) => {
                     data: { clinicId: entry.clinicId, queueId: entry.id }
                 });
             } catch (notifErr) {
-                console.error('[WaitingRoom] Notification error:', notifErr);
+                logger.error({ err: notifErr }, '[WaitingRoom] Notification error');
             }
         }
 
@@ -330,7 +322,7 @@ router.patch('/:id/status', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[WaitingRoom] Update status error:', error);
+        logger.error({ err: error }, '[WaitingRoom] Update status error');
         return res.status(500).json({ error: 'Failed to update status' });
     }
 });
@@ -412,7 +404,7 @@ router.get('/my-position/check', async (req, res) => {
             calledAt: myEntry.calledAt,
         });
     } catch (error) {
-        console.error('[WaitingRoom] My position error:', error);
+        logger.error({ err: error }, '[WaitingRoom] My position error');
         return res.status(500).json({ error: 'Failed to get position' });
     }
 });
@@ -492,7 +484,7 @@ router.post('/:clinicId/call-next', async (req, res) => {
 
         return res.json({ message: `Called ${updated.patientName}`, called: updated });
     } catch (error) {
-        console.error('[WaitingRoom] Call next error:', error);
+        logger.error({ err: error }, '[WaitingRoom] Call next error');
         return res.status(500).json({ error: 'Failed to call next patient' });
     }
 });

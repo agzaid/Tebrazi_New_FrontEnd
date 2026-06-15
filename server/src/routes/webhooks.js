@@ -10,8 +10,8 @@
 
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
 // Parse URL-encoded body from Twilio
 router.use(express.urlencoded({ extended: false }));
@@ -21,22 +21,26 @@ router.use(express.urlencoded({ extended: false }));
  * In development, skip validation.
  */
 function validateTwilioRequest(req, res, next) {
-    if (process.env.NODE_ENV !== 'production') return next();
+    if (process.env.SKIP_TWILIO_VALIDATION === 'true') return next();
 
     try {
         const twilio = require('twilio');
         const authToken = process.env.TWILIO_AUTH_TOKEN;
+        if (!authToken) {
+            logger.warn('[Webhook] TWILIO_AUTH_TOKEN not configured');
+            return res.status(500).json({ error: 'Webhook not configured' });
+        }
         const url = `${process.env.TWILIO_WEBHOOK_URL}${req.originalUrl.replace('/api/webhooks/twilio', '')}`;
         const signature = req.headers['x-twilio-signature'];
 
         if (twilio.validateRequest(authToken, signature, url, req.body)) {
             return next();
         }
-        console.warn('[Webhook] Invalid Twilio signature');
+        logger.warn('[Webhook] Invalid Twilio signature');
         return res.status(403).send('Forbidden');
     } catch (err) {
-        console.warn('[Webhook] Signature validation skipped:', err.message);
-        return next();
+        logger.error({ err: err }, '[Webhook] Signature validation error');
+        return res.status(500).json({ error: 'Webhook validation failed' });
     }
 }
 
@@ -61,7 +65,7 @@ router.post('/inbound', async (req, res) => {
         const { From, Body, MessageSid, To } = req.body;
 
         if (!From || !Body) {
-            console.warn('[Webhook] Missing From or Body');
+            logger.warn('[Webhook] Missing From or Body');
             return res.type('text/xml').send('<Response></Response>');
         }
 
@@ -71,7 +75,7 @@ router.post('/inbound', async (req, res) => {
         const cleanPhone = isWhatsApp ? From.replace('whatsapp:', '') : From;
         const cleanTo = To ? (To.startsWith('whatsapp:') ? To.replace('whatsapp:', '') : To) : null;
 
-        console.log(`[Webhook] Inbound ${channel} from ${cleanPhone}: ${Body.substring(0, 50)}`);
+        logger.info({ channel, phone: cleanPhone }, '[Webhook] Inbound message received');
 
         // Step 1: Find the ClinicPatient by phone number
         const clinicPatient = await prisma.clinicPatient.findFirst({
@@ -87,7 +91,7 @@ router.post('/inbound', async (req, res) => {
         }
 
         if (!clinicPatient && !appUser) {
-            console.warn(`[Webhook] Unknown phone number: ${cleanPhone}`);
+            logger.warn({ phone: cleanPhone }, '[Webhook] Unknown phone number');
             // Return empty TwiML — don't auto-reply to unknown numbers
             return res.type('text/xml').send('<Response></Response>');
         }
@@ -113,7 +117,7 @@ router.post('/inbound', async (req, res) => {
         }
 
         if (!physicianUserId) {
-            console.warn(`[Webhook] No physician found for phone: ${cleanPhone}`);
+            logger.warn({ phone: cleanPhone }, '[Webhook] No physician found for phone');
             return res.type('text/xml').send('<Response></Response>');
         }
 
@@ -152,12 +156,12 @@ router.post('/inbound', async (req, res) => {
             }
         });
 
-        console.log(`[Webhook] Stored inbound ${channel} from ${patientName} → Dr ${physicianUserId}`);
+        logger.info({ channel, patientName, physicianUserId }, '[Webhook] Stored inbound message');
 
         // Return empty TwiML (no auto-reply)
         return res.type('text/xml').send('<Response></Response>');
     } catch (error) {
-        console.error('[Webhook] Inbound message error:', error);
+        logger.error({ err: error }, '[Webhook] Inbound message error');
         return res.type('text/xml').send('<Response></Response>');
     }
 });
@@ -183,7 +187,7 @@ router.post('/status', async (req, res) => {
             return res.sendStatus(200);
         }
 
-        console.log(`[Webhook] Status update: ${MessageSid} → ${MessageStatus}`);
+        logger.info({ messageSid: MessageSid, status: MessageStatus }, '[Webhook] Status update');
 
         // Update the message delivery status
         const updated = await prisma.message.updateMany({
@@ -196,12 +200,12 @@ router.post('/status', async (req, res) => {
         });
 
         if (updated.count === 0) {
-            console.warn(`[Webhook] No message found for SID: ${MessageSid}`);
+            logger.warn({ messageSid: MessageSid }, '[Webhook] No message found for SID');
         }
 
         return res.sendStatus(200);
     } catch (error) {
-        console.error('[Webhook] Status update error:', error);
+        logger.error({ err: error }, '[Webhook] Status update error');
         return res.sendStatus(200);
     }
 });

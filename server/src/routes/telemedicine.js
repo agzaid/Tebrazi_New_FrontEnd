@@ -8,24 +8,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -83,7 +70,7 @@ router.get('/', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Telemedicine] List error:', error);
+        logger.error({ err: error }, '[Telemedicine] List error');
         return res.status(500).json({ error: 'Failed to list sessions' });
     }
 });
@@ -144,7 +131,7 @@ router.get('/queue', async (req, res) => {
 
         return res.json(queue);
     } catch (error) {
-        console.error('[Telemedicine] Queue error:', error);
+        logger.error({ err: error }, '[Telemedicine] Queue error');
         return res.status(500).json({ error: 'Failed to get queue' });
     }
 });
@@ -201,11 +188,11 @@ router.post('/', async (req, res) => {
                 data: { sessionId: session.id },
                 sendEmail: true
             });
-        } catch (e) { console.warn('[Telemedicine] Notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Telemedicine] Notification error'); }
 
         return res.status(201).json(session);
     } catch (error) {
-        console.error('[Telemedicine] Create error:', error);
+        logger.error({ err: error }, '[Telemedicine] Create error');
         return res.status(500).json({ error: 'Failed to create session' });
     }
 });
@@ -250,7 +237,7 @@ router.get('/:id', async (req, res) => {
 
         return res.json({ ...session, patientName: patient?.displayName });
     } catch (error) {
-        console.error('[Telemedicine] Get error:', error);
+        logger.error({ err: error }, '[Telemedicine] Get error');
         return res.status(500).json({ error: 'Failed to get session' });
     }
 });
@@ -316,7 +303,7 @@ router.get('/:id/detail', async (req, res) => {
             linkedAppointment: appointment
         });
     } catch (error) {
-        console.error('[Telemedicine] Detail error:', error);
+        logger.error({ err: error }, '[Telemedicine] Detail error');
         return res.status(500).json({ error: 'Failed to get session detail' });
     }
 });
@@ -361,11 +348,11 @@ router.put('/:id/start', async (req, res) => {
                 message: `Dr. ${doc?.user?.displayName || 'Your doctor'} has started your video consultation. Join now!`,
                 data: { sessionId: id }
             });
-        } catch (e) { console.warn('[Telemedicine] Start notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Telemedicine] Start notification error'); }
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Telemedicine] Start error:', error);
+        logger.error({ err: error }, '[Telemedicine] Start error');
         return res.status(500).json({ error: 'Failed to start session' });
     }
 });
@@ -411,7 +398,7 @@ router.put('/:id/end', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Telemedicine] End error:', error);
+        logger.error({ err: error }, '[Telemedicine] End error');
         return res.status(500).json({ error: 'Failed to end session' });
     }
 });
@@ -446,7 +433,7 @@ router.put('/:id/notes', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Telemedicine] Notes error:', error);
+        logger.error({ err: error }, '[Telemedicine] Notes error');
         return res.status(500).json({ error: 'Failed to save notes' });
     }
 });
@@ -478,7 +465,7 @@ router.put('/:id/cancel', async (req, res) => {
 
         return res.json({ ...updated, message: 'Session cancelled' });
     } catch (error) {
-        console.error('[Telemedicine] Cancel error:', error);
+        logger.error({ err: error }, '[Telemedicine] Cancel error');
         return res.status(500).json({ error: 'Failed to cancel' });
     }
 });
@@ -516,7 +503,7 @@ router.put('/:id/check-in', async (req, res) => {
 
         return res.json({ ...updated, message: 'Checked in successfully' });
     } catch (error) {
-        console.error('[Telemedicine] Check-in error:', error);
+        logger.error({ err: error }, '[Telemedicine] Check-in error');
         return res.status(500).json({ error: 'Failed to check in' });
     }
 });

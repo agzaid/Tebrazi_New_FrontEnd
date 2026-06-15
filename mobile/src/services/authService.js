@@ -21,7 +21,7 @@ const logout = async () => {
     await SecureStore.deleteItemAsync('token');
     await SecureStore.deleteItemAsync('user');
     await SecureStore.deleteItemAsync('activeClinicId');
-    await SecureStore.deleteItemAsync('medera_active_context');
+    await SecureStore.deleteItemAsync('tebrazi_active_context');
   } catch (e) {
     console.warn('[Auth] Logout cleanup error:', e.message);
   }

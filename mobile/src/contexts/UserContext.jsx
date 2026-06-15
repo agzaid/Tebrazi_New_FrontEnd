@@ -24,7 +24,7 @@ export function UserContextProvider({ children }) {
 
   const loadSavedContext = async () => {
     try {
-      const saved = await AsyncStorage.getItem('medera_active_context');
+      const saved = await AsyncStorage.getItem('tebrazi_active_context');
       if (saved) {
         setActiveContext(JSON.parse(saved));
       }
@@ -45,7 +45,7 @@ export function UserContextProvider({ children }) {
       setHasClinicAccess(data.hasClinicAccess || false);
 
       // Validate saved context
-      const saved = await AsyncStorage.getItem('medera_active_context');
+      const saved = await AsyncStorage.getItem('tebrazi_active_context');
       if (saved) {
         const savedCtx = JSON.parse(saved);
         const stillValid = data.contexts?.some(
@@ -55,13 +55,13 @@ export function UserContextProvider({ children }) {
           const physicianCtx = data.contexts?.find(c => c.mode === 'physician');
           const fallback = physicianCtx || PERSONAL_CONTEXT;
           setActiveContext(fallback);
-          await AsyncStorage.setItem('medera_active_context', JSON.stringify(fallback));
+          await AsyncStorage.setItem('tebrazi_active_context', JSON.stringify(fallback));
         }
       } else {
         const physicianCtx = data.contexts?.find(c => c.mode === 'physician');
         if (physicianCtx) {
           setActiveContext(physicianCtx);
-          await AsyncStorage.setItem('medera_active_context', JSON.stringify(physicianCtx));
+          await AsyncStorage.setItem('tebrazi_active_context', JSON.stringify(physicianCtx));
         }
       }
     } catch (err) {
@@ -73,7 +73,7 @@ export function UserContextProvider({ children }) {
 
   const switchContext = useCallback(async (ctx) => {
     setActiveContext(ctx);
-    await AsyncStorage.setItem('medera_active_context', JSON.stringify(ctx));
+    await AsyncStorage.setItem('tebrazi_active_context', JSON.stringify(ctx));
     if (ctx.clinicId) {
       await SecureStore.setItemAsync('activeClinicId', ctx.clinicId);
       api.defaults.headers.common['X-Clinic-Id'] = ctx.clinicId;
@@ -87,7 +87,7 @@ export function UserContextProvider({ children }) {
     setActiveContext(PERSONAL_CONTEXT);
     setContexts([PERSONAL_CONTEXT]);
     setHasClinicAccess(false);
-    await AsyncStorage.removeItem('medera_active_context');
+    await AsyncStorage.removeItem('tebrazi_active_context');
     await SecureStore.deleteItemAsync('activeClinicId');
     delete api.defaults.headers.common['X-Clinic-Id'];
   }, []);

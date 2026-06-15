@@ -8,28 +8,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -60,7 +43,7 @@ router.get('/slots', async (req, res) => {
 
         return res.json(slots);
     } catch (error) {
-        console.error('[Appointments] List slots error:', error);
+        logger.error({ err: error }, '[Appointments] List slots error');
         return res.status(500).json({ error: 'Failed to list slots' });
     }
 });
@@ -101,7 +84,7 @@ router.post('/slots', async (req, res) => {
 
         return res.status(201).json({ count: created.count, message: `${created.count} slots created` });
     } catch (error) {
-        console.error('[Appointments] Create slots error:', error);
+        logger.error({ err: error }, '[Appointments] Create slots error');
         return res.status(500).json({ error: 'Failed to create slots' });
     }
 });
@@ -125,7 +108,7 @@ router.delete('/slots/:id', async (req, res) => {
         await prisma.timeSlot.update({ where: { id }, data: { isActive: false } });
         return res.json({ message: 'Slot removed' });
     } catch (error) {
-        console.error('[Appointments] Delete slot error:', error);
+        logger.error({ err: error }, '[Appointments] Delete slot error');
         return res.status(500).json({ error: 'Failed to remove slot' });
     }
 });
@@ -188,7 +171,7 @@ router.post('/slots/bulk', async (req, res) => {
         const created = await prisma.timeSlot.createMany({ data: slots });
         return res.status(201).json({ count: created.count, message: `${created.count} slots created` });
     } catch (error) {
-        console.error('[Appointments] Bulk slots error:', error);
+        logger.error({ err: error }, '[Appointments] Bulk slots error');
         return res.status(500).json({ error: 'Failed to create bulk slots' });
     }
 });
@@ -258,7 +241,7 @@ router.get('/available', async (req, res) => {
 
         return res.json(available);
     } catch (error) {
-        console.error('[Appointments] Available error:', error);
+        logger.error({ err: error }, '[Appointments] Available error');
         return res.status(500).json({ error: 'Failed to check availability' });
     }
 });
@@ -337,7 +320,7 @@ router.get('/', async (req, res) => {
 
         return res.json(appointments);
     } catch (error) {
-        console.error('[Appointments] List error:', error);
+        logger.error({ err: error }, '[Appointments] List error');
         return res.status(500).json({ error: 'Failed to list appointments' });
     }
 });
@@ -415,11 +398,11 @@ router.post('/', async (req, res) => {
                 data: { appointmentId: appointment.id, patientUserId: userId },
                 sendEmail: true
             });
-        } catch (e) { console.error('[Appointments] Booking notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Appointments] Booking notification error'); }
 
         return res.status(201).json(appointment);
     } catch (error) {
-        console.error('[Appointments] Book error:', error);
+        logger.error({ err: error }, '[Appointments] Book error');
         return res.status(500).json({ error: 'Failed to book appointment' });
     }
 });
@@ -460,7 +443,7 @@ router.get('/today', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Appointments] Today error:', error);
+        logger.error({ err: error }, '[Appointments] Today error');
         return res.status(500).json({ error: 'Failed to get today schedule' });
     }
 });
@@ -534,11 +517,11 @@ router.post('/walk-in', async (req, res) => {
                     data: { appointmentId: appointment.id, patientUserId, clinicId }
                 });
             }
-        } catch (e) { console.warn('[WalkIn] Notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[WalkIn] Notification error'); }
 
         return res.status(201).json(appointment);
     } catch (error) {
-        console.error('[Appointments] Walk-in error:', error);
+        logger.error({ err: error }, '[Appointments] Walk-in error');
         return res.status(500).json({ error: 'Failed to create walk-in' });
     }
 });
@@ -579,7 +562,7 @@ router.post('/recurring', async (req, res) => {
 
         return res.status(201).json({ count: created.length, groupId, appointments: created });
     } catch (error) {
-        console.error('[Appointments] Recurring error:', error);
+        logger.error({ err: error }, '[Appointments] Recurring error');
         return res.status(500).json({ error: 'Failed to create recurring appointments' });
     }
 });
@@ -623,11 +606,11 @@ router.put('/:id/confirm', async (req, res) => {
                 data: { appointmentId: id },
                 sendEmail: true
             });
-        } catch (e) { console.error('[Appointments] Notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Appointments] Notification error'); }
 
         return res.json({ ...updated, message: 'Appointment confirmed' });
     } catch (error) {
-        console.error('[Appointments] Confirm error:', error);
+        logger.error({ err: error }, '[Appointments] Confirm error');
         return res.status(500).json({ error: 'Failed to confirm' });
     }
 });
@@ -693,11 +676,11 @@ router.put('/:id/cancel', async (req, res) => {
                     sendEmail: true
                 });
             }
-        } catch (e) { console.error('[Appointments] Cancel notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Appointments] Cancel notification error'); }
 
         return res.json({ ...updated, message: 'Appointment cancelled' });
     } catch (error) {
-        console.error('[Appointments] Cancel error:', error);
+        logger.error({ err: error }, '[Appointments] Cancel error');
         return res.status(500).json({ error: 'Failed to cancel' });
     }
 });
@@ -732,7 +715,7 @@ router.put('/:id/complete', async (req, res) => {
 
         return res.json({ ...updated, message: 'Appointment completed' });
     } catch (error) {
-        console.error('[Appointments] Complete error:', error);
+        logger.error({ err: error }, '[Appointments] Complete error');
         return res.status(500).json({ error: 'Failed to complete' });
     }
 });
@@ -766,7 +749,7 @@ router.put('/:id/no-show', async (req, res) => {
 
         return res.json({ ...updated, message: 'Marked as no-show' });
     } catch (error) {
-        console.error('[Appointments] No-show error:', error);
+        logger.error({ err: error }, '[Appointments] No-show error');
         return res.status(500).json({ error: 'Failed to mark no-show' });
     }
 });
@@ -799,7 +782,7 @@ router.delete('/:id', async (req, res) => {
 
         return res.json({ message: 'Appointment deleted' });
     } catch (error) {
-        console.error('[Appointments] Delete error:', error);
+        logger.error({ err: error }, '[Appointments] Delete error');
         return res.status(500).json({ error: 'Failed to delete appointment' });
     }
 });
@@ -873,7 +856,7 @@ router.put('/:id/check-in', async (req, res) => {
                 message: `${patient?.displayName || 'Patient'} has checked in${roomText} (${appt.startTime})`,
                 data: { appointmentId: id, patientUserId: appt.patientUserId, room }
             });
-        } catch (e) { console.warn('[CheckIn] Notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[CheckIn] Notification error'); }
 
         // Auto-add to waiting room so physician sees the patient in queue
         try {
@@ -909,7 +892,7 @@ router.put('/:id/check-in', async (req, res) => {
                     }
                 });
             }
-        } catch (e) { console.warn('[CheckIn] Auto-add to waiting room failed:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[CheckIn] Auto-add to waiting room failed'); }
 
         // ── Auto-create PENDING payment at check-in (Phase 1: Cash) ──
         // In Egyptian clinics, the receptionist collects cash BEFORE the patient sees the doctor.
@@ -953,7 +936,7 @@ router.put('/:id/check-in', async (req, res) => {
                     });
                 }
             }
-        } catch (e) { console.warn('[CheckIn] Auto-create payment failed:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[CheckIn] Auto-create payment failed'); }
 
         return res.json({
             ...updated,
@@ -962,7 +945,7 @@ router.put('/:id/check-in', async (req, res) => {
             payment: autoPayment ? { id: autoPayment.id, amount: autoPayment.amount, description: autoPayment.description } : null
         });
     } catch (error) {
-        console.error('[Appointments] Check-in error:', error);
+        logger.error({ err: error }, '[Appointments] Check-in error');
         return res.status(500).json({ error: 'Failed to check in patient' });
     }
 });
@@ -1042,12 +1025,12 @@ router.post('/:id/intake-note', async (req, res) => {
                     message: `Pre-visit intake note written for ${patient?.displayName || 'patient'} (${appt.startTime})`,
                     data: { appointmentId: id, noteId: savedNote.id, patientUserId: appt.patientUserId }
                 });
-            } catch (e) { console.warn('[IntakeNote] Notification error:', e.message); }
+            } catch (e) { logger.warn({ err: e }, '[IntakeNote] Notification error'); }
         }
 
         return res.json({ ...savedNote, message: 'Intake note saved' });
     } catch (error) {
-        console.error('[Appointments] Intake note error:', error);
+        logger.error({ err: error }, '[Appointments] Intake note error');
         return res.status(500).json({ error: 'Failed to save intake note' });
     }
 });
@@ -1159,7 +1142,7 @@ router.get('/queue', async (req, res) => {
 
         return res.json({ queue: withVisitStatus, summary });
     } catch (error) {
-        console.error('[Appointments] Queue error:', error);
+        logger.error({ err: error }, '[Appointments] Queue error');
         return res.status(500).json({ error: 'Failed to load queue' });
     }
 });
@@ -1391,17 +1374,17 @@ Respond ONLY with a JSON array of insight objects. No markdown, no explanation.`
                     }))
                     .slice(0, 6);
             } catch {
-                console.error('[Appointments] Failed to parse AI optimization response');
+                logger.error('[Appointments] Failed to parse AI optimization response');
                 insights = [];
             }
         } catch (aiError) {
-            console.error('[Appointments] AI optimize error:', aiError.message);
+            logger.error({ err: aiError }, '[Appointments] AI optimize error');
             // Return stats without AI insights — the stats are still valuable
         }
 
         return res.json({ stats, insights, aiProvider });
     } catch (error) {
-        console.error('[Appointments] AI optimize error:', error);
+        logger.error({ err: error }, '[Appointments] AI optimize error');
         return res.status(500).json({ error: 'Failed to generate scheduling insights' });
     }
 });

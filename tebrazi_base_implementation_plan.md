@@ -1,4 +1,4 @@
-# Medera — Complete Application Design (Phase 1)
+# Tebrazi — Complete Application Design (Phase 1)
 
 > **Physician-first healthcare infrastructure platform** connecting doctors and patients through a social graph model. Phase 1 focuses on the core doctor-patient loop: clinic management, voice/text visit documentation, SOAP note generation, prescription extraction, patient health profiles, family subprofiles, and AI-powered health intelligence.
 
@@ -154,7 +154,7 @@ Patient opens AI Chat → Asks: "What did Dr. Ahmed prescribe?"
 ## 4. Database ERD — Prisma Models
 
 > [!IMPORTANT]
-> The base template already provides: `Organization`, `OrganizationMember`, `Subscription`, `Invitation`, `User`, `Session`, `PasswordResetToken`, `Dashboard`, `Report`, `Document`, `ChatHistory`, and their enums. The models below are **Medera-specific additions**.
+> The base template already provides: `Organization`, `OrganizationMember`, `Subscription`, `Invitation`, `User`, `Session`, `PasswordResetToken`, `Dashboard`, `Report`, `Document`, `ChatHistory`, and their enums. The models below are **Tebrazi-specific additions**.
 
 ### New Enums
 
@@ -226,7 +226,7 @@ enum SubprofileRelation {
 
 ```prisma
 // ============================================================================
-// MEDERA — PHYSICIAN & CLINIC
+// TEBRAZI — PHYSICIAN & CLINIC
 // ============================================================================
 
 model PhysicianProfile {
@@ -298,7 +298,7 @@ model ClinicStaff {
 }
 
 // ============================================================================
-// MEDERA — PATIENT & HEALTH PROFILE
+// TEBRAZI — PATIENT & HEALTH PROFILE
 // ============================================================================
 
 model PatientProfile {
@@ -408,7 +408,7 @@ model CurrentMedication {
 }
 
 // ============================================================================
-// MEDERA — SOCIAL GRAPH (DOCTOR-PATIENT CONNECTIONS)
+// TEBRAZI — SOCIAL GRAPH (DOCTOR-PATIENT CONNECTIONS)
 // ============================================================================
 
 model DoctorPatientConnection {
@@ -434,7 +434,7 @@ model DoctorPatientConnection {
 }
 
 // ============================================================================
-// MEDERA — CLINICAL VISITS & DOCUMENTATION
+// TEBRAZI — CLINICAL VISITS & DOCUMENTATION
 // ============================================================================
 
 model Visit {
@@ -535,7 +535,7 @@ model Investigation {
 }
 
 // ============================================================================
-// MEDERA — HEALTH DOCUMENTS & TIMELINE
+// TEBRAZI — HEALTH DOCUMENTS & TIMELINE
 // ============================================================================
 
 model HealthDocument {
@@ -563,7 +563,7 @@ model HealthDocument {
 }
 
 // ============================================================================
-// MEDERA — AI HEALTH INTELLIGENCE
+// TEBRAZI — AI HEALTH INTELLIGENCE
 // ============================================================================
 
 model DrugInteraction {
@@ -649,12 +649,12 @@ erDiagram
 | Category | Models | Count |
 |----------|--------|-------|
 | Base Template (existing) | Organization, OrganizationMember, Subscription, Invitation, User, Session, PasswordResetToken, Dashboard, Report, Document, ChatHistory | 11 |
-| Medera — Physician/Clinic | PhysicianProfile, Clinic, ClinicStaff | 3 |
-| Medera — Patient/Health | PatientProfile, FamilySubprofile, Allergy, ChronicCondition, CurrentMedication | 5 |
-| Medera — Social Graph | DoctorPatientConnection | 1 |
-| Medera — Clinical | Visit, Prescription, Investigation | 3 |
-| Medera — Health Vault | HealthDocument | 1 |
-| Medera — AI Intelligence | DrugInteraction, ScreeningRecommendation | 2 |
+| Tebrazi — Physician/Clinic | PhysicianProfile, Clinic, ClinicStaff | 3 |
+| Tebrazi — Patient/Health | PatientProfile, FamilySubprofile, Allergy, ChronicCondition, CurrentMedication | 5 |
+| Tebrazi — Social Graph | DoctorPatientConnection | 1 |
+| Tebrazi — Clinical | Visit, Prescription, Investigation | 3 |
+| Tebrazi — Health Vault | HealthDocument | 1 |
+| Tebrazi — AI Intelligence | DrugInteraction, ScreeningRecommendation | 2 |
 | **Total** | | **26 models** |
 
 ---
@@ -672,7 +672,7 @@ erDiagram
 - `GET /api/manager/*` — Manager routes (dashboards, reports, documents, etc.)
 - `POST /api/v1/ai/chat/:chatflowId` — AI proxy
 
-### New Medera API Endpoints
+### New Tebrazi API Endpoints
 
 #### Physician & Clinic (`/api/physician`)
 | Method | Endpoint | Description |
@@ -846,10 +846,10 @@ erDiagram
 
 | Page | Route | Description |
 |------|-------|-------------|
-| **Login** | `/login` | Email/password login with Medera branding |
+| **Login** | `/login` | Email/password login with Tebrazi branding |
 | **Sign Up** | `/signup` | Multi-step: choose role (Doctor/Patient) → fill profile |
 | **Settings** | `/settings` | Profile, Appearance, Organization, Team, Subscription tabs |
-| **Documentation** | `/docs` | Medera help docs and SDK gallery |
+| **Documentation** | `/docs` | Tebrazi help docs and SDK gallery |
 
 ### Physician Pages
 
@@ -903,7 +903,7 @@ erDiagram
 > **Role-based routing:** The sidebar and homepage will be completely different for physicians vs patients. The `User` model needs a `userType` field (`PHYSICIAN` / `PATIENT` / `RECEPTIONIST`) to drive this. The sign-up flow will ask users to choose their role upfront.
 
 > [!WARNING]
-> **Multi-tenancy mapping:** In the base template, `Organization` = a tenant. For Medera, each **Clinic** maps to an Organization. When a physician creates a clinic, we create an Organization behind the scenes. This preserves the existing multi-tenant scoping pattern while matching the Medera domain model.
+> **Multi-tenancy mapping:** In the base template, `Organization` = a tenant. For Tebrazi, each **Clinic** maps to an Organization. When a physician creates a clinic, we create an Organization behind the scenes. This preserves the existing multi-tenant scoping pattern while matching the Tebrazi domain model.
 
 > [!IMPORTANT]
 > **Phase 1 scope boundary:** This design covers Phase 1 only. The following are explicitly **deferred to Phase 2**: telemedicine/video calls, appointment booking, payment gateway, pregnancy/baby tracking, period/ovulation tracking, physician newsfeed, specialty discussion clubs, hospital tier, virtual marketplace.

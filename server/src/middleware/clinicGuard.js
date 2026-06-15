@@ -8,8 +8,7 @@
  * If no header is present, req.clinicId is null (unscoped).
  */
 
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 
 const clinicGuard = async (req, res, next) => {
     const clinicId = req.headers['x-clinic-id'];

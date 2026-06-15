@@ -1,4 +1,4 @@
-// Medera — Database Seed Script
+// Tebrazi — Database Seed Script
 // Seeds: Organizations, Users (Physician + Patient + Receptionist), 
 //        Physician Profiles, Clinics, Clinic Staff, Patient Profiles, 
 //        Family Subprofiles, Health Data, Connections, Sample Visit
@@ -10,7 +10,7 @@ const prisma = new PrismaClient();
 
 async function main() {
     console.log('');
-    console.log('🌱 MEDERA — Database Seeding');
+    console.log('🌱 TEBRAZI — Database Seeding');
     console.log('═'.repeat(50));
 
     // ──────────────────────────────────────────────────
@@ -18,16 +18,16 @@ async function main() {
     // ──────────────────────────────────────────────────
     console.log('\n🏥 Creating organizations...');
 
-    const orgMedera = await prisma.organization.upsert({
-        where: { slug: 'medera' },
+    const orgTebrazi = await prisma.organization.upsert({
+        where: { slug: 'tebrazi' },
         update: {},
         create: {
-            name: 'Medera',
-            slug: 'medera',
+            name: 'Tebrazi',
+            slug: 'tebrazi',
             settings: { theme: 'dark', language: 'en' },
         },
     });
-    console.log('✅ Created organization: Medera');
+    console.log('✅ Created organization: Tebrazi');
 
     const orgClinicCairo = await prisma.organization.upsert({
         where: { slug: 'cairo-heart-clinic' },
@@ -59,25 +59,25 @@ async function main() {
 
     // Platform admin
     const adminUser = await prisma.user.upsert({
-        where: { email: 'admin@medera.com' },
+        where: { email: 'admin@tebrazi.com' },
         update: {},
         create: {
-            email: 'admin@medera.com',
+            email: 'admin@tebrazi.com',
             passwordHash,
-            displayName: 'Medera Admin',
+            displayName: 'Tebrazi Admin',
             role: 'ADMIN',
             userType: 'PHYSICIAN',
-            currentOrganizationId: orgMedera.id,
+            currentOrganizationId: orgTebrazi.id,
         },
     });
-    console.log('✅ Created admin: admin@medera.com');
+    console.log('✅ Created admin: admin@tebrazi.com');
 
     // Physician — Dr. Ahmed
     const drAhmed = await prisma.user.upsert({
-        where: { email: 'dr.ahmed@medera.com' },
+        where: { email: 'dr.ahmed@tebrazi.com' },
         update: {},
         create: {
-            email: 'dr.ahmed@medera.com',
+            email: 'dr.ahmed@tebrazi.com',
             passwordHash,
             displayName: 'Dr. Ahmed Hassan',
             phone: '+201001234567',
@@ -86,14 +86,14 @@ async function main() {
             currentOrganizationId: orgClinicCairo.id,
         },
     });
-    console.log('✅ Created physician: dr.ahmed@medera.com');
+    console.log('✅ Created physician: dr.ahmed@tebrazi.com');
 
     // Physician — Dr. Fatima
     const drFatima = await prisma.user.upsert({
-        where: { email: 'dr.fatima@medera.com' },
+        where: { email: 'dr.fatima@tebrazi.com' },
         update: {},
         create: {
-            email: 'dr.fatima@medera.com',
+            email: 'dr.fatima@tebrazi.com',
             passwordHash,
             displayName: 'Dr. Fatima Al-Rashid',
             phone: '+971501234567',
@@ -102,14 +102,14 @@ async function main() {
             currentOrganizationId: orgClinicGulf.id,
         },
     });
-    console.log('✅ Created physician: dr.fatima@medera.com');
+    console.log('✅ Created physician: dr.fatima@tebrazi.com');
 
     // Receptionist — Nour
     const receptionistNour = await prisma.user.upsert({
-        where: { email: 'nour@medera.com' },
+        where: { email: 'nour@tebrazi.com' },
         update: {},
         create: {
-            email: 'nour@medera.com',
+            email: 'nour@tebrazi.com',
             passwordHash,
             displayName: 'Nour Ibrahim',
             phone: '+201009876543',
@@ -118,39 +118,39 @@ async function main() {
             currentOrganizationId: orgClinicCairo.id,
         },
     });
-    console.log('✅ Created receptionist: nour@medera.com');
+    console.log('✅ Created receptionist: nour@tebrazi.com');
 
     // Patient — Sarah
     const patientSarah = await prisma.user.upsert({
-        where: { email: 'sarah@medera.com' },
+        where: { email: 'sarah@tebrazi.com' },
         update: {},
         create: {
-            email: 'sarah@medera.com',
+            email: 'sarah@tebrazi.com',
             passwordHash,
             displayName: 'Sarah Mohamed',
             phone: '+201112345678',
             role: 'USER',
             userType: 'PATIENT',
-            currentOrganizationId: orgMedera.id,
+            currentOrganizationId: orgTebrazi.id,
         },
     });
-    console.log('✅ Created patient: sarah@medera.com');
+    console.log('✅ Created patient: sarah@tebrazi.com');
 
     // Patient — Khalid
     const patientKhalid = await prisma.user.upsert({
-        where: { email: 'khalid@medera.com' },
+        where: { email: 'khalid@tebrazi.com' },
         update: {},
         create: {
-            email: 'khalid@medera.com',
+            email: 'khalid@tebrazi.com',
             passwordHash,
             displayName: 'Khalid Al-Mansour',
             phone: '+966551234567',
             role: 'USER',
             userType: 'PATIENT',
-            currentOrganizationId: orgMedera.id,
+            currentOrganizationId: orgTebrazi.id,
         },
     });
-    console.log('✅ Created patient: khalid@medera.com');
+    console.log('✅ Created patient: khalid@tebrazi.com');
 
     // MicroMind team user
     const melsaied = await prisma.user.upsert({
@@ -162,7 +162,7 @@ async function main() {
             displayName: 'M. El-Saied',
             role: 'ADMIN',
             userType: 'PHYSICIAN',
-            currentOrganizationId: orgMedera.id,
+            currentOrganizationId: orgTebrazi.id,
         },
     });
     console.log('✅ Created user: melsaied@aimicromind.com');
@@ -173,10 +173,10 @@ async function main() {
     console.log('\n🔗 Creating organization memberships...');
 
     const memberships = [
-        { orgId: orgMedera.id, userId: adminUser.id, role: 'OWNER' },
-        { orgId: orgMedera.id, userId: melsaied.id, role: 'OWNER' },
-        { orgId: orgMedera.id, userId: patientSarah.id, role: 'MEMBER' },
-        { orgId: orgMedera.id, userId: patientKhalid.id, role: 'MEMBER' },
+        { orgId: orgTebrazi.id, userId: adminUser.id, role: 'OWNER' },
+        { orgId: orgTebrazi.id, userId: melsaied.id, role: 'OWNER' },
+        { orgId: orgTebrazi.id, userId: patientSarah.id, role: 'MEMBER' },
+        { orgId: orgTebrazi.id, userId: patientKhalid.id, role: 'MEMBER' },
         { orgId: orgClinicCairo.id, userId: drAhmed.id, role: 'OWNER' },
         { orgId: orgClinicCairo.id, userId: receptionistNour.id, role: 'MEMBER' },
         { orgId: orgClinicGulf.id, userId: drFatima.id, role: 'OWNER' },
@@ -200,8 +200,8 @@ async function main() {
     const oneYearLater = new Date(now);
     oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
 
-    for (const org of [orgMedera, orgClinicCairo, orgClinicGulf]) {
-        const plan = org.id === orgMedera.id ? 'ENTERPRISE' : 'PRO';
+    for (const org of [orgTebrazi, orgClinicCairo, orgClinicGulf]) {
+        const plan = org.id === orgTebrazi.id ? 'ENTERPRISE' : 'PRO';
         await prisma.subscription.upsert({
             where: { organizationId: org.id },
             update: {},
@@ -678,12 +678,12 @@ async function main() {
     console.log('🔐 All users password: Admin123!');
     console.log('');
     console.log('👥 Login accounts:');
-    console.log('   admin@medera.com          (Admin / Physician)');
-    console.log('   dr.ahmed@medera.com       (Physician — Cardiology)');
-    console.log('   dr.fatima@medera.com      (Physician — Family Medicine)');
-    console.log('   nour@medera.com           (Receptionist)');
-    console.log('   sarah@medera.com          (Patient)');
-    console.log('   khalid@medera.com         (Patient)');
+    console.log('   admin@tebrazi.com         (Admin / Physician)');
+    console.log('   dr.ahmed@tebrazi.com      (Physician — Cardiology)');
+    console.log('   dr.fatima@tebrazi.com     (Physician — Family Medicine)');
+    console.log('   nour@tebrazi.com          (Receptionist)');
+    console.log('   sarah@tebrazi.com         (Patient)');
+    console.log('   khalid@tebrazi.com        (Patient)');
     console.log('   melsaied@aimicromind.com  (Admin / Physician)');
     console.log('');
 }

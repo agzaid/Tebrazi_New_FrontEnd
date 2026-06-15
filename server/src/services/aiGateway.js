@@ -10,8 +10,7 @@
  */
 
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 
 // ── Provider Costs (USD per 1K tokens) ──
 const COST_TABLE = {

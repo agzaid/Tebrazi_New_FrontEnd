@@ -35,14 +35,8 @@ const LoginScreen = () => {
                 return;
             }
 
-            // Route users to the appropriate dashboard
-            if (user.userType === 'PHYSICIAN') {
-                navigate('/physician-dashboard');
-            } else if (user.userType === 'PATIENT') {
-                navigate('/patient-dashboard');
-            } else {
-                navigate('/');
-            }
+            // Let the home page handle role-based routing
+            navigate('/');
         } catch (err) {
             console.error('[LOGIN ERROR]', err?.response?.status, err?.response?.data, err?.message);
             const status = err?.response?.status;

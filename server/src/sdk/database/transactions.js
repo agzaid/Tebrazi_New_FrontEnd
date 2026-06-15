@@ -6,9 +6,8 @@
  * @module sdk/database/transactions
  */
 
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../../lib/prisma');
 
-const prisma = new PrismaClient();
 
 /**
  * Execute operations in transaction

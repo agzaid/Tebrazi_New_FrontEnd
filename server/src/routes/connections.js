@@ -8,28 +8,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -129,7 +112,7 @@ router.get('/', async (req, res) => {
 
         return res.json(connections);
     } catch (error) {
-        console.error('[Connections] List error:', error);
+        logger.error({ err: error }, '[Connections] List error');
         return res.status(500).json({ error: 'Failed to list connections' });
     }
 });
@@ -241,7 +224,7 @@ router.post('/request', async (req, res) => {
 
         return res.status(201).json(connection);
     } catch (error) {
-        console.error('[Connections] Request error:', error);
+        logger.error({ err: error }, '[Connections] Request error');
         return res.status(500).json({ error: 'Failed to send connection request' });
     }
 });
@@ -282,7 +265,7 @@ router.put('/:id/accept', async (req, res) => {
 
         return res.json({ ...updated, message: 'Connection accepted' });
     } catch (error) {
-        console.error('[Connections] Accept error:', error);
+        logger.error({ err: error }, '[Connections] Accept error');
         return res.status(500).json({ error: 'Failed to accept connection' });
     }
 });
@@ -309,7 +292,7 @@ router.put('/:id/reject', async (req, res) => {
 
         return res.json({ ...updated, message: 'Connection rejected' });
     } catch (error) {
-        console.error('[Connections] Reject error:', error);
+        logger.error({ err: error }, '[Connections] Reject error');
         return res.status(500).json({ error: 'Failed to reject connection' });
     }
 });
@@ -379,7 +362,7 @@ router.post('/assign-subprofile', async (req, res) => {
 
         return res.status(201).json(connection);
     } catch (error) {
-        console.error('[Connections] Assign subprofile error:', error);
+        logger.error({ err: error }, '[Connections] Assign subprofile error');
         return res.status(500).json({ error: 'Failed to assign doctor to family member' });
     }
 });
@@ -401,7 +384,7 @@ router.delete('/unassign-subprofile/:subprofileId/:physicianUserId', async (req,
         await prisma.doctorPatientConnection.delete({ where: { id: conn.id } });
         return res.json({ message: 'Doctor unassigned from family member' });
     } catch (error) {
-        console.error('[Connections] Unassign subprofile error:', error);
+        logger.error({ err: error }, '[Connections] Unassign subprofile error');
         return res.status(500).json({ error: 'Failed to unassign doctor' });
     }
 });
@@ -443,7 +426,7 @@ router.delete('/:id', async (req, res) => {
         await prisma.doctorPatientConnection.delete({ where: { id: conn.id } });
         return res.json({ message: 'Connection removed' });
     } catch (error) {
-        console.error('[Connections] Delete error:', error);
+        logger.error({ err: error }, '[Connections] Delete error');
         return res.status(500).json({ error: 'Failed to remove connection' });
     }
 });
@@ -527,7 +510,7 @@ router.get('/search', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Connections] Search error:', error);
+        logger.error({ err: error }, '[Connections] Search error');
         return res.status(500).json({ error: 'Search failed' });
     }
 });
@@ -604,10 +587,15 @@ router.post('/create-patient', async (req, res) => {
             }
         });
 
+        // Create patient profile (required by FamilySubprofile relation)
+        const patientProfile = await prisma.patientProfile.create({
+            data: { userId: newPatient.id }
+        });
+
         // Create SELF subprofile
         await prisma.familySubprofile.create({
             data: {
-                patientUserId: newPatient.id,
+                patientProfileId: patientProfile.id,
                 name: name,
                 relation: 'SELF',
                 dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
@@ -647,7 +635,7 @@ router.post('/create-patient', async (req, res) => {
             message: 'Patient created and connected successfully'
         });
     } catch (error) {
-        console.error('[Connections] Create patient error:', error);
+        logger.error({ err: error }, '[Connections] Create patient error');
         return res.status(500).json({ error: 'Failed to create patient' });
     }
 });
@@ -719,7 +707,7 @@ router.post('/clinic-patients', async (req, res) => {
 
         return res.status(201).json({ success: true, patient, message: `${patient.name} added successfully` });
     } catch (error) {
-        console.error('[Connections] Create clinic patient error:', error);
+        logger.error({ err: error }, '[Connections] Create clinic patient error');
         return res.status(500).json({ error: 'Failed to create patient file' });
     }
 });
@@ -761,7 +749,7 @@ router.get('/clinic-patients', async (req, res) => {
 
         return res.json(patients);
     } catch (error) {
-        console.error('[Connections] List clinic patients error:', error);
+        logger.error({ err: error }, '[Connections] List clinic patients error');
         return res.status(500).json({ error: 'Failed to load clinic patients' });
     }
 });
@@ -835,7 +823,7 @@ router.post('/link-account', async (req, res) => {
             message: `Linked to ${targetUser.displayName}'s Tebrazi account`
         });
     } catch (error) {
-        console.error('[Connections] Link account error:', error);
+        logger.error({ err: error }, '[Connections] Link account error');
         return res.status(500).json({ error: 'Failed to link account' });
     }
 });
@@ -877,7 +865,7 @@ router.post('/invite-email', async (req, res) => {
 
         return res.json({ success: true, message: 'Invitation sent' });
     } catch (error) {
-        console.error('[Connections] Invite email error:', error);
+        logger.error({ err: error }, '[Connections] Invite email error');
         return res.status(500).json({ error: 'Failed to send invitation' });
     }
 });
@@ -903,7 +891,7 @@ router.get('/invite-link', async (req, res) => {
             token: `dr-${token}`
         });
     } catch (error) {
-        console.error('[Connections] Invite link error:', error);
+        logger.error({ err: error }, '[Connections] Invite link error');
         return res.status(500).json({ error: 'Failed to generate link' });
     }
 });
@@ -998,7 +986,7 @@ router.get('/patient-summaries', async (req, res) => {
 
         return res.json(summaries);
     } catch (error) {
-        console.error('[Connections] Patient summaries error:', error);
+        logger.error({ err: error }, '[Connections] Patient summaries error');
         return res.status(500).json({ error: 'Failed to load summaries' });
     }
 });
@@ -1239,7 +1227,7 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('[Connections] Full chart error:', error);
+        logger.error({ err: error }, '[Connections] Full chart error');
         return res.status(500).json({ error: 'Failed to load patient chart' });
     }
 });
@@ -1286,7 +1274,7 @@ router.put('/clinic-patients/:id/notes', async (req, res) => {
 
         return res.json(note);
     } catch (error) {
-        console.error('[Connections] Clinic patient note error:', error);
+        logger.error({ err: error }, '[Connections] Clinic patient note error');
         return res.status(500).json({ error: 'Failed to save note' });
     }
 });
@@ -1320,7 +1308,7 @@ router.post('/clinic-patients/:id/tags', async (req, res) => {
         return res.status(201).json(created);
     } catch (error) {
         if (error.code === 'P2002') return res.status(409).json({ error: 'Tag already exists' });
-        console.error('[Connections] Clinic patient tag error:', error);
+        logger.error({ err: error }, '[Connections] Clinic patient tag error');
         return res.status(500).json({ error: 'Failed to add tag' });
     }
 });
@@ -1340,7 +1328,7 @@ router.delete('/clinic-patients/:id/tags/:tagId', async (req, res) => {
 
         return res.json({ message: 'Tag removed' });
     } catch (error) {
-        console.error('[Connections] Delete tag error:', error);
+        logger.error({ err: error }, '[Connections] Delete tag error');
         return res.status(500).json({ error: 'Failed to remove tag' });
     }
 });
@@ -1437,7 +1425,7 @@ router.post('/generate-pin', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Connections] Generate PIN error:', error);
+        logger.error({ err: error }, '[Connections] Generate PIN error');
         return res.status(500).json({ error: 'Failed to generate PIN' });
     }
 });
@@ -1555,7 +1543,7 @@ router.post('/connect-by-pin', authCheck, async (req, res) => {
                 }
             });
         } catch (notifErr) {
-            console.error('[Connections] PIN notification error (non-blocking):', notifErr.message);
+            logger.error({ err: notifErr }, '[Connections] PIN notification error (non-blocking)');
         }
 
         return res.json({
@@ -1568,7 +1556,7 @@ router.post('/connect-by-pin', authCheck, async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Connections] Connect by PIN error:', error);
+        logger.error({ err: error }, '[Connections] Connect by PIN error');
         return res.status(500).json({ error: 'Failed to connect' });
     }
 });
@@ -1622,7 +1610,7 @@ router.get('/qr-info/:physicianId', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Connections] QR info error:', error);
+        logger.error({ err: error }, '[Connections] QR info error');
         return res.status(500).json({ error: 'Failed to fetch physician info' });
     }
 });
@@ -1653,7 +1641,7 @@ router.get('/qr-code', authCheck, async (req, res) => {
         });
 
     } catch (error) {
-        console.error('[Connections] QR code generation error:', error);
+        logger.error({ err: error }, '[Connections] QR code generation error');
         return res.status(500).json({ error: 'Failed to generate QR code' });
     }
 });

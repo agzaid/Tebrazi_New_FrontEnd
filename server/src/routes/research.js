@@ -5,19 +5,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
 const { toCSV, anonymizePatientData } = require('../services/exportService');
-const prisma = new PrismaClient();
+const logger = require('../lib/logger');
 
-const authCheck = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
-    req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-    next();
-  } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 
@@ -63,7 +55,7 @@ router.get('/search', async (req, res) => {
 
     return res.json({ query: q, count: enriched.length, results: enriched });
   } catch (error) {
-    console.error('[Research] Search error:', error);
+    logger.error({ err: error }, '[Research] Search error');
     return res.status(500).json({ error: 'Search failed' });
   }
 });
@@ -110,7 +102,7 @@ router.post('/export', async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="case_export.csv"');
     return res.send(csv);
   } catch (error) {
-    console.error('[Research] Export error:', error);
+    logger.error({ err: error }, '[Research] Export error');
     return res.status(500).json({ error: 'Export failed' });
   }
 });

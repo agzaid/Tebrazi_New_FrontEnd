@@ -6,9 +6,8 @@
  * @module sdk/database/prismaHelpers
  */
 
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../../lib/prisma');
 
-const prisma = new PrismaClient();
 
 /**
  * Find many records with automatic tenant scoping

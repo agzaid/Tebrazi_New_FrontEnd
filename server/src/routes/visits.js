@@ -9,28 +9,13 @@
 const express = require('express');
 const router = express.Router();
 const { aiUsageCheck } = require('../services/aiUsageLimiter');
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const { auditLog } = require('../middleware/audit');
+const prisma = require('../lib/prisma');
+const { softDeleteFilter, parsePagination } = require('../lib/queryHelpers');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -63,7 +48,7 @@ router.get('/specialty-template', async (req, res) => {
             allTemplates
         });
     } catch (error) {
-        console.error('[Visits] Specialty template error:', error);
+        logger.error({ err: error }, '[Visits] Specialty template error');
         return res.status(500).json({ error: 'Failed to load specialty template' });
     }
 });
@@ -79,7 +64,7 @@ router.get('/specialty-template/:key', async (req, res) => {
         if (!template) return res.status(404).json({ error: 'Template not found' });
         return res.json({ template });
     } catch (error) {
-        console.error('[Visits] Specialty template by key error:', error);
+        logger.error({ err: error }, '[Visits] Specialty template by key error');
         return res.status(500).json({ error: 'Failed to load template' });
     }
 });
@@ -97,16 +82,17 @@ router.get('/', async (req, res) => {
     try {
         const userId = req.user.id;
         const userType = req.user.userType;
-        const { clinicId, status, limit } = req.query;
+        const { clinicId, status } = req.query;
+        const { page, limit, skip } = parsePagination(req.query);
 
-        let where = {};
+        let where = { ...softDeleteFilter };
 
         if (userType === 'PHYSICIAN') {
             // Get physician profile
             const physician = await prisma.physicianProfile.findUnique({
                 where: { userId }
             });
-            if (!physician) return res.json([]);
+            if (!physician) return res.json({ data: [], pagination: { total: 0, page, limit, pages: 0 } });
             where.physicianId = physician.id;
             if (clinicId) where.clinicId = clinicId;
             // Physicians never see ARCHIVED visits (soft-deleted)
@@ -123,20 +109,26 @@ router.get('/', async (req, res) => {
             where.patientDismissedAt = null;
         }
 
-        const visits = await prisma.visit.findMany({
-            where,
-            include: {
-                clinic: { select: { id: true, name: true, specialty: true } },
-                physician: {
-                    select: { id: true, specialty: true, user: { select: { displayName: true } } }
+        const [visits, total] = await Promise.all([
+            prisma.visit.findMany({
+                where,
+                include: {
+                    clinic: { select: { id: true, name: true, specialty: true } },
+                    physician: {
+                        select: { id: true, specialty: true, user: { select: { displayName: true } } }
+                    },
+                    subprofile: { select: { id: true, name: true, relation: true } },
+                    clinicPatient: { select: { id: true, name: true, phone: true } },
+                    _count: { select: { prescriptions: true, investigations: true } }
                 },
-                subprofile: { select: { id: true, name: true, relation: true } },
-                clinicPatient: { select: { id: true, name: true, phone: true } },
-                _count: { select: { prescriptions: true, investigations: true } }
-            },
-            orderBy: { visitDate: 'desc' },
-            take: parseInt(limit) || 50
-        });
+                orderBy: { visitDate: 'desc' },
+                take: limit,
+                skip
+            }),
+            prisma.visit.count({ where })
+        ]);
+
+        const pagination = { total, page, limit, pages: Math.ceil(total / limit) };
 
         // For patients, strip SOAP notes and return
         if (userType !== 'PHYSICIAN') {
@@ -144,26 +136,31 @@ router.get('/', async (req, res) => {
                 const { subjective, objective, assessment, plan, rawNotes, rawTranscript, audioUrl, ...safe } = v;
                 return safe;
             });
-            return res.json(safeVisits);
+            return res.json({ data: safeVisits, pagination });
         }
 
-        // For physicians, enrich with patient info
-        const enriched = await Promise.all(visits.map(async (v) => {
-            // Prefer clinicPatient name, fallback to User
+        // For physicians, enrich with patient info (batch query to avoid N+1)
+        const patientUserIds = [...new Set(
+            visits.filter(v => !v.clinicPatient && v.patientUserId).map(v => v.patientUserId)
+        )];
+        const patients = patientUserIds.length > 0
+            ? await prisma.user.findMany({
+                where: { id: { in: patientUserIds } },
+                select: { id: true, displayName: true, email: true }
+            })
+            : [];
+        const patientMap = Object.fromEntries(patients.map(p => [p.id, p]));
+
+        const enriched = visits.map(v => {
             if (v.clinicPatient) {
                 return { ...v, patientUser: { displayName: v.clinicPatient.name, phone: v.clinicPatient.phone } };
             }
-            const patient = await prisma.user.findUnique({
-                where: { id: v.patientUserId },
-                select: { displayName: true, email: true }
-            });
-            return { ...v, patientUser: patient };
-        }));
+            return { ...v, patientUser: patientMap[v.patientUserId] || null };
+        });
 
-        return res.json(enriched);
+        return res.json({ data: enriched, pagination });
     } catch (error) {
-        console.error('[Visits] List error:', error.message);
-        console.error('[Visits] List error stack:', error.stack);
+        logger.error({ err: error }, '[Visits] List error');
         return res.status(500).json({ error: 'Failed to list visits', detail: error.message });
     }
 });
@@ -177,7 +174,7 @@ router.get('/', async (req, res) => {
  * Creates a new visit. Physician must have a clinic and be connected to the patient.
  * Body: { clinicId, patientUserId, subprofileId?, chiefComplaint?, rawNotes? }
  */
-router.post('/', async (req, res) => {
+router.post('/', auditLog('CREATE', 'visit'), async (req, res) => {
     try {
         const userId = req.user.id;
         const { clinicId, patientUserId, subprofileId, clinicPatientId, chiefComplaint, rawNotes, appointmentId } = req.body;
@@ -254,7 +251,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json(visit);
     } catch (error) {
-        console.error('[Visits] Create error:', error);
+        logger.error({ err: error }, '[Visits] Create error');
         return res.status(500).json({ error: 'Failed to create visit' });
     }
 });
@@ -342,7 +339,7 @@ router.get('/:id', async (req, res) => {
 
         return res.json({ ...visit, patientUser, isPhysician });
     } catch (error) {
-        console.error('[Visits] Get error:', error);
+        logger.error({ err: error }, '[Visits] Get error');
         return res.status(500).json({ error: 'Failed to get visit' });
     }
 });
@@ -410,7 +407,7 @@ router.put('/:id', async (req, res) => {
                         data: { visitId: id, followUpDate },
                         sendEmail: true
                     });
-                } catch (e) { console.error('[Visits] Follow-up notification error:', e.message); }
+                } catch (e) { logger.error({ err: e }, '[Visits] Follow-up notification error'); }
             }
 
             return res.json(updated);
@@ -437,7 +434,7 @@ router.put('/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Visits] Update error:', error);
+        logger.error({ err: error }, '[Visits] Update error');
         return res.status(500).json({ error: 'Failed to update visit' });
     }
 });
@@ -490,7 +487,7 @@ router.put('/:id/complete', async (req, res) => {
                     where: { id: visit.appointmentId },
                     data: { status: 'COMPLETED' }
                 });
-            } catch (e) { console.error('[Visits] Failed to auto-complete linked appointment:', e.message); }
+            } catch (e) { logger.error({ err: e }, '[Visits] Failed to auto-complete linked appointment'); }
         }
 
         // Notify patient (K5: email wired)
@@ -504,7 +501,7 @@ router.put('/:id/complete', async (req, res) => {
                 data: { visitId: id },
                 sendEmail: true
             });
-        } catch (e) { console.error('[Visits] Notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Visits] Notification error'); }
 
         // Notify clinic staff (receptionist) that visit is complete
         try {
@@ -530,7 +527,7 @@ router.put('/:id/complete', async (req, res) => {
                             followUpDate: updated.followUpDate, clinicId: visit.clinicId }
                 });
             }
-        } catch (e) { console.warn('[Visits] Staff notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Visits] Staff notification error'); }
 
         // Auto-complete waiting room entry
         try {
@@ -546,7 +543,7 @@ router.put('/:id/complete', async (req, res) => {
                 },
                 data: { status: 'COMPLETED', completedAt: new Date() }
             });
-        } catch (e) { console.warn('[Visits] Auto-complete waiting room failed:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Visits] Auto-complete waiting room failed'); }
 
         // ── Link existing payment to this visit (Phase 1: Cash) ──
         // Payment was created at check-in (before the visit). Now link it via visitId.
@@ -557,11 +554,11 @@ router.put('/:id/complete', async (req, res) => {
                     data: { visitId: id }
                 });
             }
-        } catch (e) { console.warn('[Visits] Link payment to visit failed:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Visits] Link payment to visit failed'); }
 
         return res.json({ ...updated, message: 'Visit completed and shared with patient' });
     } catch (error) {
-        console.error('[Visits] Complete error:', error);
+        logger.error({ err: error }, '[Visits] Complete error');
         return res.status(500).json({ error: 'Failed to complete visit' });
     }
 });
@@ -621,11 +618,11 @@ router.put('/:id/patient-feedback', async (req, res) => {
                     sendEmail: false
                 });
             }
-        } catch (e) { console.error('[Visits] Feedback notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Visits] Feedback notification error'); }
 
         return res.json({ patientFeedback: updated.patientFeedback, patientFeedbackAt: updated.patientFeedbackAt });
     } catch (error) {
-        console.error('[Visits] Patient feedback error:', error);
+        logger.error({ err: error }, '[Visits] Patient feedback error');
         return res.status(500).json({ error: 'Failed to save feedback' });
     }
 });
@@ -711,7 +708,7 @@ router.post('/:id/generate-soap', aiUsageCheck('soap'), async (req, res) => {
                 const matched = getTemplateForSpecialty(physician.specialty);
                 if (matched) activeTemplateKey = matched.key;
             }
-            console.log(`[Visits] SOAP generation — activeTemplateKey: ${activeTemplateKey || 'none'}, physician specialty: ${physician.specialty}`);
+            logger.info({ activeTemplateKey: activeTemplateKey || 'none', specialty: physician.specialty }, '[Visits] SOAP generation');
 
             // ── Build specialty exam data context (existing data → SOAP Objective) ──
             let specialtyContext = '';
@@ -785,7 +782,7 @@ You are transcribing, not practicing medicine. Output ONLY what the physician sa
                 const fieldMap = getFieldMapForPrompt(activeTemplateKey);
                 if (fieldMap) {
                     try {
-                        console.log(`[Visits] Extracting specialty data for template: ${activeTemplateKey}`);
+                        logger.info({ activeTemplateKey }, '[Visits] Extracting specialty data for template');
                         const extractResult = await ai.chat({
                             system: `You are a medical data extraction tool. Extract structured exam data from clinical notes into JSON format.
 
@@ -816,9 +813,9 @@ ${source}`,
                         if (jsonMatch) {
                             try {
                                 extractedData = JSON.parse(jsonMatch[0]);
-                                console.log(`[Visits] Extracted ${Object.keys(extractedData).length} specialty fields`);
+                                logger.info({ fieldCount: Object.keys(extractedData).length }, '[Visits] Extracted specialty fields');
                             } catch (parseErr) {
-                                console.warn('[Visits] Failed to parse extraction JSON:', parseErr.message, 'Raw:', rawExtract.slice(0, 200));
+                                logger.warn({ err: parseErr, rawSnippet: rawExtract.slice(0, 200) }, '[Visits] Failed to parse extraction JSON');
                             }
                         }
 
@@ -834,11 +831,11 @@ ${source}`,
                             if (fieldsAdded > 0) {
                                 existing.__templateKey = activeTemplateKey;
                                 mergedSpecialtyData = existing;
-                                console.log(`[Visits] Populated ${fieldsAdded} specialty fields into visit ${id}`);
+                                logger.info({ fieldsAdded, visitId: id }, '[Visits] Populated specialty fields into visit');
                             }
                         }
                     } catch (extractErr) {
-                        console.error('[Visits] Specialty extraction AI call failed:', extractErr.message);
+                        logger.error({ err: extractErr }, '[Visits] Specialty extraction AI call failed');
                     }
                 }
             }
@@ -875,7 +872,7 @@ ${source}`,
                 specialtyKey: activeTemplateKey || null,
             });
         } catch (aiError) {
-            console.error('[Visits] AI SOAP error, using template fallback:', aiError.message);
+            logger.error({ err: aiError }, '[Visits] AI SOAP error, using template fallback');
 
             // ── Template fallback (same as old placeholder) ──
             const lines = source.split('\n').filter(l => l.trim());
@@ -899,7 +896,7 @@ ${source}`,
             });
         }
     } catch (error) {
-        console.error('[Visits] Generate SOAP error:', error);
+        logger.error({ err: error }, '[Visits] Generate SOAP error');
         return res.status(500).json({ error: 'Failed to generate SOAP note' });
     }
 });
@@ -971,7 +968,7 @@ router.post('/:id/transcribe', upload.single('audio'), aiUsageCheck('scribe'), a
             fullTranscript: updatedTranscript,
         });
     } catch (error) {
-        console.error('[Visits] Transcribe error:', error);
+        logger.error({ err: error }, '[Visits] Transcribe error');
         return res.status(500).json({ error: error.message || 'Failed to transcribe audio' });
     }
 });
@@ -1070,7 +1067,7 @@ Respond ONLY with a JSON array of code objects. No markdown, no explanation.`,
                 .filter(c => !existingCodes.includes(c.code))
                 .slice(0, 8);
         } catch {
-            console.error('[Visits] Failed to parse ICD-10 suggestion response');
+            logger.error('[Visits] Failed to parse ICD-10 suggestion response');
             suggestedCodes = [];
         }
 
@@ -1080,7 +1077,7 @@ Respond ONLY with a JSON array of code objects. No markdown, no explanation.`,
             aiModel: result.model,
         });
     } catch (error) {
-        console.error('[Visits] Suggest codes error:', error);
+        logger.error({ err: error }, '[Visits] Suggest codes error');
         return res.status(500).json({ error: 'Failed to suggest diagnosis codes' });
     }
 });
@@ -1123,7 +1120,7 @@ router.post('/:id/investigations', async (req, res) => {
 
         return res.status(201).json(investigation);
     } catch (error) {
-        console.error('[Visits] Create investigation error:', error);
+        logger.error({ err: error }, '[Visits] Create investigation error');
         return res.status(500).json({ error: 'Failed to create investigation' });
     }
 });
@@ -1151,6 +1148,14 @@ router.put('/:id/investigations/:invId', async (req, res) => {
         if (resultNotes !== undefined) updateData.resultNotes = resultNotes;
         if (status === 'COMPLETED') updateData.completedAt = new Date();
 
+        // Verify investigation belongs to this visit (prevents cross-visit IDOR)
+        const existingInvestigation = await prisma.investigation.findFirst({
+            where: { id: invId, visitId: id }
+        });
+        if (!existingInvestigation) {
+            return res.status(404).json({ error: 'Investigation not found for this visit' });
+        }
+
         const updated = await prisma.investigation.update({
             where: { id: invId },
             data: updateData
@@ -1158,7 +1163,7 @@ router.put('/:id/investigations/:invId', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Visits] Update investigation error:', error);
+        logger.error({ err: error }, '[Visits] Update investigation error');
         return res.status(500).json({ error: 'Failed to update investigation' });
     }
 });
@@ -1186,7 +1191,7 @@ router.delete('/:id/investigations/:invId', async (req, res) => {
 
         return res.json({ success: true });
     } catch (error) {
-        console.error('[Visits] Delete investigation error:', error);
+        logger.error({ err: error }, '[Visits] Delete investigation error');
         return res.status(500).json({ error: 'Failed to delete investigation' });
     }
 });
@@ -1284,7 +1289,7 @@ router.get('/follow-ups-due', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Visits] Follow-ups due error:', error);
+        logger.error({ err: error }, '[Visits] Follow-ups due error');
         return res.status(500).json({ error: 'Failed to load follow-ups' });
     }
 });
@@ -1321,7 +1326,7 @@ router.delete('/:id', async (req, res) => {
 
         return res.json({ message: 'Visit archived successfully' });
     } catch (error) {
-        console.error('[Visits] Archive error:', error);
+        logger.error({ err: error }, '[Visits] Archive error');
         return res.status(500).json({ error: 'Failed to archive visit' });
     }
 });
@@ -1362,7 +1367,7 @@ router.patch('/:id/patient-note', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Visits] Patient note error:', error);
+        logger.error({ err: error }, '[Visits] Patient note error');
         return res.status(500).json({ error: 'Failed to save note' });
     }
 });
@@ -1393,7 +1398,7 @@ router.delete('/:id/patient-dismiss', async (req, res) => {
 
         return res.json({ message: 'Visit removed from your inbox' });
     } catch (error) {
-        console.error('[Visits] Patient dismiss error:', error);
+        logger.error({ err: error }, '[Visits] Patient dismiss error');
         return res.status(500).json({ error: 'Failed to remove visit' });
     }
 });

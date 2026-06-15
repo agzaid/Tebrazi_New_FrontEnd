@@ -8,15 +8,23 @@
     "scheme": "tebrazi",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.micromind.tebrazi",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Tebrazi needs camera access to scan documents and QR codes.",
+        "NSPhotoLibraryUsageDescription": "Tebrazi needs photo library access to upload medical documents.",
+        "NSFaceIDUsageDescription": "Use Face ID to securely log in to Tebrazi."
+      }
     },
     "android": {
+      "package": "com.micromind.tebrazi",
       "adaptiveIcon": {
         "backgroundColor": "#0F0F0F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "permissions": ["CAMERA", "READ_EXTERNAL_STORAGE", "NOTIFICATIONS"],
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -34,7 +42,15 @@
           "backgroundColor": "#0F0F0F"
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#E0AA3E",
+          "sounds": []
+        }
+      ],
+      "expo-local-authentication"
     ]
   }
 }

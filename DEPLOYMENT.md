@@ -1,6 +1,6 @@
-# 🚀 Medera — Deployment Guide
+# 🚀 Tebrazi — Deployment Guide
 
-> Production deployment instructions for Medera by MicroMind.
+> Production deployment instructions for Tebrazi by MicroMind.
 
 ---
 
@@ -29,7 +29,7 @@ Before deploying, verify:
 ```bash
 # 1. Clone the repository
 git clone <repository-url>
-cd Medera
+cd Tebrazi
 
 # 2. Configure environment
 cp server/.env.example .env
@@ -88,7 +88,7 @@ docker compose down -v
 ```bash
 # 1. Clone and install
 git clone <repository-url>
-cd Medera
+cd Tebrazi
 cd server && npm ci --production
 cd ../client && npm ci && npm run build
 
@@ -113,7 +113,7 @@ pm2 startup  # auto-start on reboot
 ```bash
 pm2 status          # Process list
 pm2 monit           # Real-time dashboard
-pm2 logs medera-api # Stream logs
+pm2 logs tebrazi-api # Stream logs
 pm2 restart all     # Restart
 pm2 reload all      # Zero-downtime reload
 ```
@@ -154,16 +154,16 @@ pm2 reload all      # Zero-downtime reload
 
 | Variable | Required | Example |
 |----------|----------|---------|
-| `DATABASE_URL` | ✅ | `postgresql://user:pass@host:5432/medera` |
+| `DATABASE_URL` | ✅ | `postgresql://user:pass@host:5432/tebrazi` |
 | `JWT_SECRET` | ✅ | Random 64+ char string |
 | `JWT_EXPIRES_IN` | ✅ | `7d` |
 | `NODE_ENV` | ✅ | `production` |
 | `PORT` | ❌ | `3000` |
-| `CORS_ORIGIN` | ✅ | `https://medera.yourdomain.com` |
+| `CORS_ORIGIN` | ✅ | `https://tebrazi.yourdomain.com` |
 | `AI_API_URL` | ❌ | `https://dev.aimicromind.com` |
 | `AI_API_KEY` | ❌ | Your MicroMind key |
 | `RESEND_API_KEY` | ❌ | For email notifications |
-| `CLIENT_URL` | ❌ | `https://medera.yourdomain.com` |
+| `CLIENT_URL` | ❌ | `https://tebrazi.yourdomain.com` |
 
 Generate a secure JWT secret:
 ```bash
@@ -202,7 +202,7 @@ sudo apt install nginx certbot python3-certbot-nginx
 ```nginx
 server {
     listen 80;
-    server_name medera.yourdomain.com;
+    server_name tebrazi.yourdomain.com;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -221,7 +221,7 @@ server {
 ### Enable SSL
 
 ```bash
-sudo certbot --nginx -d medera.yourdomain.com
+sudo certbot --nginx -d tebrazi.yourdomain.com
 ```
 
 Certbot auto-renews the certificate. Verify:
@@ -244,7 +244,7 @@ curl http://localhost:3000/api/health
 
 ```bash
 pm2 monit                    # Real-time CPU/memory dashboard
-pm2 logs medera-api --lines 100  # Recent logs
+pm2 logs tebrazi-api --lines 100  # Recent logs
 ```
 
 ### Docker Monitoring
@@ -257,7 +257,7 @@ docker stats                 # CPU/memory per container
 ### Uptime Monitoring (External)
 
 Set up a free uptime monitor (e.g., [UptimeRobot](https://uptimerobot.com)):
-- URL: `https://medera.yourdomain.com/api/health`
+- URL: `https://tebrazi.yourdomain.com/api/health`
 - Interval: 5 minutes
 - Alert: Email/Slack on downtime
 
@@ -269,10 +269,10 @@ Set up a free uptime monitor (e.g., [UptimeRobot](https://uptimerobot.com)):
 
 ```bash
 # Manual backup
-pg_dump -U medera -h localhost medera > backup_$(date +%Y%m%d).sql
+pg_dump -U tebrazi -h localhost tebrazi > backup_$(date +%Y%m%d).sql
 
 # Restore from backup
-psql -U medera -h localhost medera < backup_20260427.sql
+psql -U tebrazi -h localhost tebrazi < backup_20260427.sql
 ```
 
 ### Automated Daily Backup (cron)
@@ -280,7 +280,7 @@ psql -U medera -h localhost medera < backup_20260427.sql
 ```bash
 crontab -e
 # Add:
-0 2 * * * pg_dump -U medera medera | gzip > /backups/medera_$(date +\%Y\%m\%d).sql.gz
+0 2 * * * pg_dump -U tebrazi tebrazi | gzip > /backups/tebrazi_$(date +\%Y\%m\%d).sql.gz
 ```
 
 ---

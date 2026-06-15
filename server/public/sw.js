@@ -1,8 +1,8 @@
 /**
- * Medera Service Worker
+ * Tebrazi Service Worker
  * Minimal offline-first caching for the app shell.
  */
-const CACHE_NAME = 'medera-v1';
+const CACHE_NAME = 'tebrazi-v1';
 const SHELL_ASSETS = ['/', '/index.html'];
 
 // Install: cache app shell

@@ -11,30 +11,13 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
 const { aiUsageCheck } = require('../services/aiUsageLimiter');
 const { gatherEvidence } = require('../services/medicalKnowledge');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -129,7 +112,7 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                         `Current Medications: ${sub.medications.map(m => `${m.drugName} ${m.dosage || ''}`).join(', ') || 'None documented'}`,
                     ].filter(Boolean).join('\n');
                 }
-            } catch (subErr) { console.error('[Razi CDS] Subprofile context error:', subErr.message); }
+            } catch (subErr) { logger.error({ err: subErr }, '[Razi CDS] Subprofile context error'); }
         }
 
         // Fallback: try to get patient context from the main patient profile
@@ -250,7 +233,7 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                     ).join('\n---\n');
                 }
             } catch (evErr) {
-                console.error('[Razi CDS] Evidence gathering failed (non-blocking):', evErr.message);
+                logger.error({ err: evErr }, '[Razi CDS] Evidence gathering failed (non-blocking)');
             }
 
             const result = await ai.chat({
@@ -339,7 +322,7 @@ Respond ONLY with a valid JSON array. No markdown fences, no explanation text, n
                     })
                     .slice(0, 6); // Max 6 suggestions
             } catch {
-                console.error('[CDS] Failed to parse AI response, returning empty suggestions');
+                logger.error('[CDS] Failed to parse AI response, returning empty suggestions');
                 suggestions = [];
             }
 
@@ -349,11 +332,11 @@ Respond ONLY with a valid JSON array. No markdown fences, no explanation text, n
                 aiModel: result.model,
             });
         } catch (aiError) {
-            console.error('[CDS] AI error:', aiError.message);
+            logger.error({ err: aiError }, '[CDS] AI error');
             return res.status(502).json({ error: 'AI service unavailable. Try again later.' });
         }
     } catch (error) {
-        console.error('[CDS] Error:', error);
+        logger.error({ err: error }, '[CDS] Error');
         return res.status(500).json({ error: 'Failed to generate clinical suggestions' });
     }
 });

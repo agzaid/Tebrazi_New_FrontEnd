@@ -3,18 +3,10 @@
  */
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const authCheck = (req, res, next) => {
-    try {
-        const h = req.headers.authorization;
-        if (!h?.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
-        req.user = jwt.verify(h.substring(7), process.env.JWT_SECRET);
-        next();
-    } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 router.use(authCheck);
 const physicianOnly = (req, res, next) => {
     if (req.user.userType !== 'PHYSICIAN') return res.status(403).json({ error: 'Physicians only' });
@@ -35,7 +27,7 @@ router.get('/segments', async (req, res) => {
             include: { _count: { select: { campaigns: true } } }
         });
         return res.json(segments);
-    } catch (e) { console.error('[CRM] Segments list:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Segments list'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** POST /api/crm/segments */
@@ -48,7 +40,7 @@ router.post('/segments', async (req, res) => {
             data: { physicianUserId: req.user.id, name, description, filters, color, patientCount: count }
         });
         return res.status(201).json(seg);
-    } catch (e) { console.error('[CRM] Segment create:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Segment create'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** PUT /api/crm/segments/:id */
@@ -67,7 +59,7 @@ router.put('/segments/:id', async (req, res) => {
         }
         const updated = await prisma.patientSegment.update({ where: { id: seg.id }, data });
         return res.json(updated);
-    } catch (e) { console.error('[CRM] Segment update:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Segment update'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** DELETE /api/crm/segments/:id */
@@ -77,7 +69,7 @@ router.delete('/segments/:id', async (req, res) => {
         if (!seg) return res.status(404).json({ error: 'Not found' });
         await prisma.patientSegment.update({ where: { id: seg.id }, data: { isActive: false } });
         return res.json({ message: 'Deleted' });
-    } catch (e) { console.error('[CRM] Segment delete:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Segment delete'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** GET /api/crm/segments/:id/patients — resolve filters to patients */
@@ -87,7 +79,7 @@ router.get('/segments/:id/patients', async (req, res) => {
         if (!seg) return res.status(404).json({ error: 'Not found' });
         const patients = await resolveSegmentPatients(req.user.id, seg.filters);
         return res.json(patients);
-    } catch (e) { console.error('[CRM] Segment patients:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Segment patients'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** POST /api/crm/segments/:id/refresh — recalculate count */
@@ -98,7 +90,7 @@ router.post('/segments/:id/refresh', async (req, res) => {
         const count = await resolveSegmentCount(req.user.id, seg.filters);
         const updated = await prisma.patientSegment.update({ where: { id: seg.id }, data: { patientCount: count } });
         return res.json(updated);
-    } catch (e) { console.error('[CRM] Segment refresh:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Segment refresh'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 // ============================================================================
@@ -179,7 +171,7 @@ router.get('/campaigns', async (req, res) => {
             orderBy: { createdAt: 'desc' }
         });
         return res.json(campaigns);
-    } catch (e) { console.error('[CRM] Campaigns list:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Campaigns list'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** POST /api/crm/campaigns */
@@ -195,7 +187,7 @@ router.post('/campaigns', async (req, res) => {
             data: { physicianUserId: req.user.id, name, segmentId: segmentId || null, channel: channel || 'IN_APP', messageTemplate, status: 'DRAFT' }
         });
         return res.status(201).json(campaign);
-    } catch (e) { console.error('[CRM] Campaign create:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Campaign create'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** PUT /api/crm/campaigns/:id */
@@ -212,7 +204,7 @@ router.put('/campaigns/:id', async (req, res) => {
         if (messageTemplate !== undefined) data.messageTemplate = messageTemplate;
         const updated = await prisma.campaign.update({ where: { id: camp.id }, data });
         return res.json(updated);
-    } catch (e) { console.error('[CRM] Campaign update:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Campaign update'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** POST /api/crm/campaigns/:id/send — send immediately */
@@ -232,50 +224,64 @@ router.post('/campaigns/:id/send', async (req, res) => {
         }
         if (!patients.length) return res.status(400).json({ error: 'No patients match this segment' });
 
-        // Create deliveries + send in-app notifications
+        // Create delivery records for all recipients
         const deliveries = [];
         for (const p of patients) {
-            const message = camp.messageTemplate.replace(/\{\{patientName\}\}/g, p.name || 'Patient');
             const delivery = await prisma.campaignDelivery.create({
                 data: {
                     campaignId: camp.id,
                     clinicPatientId: p.id,
                     patientUserId: p.linkedUserId || null,
                     patientName: p.name,
-                    status: 'SENT',
-                    sentAt: new Date()
+                    phone: p.phone || null,
+                    status: camp.channel === 'IN_APP' ? 'PENDING' : 'PENDING',
                 }
             });
             deliveries.push(delivery);
-
-            // Send in-app notification if patient has a linked account
-            if (p.linkedUserId) {
-                try {
-                    const { createNotification } = require('../services/notificationService');
-                    await createNotification({
-                        userId: p.linkedUserId,
-                        type: 'CAMPAIGN_MESSAGE',
-                        title: camp.name,
-                        message,
-                        data: { campaignId: camp.id }
-                    });
-                } catch (e) { console.error('[CRM] Notification error:', e.message); }
-            }
         }
 
-        // Update campaign status
+        // For IN_APP: send notifications immediately
+        if (camp.channel === 'IN_APP') {
+            let sentCount = 0;
+            for (const p of patients) {
+                const message = camp.messageTemplate.replace(/\{\{patientName\}\}/g, p.name || 'Patient');
+                if (p.linkedUserId) {
+                    try {
+                        const { createNotification } = require('../services/notificationService');
+                        await createNotification({
+                            userId: p.linkedUserId,
+                            type: 'CAMPAIGN_MESSAGE',
+                            title: camp.name,
+                            message,
+                            data: { campaignId: camp.id }
+                        });
+                        sentCount++;
+                    } catch (e) { logger.error({ err: e }, '[CRM] Notification error'); }
+                }
+            }
+            // Mark all deliveries as sent
+            await prisma.campaignDelivery.updateMany({
+                where: { campaignId: camp.id },
+                data: { status: 'SENT', sentAt: new Date() }
+            });
+            const updated = await prisma.campaign.update({
+                where: { id: camp.id },
+                data: { status: 'COMPLETED', sentAt: new Date(), recipientCount: deliveries.length, deliveredCount: sentCount }
+            });
+            return res.json({ ...updated, deliveriesCreated: deliveries.length });
+        }
+
+        // For SMS/WHATSAPP: delegate to background worker
+        const { processCampaign } = require('../services/campaignWorker');
+        processCampaign(camp.id, req.user.id); // fire-and-forget
+
+        // Return immediately — campaign processes in background
         const updated = await prisma.campaign.update({
             where: { id: camp.id },
-            data: {
-                status: 'COMPLETED',
-                sentAt: new Date(),
-                recipientCount: deliveries.length,
-                deliveredCount: deliveries.filter(d => d.status === 'SENT').length
-            }
+            data: { status: 'SENDING', recipientCount: deliveries.length }
         });
-
-        return res.json({ ...updated, deliveriesCreated: deliveries.length });
-    } catch (e) { console.error('[CRM] Campaign send:', e); return res.status(500).json({ error: 'Failed' }); }
+        return res.json({ ...updated, deliveriesCreated: deliveries.length, message: 'Campaign is being sent in the background' });
+    } catch (e) { logger.error({ err: e }, '[CRM] Campaign send'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** POST /api/crm/campaigns/:id/cancel */
@@ -286,7 +292,7 @@ router.post('/campaigns/:id/cancel', async (req, res) => {
         if (camp.status === 'COMPLETED') return res.status(400).json({ error: 'Already completed' });
         const updated = await prisma.campaign.update({ where: { id: camp.id }, data: { status: 'CANCELLED' } });
         return res.json(updated);
-    } catch (e) { console.error('[CRM] Campaign cancel:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Campaign cancel'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** GET /api/crm/campaigns/:id/deliveries */
@@ -299,7 +305,7 @@ router.get('/campaigns/:id/deliveries', async (req, res) => {
             orderBy: { createdAt: 'desc' }
         });
         return res.json(deliveries);
-    } catch (e) { console.error('[CRM] Deliveries:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Deliveries'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 // ============================================================================
@@ -318,7 +324,7 @@ router.get('/overview', async (req, res) => {
             getInactiveCount(uid)
         ]);
         return res.json({ totalPatients, totalSegments, activeCampaigns, completedCampaigns, inactivePatients });
-    } catch (e) { console.error('[CRM] Overview:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Overview'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** GET /api/crm/inactive-patients?days=90 */
@@ -342,7 +348,7 @@ router.get('/inactive-patients', async (req, res) => {
             daysSinceVisit: p.lastVisitDate ? Math.floor((new Date() - new Date(p.lastVisitDate)) / (1000 * 60 * 60 * 24)) : null
         }));
         return res.json(enriched);
-    } catch (e) { console.error('[CRM] Inactive:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Inactive'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 /** GET /api/crm/growth?months=6 */
@@ -365,7 +371,7 @@ router.get('/growth', async (req, res) => {
             });
         }
         return res.json(result);
-    } catch (e) { console.error('[CRM] Growth:', e); return res.status(500).json({ error: 'Failed' }); }
+    } catch (e) { logger.error({ err: e }, '[CRM] Growth'); return res.status(500).json({ error: 'Failed' }); }
 });
 
 async function getInactiveCount(physicianUserId) {

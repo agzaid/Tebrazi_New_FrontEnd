@@ -8,32 +8,15 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 const { ROLE_PERMISSIONS, getPermissions, getPermissionKeys, getAvailableRoles } = require('../services/clinicPermissions');
 
 // Use comprehensive permission keys from clinicPermissions service
 const VALID_PERMISSION_KEYS = getPermissionKeys();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 // ============================================================================
 // PUBLIC ROUTES — NO AUTH REQUIRED
@@ -76,7 +59,7 @@ router.get('/invite/:token', async (req, res) => {
             expiresAt: invitation.expiresAt
         });
     } catch (error) {
-        console.error('[Clinics] Invite preview error:', error);
+        logger.error({ err: error }, '[Clinics] Invite preview error');
         return res.status(500).json({ error: 'Failed to load invitation' });
     }
 });
@@ -106,7 +89,7 @@ router.get('/profile', async (req, res) => {
 
         return res.json({ ...profile, hasProfile: true });
     } catch (error) {
-        console.error('[Clinics] Get profile error:', error);
+        logger.error({ err: error }, '[Clinics] Get profile error');
         return res.status(500).json({ error: 'Failed to get physician profile' });
     }
 });
@@ -146,7 +129,7 @@ router.post('/profile', async (req, res) => {
 
         return res.json(profile);
     } catch (error) {
-        console.error('[Clinics] Create/update profile error:', error);
+        logger.error({ err: error }, '[Clinics] Create/update profile error');
         return res.status(500).json({ error: 'Failed to save physician profile' });
     }
 });
@@ -181,7 +164,7 @@ router.put('/profile/verify', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Clinics] Verify profile error:', error);
+        logger.error({ err: error }, '[Clinics] Verify profile error');
         return res.status(500).json({ error: 'Failed to verify profile' });
     }
 });
@@ -240,7 +223,7 @@ router.get('/directory', async (req, res) => {
             workingHours: c.workingHours
         })));
     } catch (error) {
-        console.error('[Clinics] Directory error:', error);
+        logger.error({ err: error }, '[Clinics] Directory error');
         return res.status(500).json({ error: 'Failed to load clinic directory' });
     }
 });
@@ -309,7 +292,7 @@ router.get('/', async (req, res) => {
 
         return res.json(clinics);
     } catch (error) {
-        console.error('[Clinics] List error:', error);
+        logger.error({ err: error }, '[Clinics] List error');
         return res.status(500).json({ error: 'Failed to list clinics' });
     }
 });
@@ -342,7 +325,7 @@ router.get('/mine', async (req, res) => {
 
         return res.json(clinics);
     } catch (error) {
-        console.error('[Clinics] Mine error:', error);
+        logger.error({ err: error }, '[Clinics] Mine error');
         return res.status(500).json({ error: 'Failed to load clinics' });
     }
 });
@@ -400,7 +383,7 @@ router.get('/my-context', async (req, res) => {
 
         return res.json({ userId, userType: req.user.userType, contexts, hasClinicAccess: contexts.length > 1 });
     } catch (error) {
-        console.error('[Clinics] Context detection error:', error);
+        logger.error({ err: error }, '[Clinics] Context detection error');
         return res.status(500).json({ error: 'Failed to detect context' });
     }
 });
@@ -488,7 +471,7 @@ router.post('/:id/invite', async (req, res) => {
                     data: { clinicId: id, clinicName: clinic.name, role: staffRole },
                     sendEmail: true
                 });
-            } catch (e) { console.warn('[Invite] Notification error:', e.message); }
+            } catch (e) { logger.warn({ err: e }, '[Invite] Notification error'); }
 
             return res.status(201).json({
                 type: 'DIRECT_ADD',
@@ -532,7 +515,7 @@ router.post('/:id/invite', async (req, res) => {
                 `,
                 text: `You've been invited to join ${clinic.name} on Tebrazi.\n\nAccept here: ${inviteUrl}\n\nExpires in 7 days.`
             });
-        } catch (e) { console.warn('[Invite] Email error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Invite] Email error'); }
 
         return res.status(201).json({
             type: 'INVITATION_SENT',
@@ -540,7 +523,7 @@ router.post('/:id/invite', async (req, res) => {
             invitation: { id: invitation.id, email, role: staffRole, expiresAt }
         });
     } catch (error) {
-        console.error('[Clinics] Invite error:', error);
+        logger.error({ err: error }, '[Clinics] Invite error');
         return res.status(500).json({ error: 'Failed to send invitation' });
     }
 });
@@ -627,7 +610,7 @@ router.post('/invite/:token/accept', async (req, res) => {
                 message: `${acceptingUser.displayName} accepted your invitation and joined ${invitation.clinic.name} as ${invitation.role.toLowerCase()}.`,
                 data: { clinicId: invitation.clinicId, staffUserId: userId }
             });
-        } catch (e) { console.warn('[Invite] Accept notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Invite] Accept notification error'); }
 
         return res.json({
             message: `You've joined ${invitation.clinic.name}!`,
@@ -636,7 +619,7 @@ router.post('/invite/:token/accept', async (req, res) => {
             staffMember: result
         });
     } catch (error) {
-        console.error('[Clinics] Accept invite error:', error);
+        logger.error({ err: error }, '[Clinics] Accept invite error');
         return res.status(500).json({ error: 'Failed to accept invitation' });
     }
 });
@@ -724,7 +707,7 @@ router.get('/:id', async (req, res) => {
 
         return res.json(clinic);
     } catch (error) {
-        console.error('[Clinics] Get detail error:', error);
+        logger.error({ err: error }, '[Clinics] Get detail error');
         return res.status(500).json({ error: 'Failed to get clinic details' });
     }
 });
@@ -827,7 +810,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json(result.clinic);
     } catch (error) {
-        console.error('[Clinics] Create error:', error);
+        logger.error({ err: error }, '[Clinics] Create error');
         return res.status(500).json({ error: 'Failed to create clinic' });
     }
 });
@@ -871,10 +854,10 @@ router.delete('/:id', async (req, res) => {
             });
         });
 
-        console.log(`[Clinics] Deleted clinic "${clinic.name}" (${id}) by user ${userId}`);
+        logger.info({ clinicName: clinic.name, clinicId: id, userId }, '[Clinics] Deleted clinic');
         return res.json({ message: 'Clinic deleted successfully' });
     } catch (error) {
-        console.error('[Clinics] Delete error:', error);
+        logger.error({ err: error }, '[Clinics] Delete error');
         return res.status(500).json({ error: 'Failed to delete clinic' });
     }
 });
@@ -937,7 +920,7 @@ router.post('/:id/generate-staff-pin', async (req, res) => {
             expiresAt: created.expiresAt, expiresInSeconds: 300
         });
     } catch (error) {
-        console.error('[Clinics] Generate staff PIN error:', error);
+        logger.error({ err: error }, '[Clinics] Generate staff PIN error');
         return res.status(500).json({ error: 'Failed to generate PIN' });
     }
 });
@@ -998,7 +981,7 @@ router.post('/join-by-pin', async (req, res) => {
                 message: `${joiningUser?.displayName || 'Someone'} joined ${staffPin.clinic.name} as ${staffPin.role.toLowerCase()} via PIN.`,
                 data: { clinicId: staffPin.clinicId, staffUserId: userId }
             });
-        } catch (e) { console.warn('[Clinics] Staff join notification error:', e.message); }
+        } catch (e) { logger.warn({ err: e }, '[Clinics] Staff join notification error'); }
 
         return res.json({
             message: `Joined ${staffPin.clinic.name}!`, clinicId: staffPin.clinicId,
@@ -1006,7 +989,7 @@ router.post('/join-by-pin', async (req, res) => {
             physicianName: staffPin.clinic.physician.user.displayName
         });
     } catch (error) {
-        console.error('[Clinics] Join by PIN error:', error);
+        logger.error({ err: error }, '[Clinics] Join by PIN error');
         return res.status(500).json({ error: 'Failed to join clinic' });
     }
 });
@@ -1061,7 +1044,7 @@ router.get('/:id/staff-qr', async (req, res) => {
 
         return res.json({ qrCode: qrDataUrl, joinUrl, clinicName: clinic.name, pin, role: staffRole, expiresAt });
     } catch (error) {
-        console.error('[Clinics] Staff QR error:', error);
+        logger.error({ err: error }, '[Clinics] Staff QR error');
         return res.status(500).json({ error: 'Failed to generate QR code' });
     }
 });
@@ -1120,7 +1103,7 @@ router.put('/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Clinics] Update error:', error);
+        logger.error({ err: error }, '[Clinics] Update error');
         return res.status(500).json({ error: 'Failed to update clinic' });
     }
 });
@@ -1166,7 +1149,7 @@ router.get('/:id/staff', async (req, res) => {
 
         return res.json(staff);
     } catch (error) {
-        console.error('[Clinics] List staff error:', error);
+        logger.error({ err: error }, '[Clinics] List staff error');
         return res.status(500).json({ error: 'Failed to list staff' });
     }
 });
@@ -1259,7 +1242,7 @@ router.post('/:id/staff', async (req, res) => {
 
         return res.status(201).json(result);
     } catch (error) {
-        console.error('[Clinics] Add staff error:', error);
+        logger.error({ err: error }, '[Clinics] Add staff error');
         return res.status(500).json({ error: 'Failed to add staff member' });
     }
 });
@@ -1309,7 +1292,7 @@ router.put('/:id/staff/:staffId', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Clinics] Update staff error:', error);
+        logger.error({ err: error }, '[Clinics] Update staff error');
         return res.status(500).json({ error: 'Failed to update staff member' });
     }
 });
@@ -1343,7 +1326,7 @@ router.delete('/:id/staff/:staffId', async (req, res) => {
 
         return res.json({ message: 'Staff member removed' });
     } catch (error) {
-        console.error('[Clinics] Remove staff error:', error);
+        logger.error({ err: error }, '[Clinics] Remove staff error');
         return res.status(500).json({ error: 'Failed to remove staff member' });
     }
 });

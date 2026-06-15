@@ -4,8 +4,7 @@
  * Dispatches to email and push services when configured.
  */
 
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 
 // Valid notification types
 const NOTIFICATION_TYPES = [
@@ -57,12 +56,14 @@ async function createNotification({ userId, type, title, message, data = null, s
     }
   }
 
-  // Push dispatch (Phase 9 will implement FCM)
-  if (sendPush) {
-    try {
-      const { sendPushNotification } = require('./pushService');
-      await sendPushNotification(userId, { title, body: message, data });
-    } catch (err) {
+  // Push dispatch — always attempt when push tokens exist
+  // Non-blocking: don't fail the notification if push fails
+  try {
+    const pushService = require('./pushService');
+    await pushService.send(userId, { title, body: message, data: data || {} });
+  } catch (err) {
+    // Silent — push is best-effort
+    if (err.message && !err.message.includes('findMany')) {
       console.error('[Notification] Push dispatch failed:', err.message);
     }
   }

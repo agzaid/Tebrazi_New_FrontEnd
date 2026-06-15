@@ -7,22 +7,7 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-
-// Simple auth check middleware
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
+const { authCheck } = require('../middleware/auth');
 
 router.use(authCheck);
 

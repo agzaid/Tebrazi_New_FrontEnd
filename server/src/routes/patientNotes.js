@@ -5,18 +5,10 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const authCheck = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
-    req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-    next();
-  } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 
@@ -69,7 +61,7 @@ router.get('/bulk/summary', async (req, res) => {
 
         return res.json({ notes: notesMap, tags: tagsMap });
     } catch (error) {
-        console.error('[PatientNotes] Bulk summary error:', error);
+        logger.error({ err: error }, '[PatientNotes] Bulk summary error');
         return res.status(500).json({ error: 'Failed to load summary' });
     }
 });
@@ -123,7 +115,7 @@ router.post('/:patientUserId', async (req, res) => {
     });
     return res.json(note);
   } catch (error) {
-    console.error('[PatientNotes] Upsert error:', error);
+    logger.error({ err: error }, '[PatientNotes] Upsert error');
     return res.status(500).json({ error: 'Failed to save note' });
   }
 });

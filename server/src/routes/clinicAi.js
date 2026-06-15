@@ -8,22 +8,14 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
 const { chat } = require('../services/aiGateway');
 const { aiUsageCheck } = require('../services/aiUsageLimiter');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
 // ── Auth ──
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
-        req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-        next();
-    } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 
@@ -193,7 +185,7 @@ ${dataText || 'No data available for the given criteria.'}`;
             cached: aiResult.cached,
         });
     } catch (error) {
-        console.error('[ClinicAI] Ask error:', error);
+        logger.error({ err: error }, '[ClinicAI] Ask error');
         return res.status(500).json({ error: 'Failed to process clinic query' });
     }
 });

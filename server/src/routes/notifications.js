@@ -5,18 +5,9 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
+const { authCheck } = require('../middleware/auth');
 const { listNotifications, markAsRead, markAllAsRead, getUnreadCount } = require('../services/notificationService');
-
-// Auth middleware
-const authCheck = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
-    req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-    next();
-  } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
+const logger = require('../lib/logger');
 
 router.use(authCheck);
 
@@ -31,7 +22,7 @@ router.get('/', async (req, res) => {
     });
     return res.json(result);
   } catch (error) {
-    console.error('[Notifications] List error:', error);
+    logger.error({ err: error }, '[Notifications] List error');
     return res.status(500).json({ error: 'Failed to list notifications' });
   }
 });
@@ -63,6 +54,48 @@ router.put('/read-all', async (req, res) => {
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to mark all as read' });
+  }
+});
+
+// ============================================================================
+// PUSH NOTIFICATION TOKENS (FCM)
+// ============================================================================
+
+/**
+ * POST /api/notifications/push-token
+ * Register a device token for push notifications.
+ * Body: { token: string, platform?: 'web' | 'ios' | 'android' }
+ */
+router.post('/push-token', async (req, res) => {
+  try {
+    const { token, platform } = req.body;
+    if (!token) return res.status(400).json({ error: 'Token is required' });
+
+    const pushService = require('../services/pushService');
+    const result = await pushService.registerToken(req.user.id, token, platform || 'web');
+    return res.json({ registered: true, id: result?.id });
+  } catch (error) {
+    logger.error({ err: error }, '[Push] Register token error');
+    return res.status(500).json({ error: 'Failed to register push token' });
+  }
+});
+
+/**
+ * DELETE /api/notifications/push-token
+ * Remove a device token (on logout or permission revoke).
+ * Body: { token: string }
+ */
+router.delete('/push-token', async (req, res) => {
+  try {
+    const { token } = req.body;
+    if (!token) return res.status(400).json({ error: 'Token is required' });
+
+    const pushService = require('../services/pushService');
+    await pushService.removeToken(token);
+    return res.json({ removed: true });
+  } catch (error) {
+    logger.error({ err: error }, '[Push] Remove token error');
+    return res.status(500).json({ error: 'Failed to remove push token' });
   }
 });
 

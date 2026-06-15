@@ -1,6 +1,6 @@
 # Master Plan — Sarah (Patient) Implementation Plan
 
-> **Patient-first healthcare experience** — transforming Medera from a physician tool into a connected health platform where patients actively manage their health, family health, and doctor relationships.
+> **Patient-first healthcare experience** — transforming Tebrazi from a physician tool into a connected health platform where patients actively manage their health, family health, and doctor relationships.
 
 ---
 

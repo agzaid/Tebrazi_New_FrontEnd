@@ -1,4 +1,4 @@
-# Medera — Physician Pages V1 · Master Plan
+# Tebrazi — Physician Pages V1 · Master Plan
 
 > **Document Role:** This is the **master reference** for the Physician Pages V1 initiative. Each phase has its own dedicated implementation plan with execution-ready detail. This document serves as the index, traceability matrix, and dependency map.
 >

@@ -10,8 +10,7 @@
  * Physicians bypass all permission checks (full access).
  */
 
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 const { getPermissions } = require('../services/clinicPermissions');
 
 /**

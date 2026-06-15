@@ -7,24 +7,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -133,7 +120,7 @@ router.get('/discover-doctors', async (req, res) => {
 
         return res.json(result);
     } catch (error) {
-        console.error('[Newsfeed] Discover doctors error:', error);
+        logger.error({ err: error }, '[Newsfeed] Discover doctors error');
         return res.status(500).json({ error: 'Failed to discover doctors' });
     }
 });
@@ -205,7 +192,7 @@ router.get('/doctor-profile/:id', async (req, res) => {
             connectionStatus: connection?.status || null
         });
     } catch (error) {
-        console.error('[Newsfeed] Doctor profile error:', error);
+        logger.error({ err: error }, '[Newsfeed] Doctor profile error');
         return res.status(500).json({ error: 'Failed to load doctor profile' });
     }
 });
@@ -296,7 +283,7 @@ router.get('/', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Newsfeed] List error:', error);
+        logger.error({ err: error }, '[Newsfeed] List error');
         return res.status(500).json({ error: 'Failed to list articles' });
     }
 });
@@ -345,7 +332,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json(article);
     } catch (error) {
-        console.error('[Newsfeed] Create error:', error);
+        logger.error({ err: error }, '[Newsfeed] Create error');
         return res.status(500).json({ error: 'Failed to create post' });
     }
 });
@@ -427,7 +414,7 @@ router.get('/:id', async (req, res) => {
             isBookmarked: bookmarksArr.includes(req.user.id)
         });
     } catch (error) {
-        console.error('[Newsfeed] Get error:', error);
+        logger.error({ err: error }, '[Newsfeed] Get error');
         return res.status(500).json({ error: 'Failed to get article' });
     }
 });

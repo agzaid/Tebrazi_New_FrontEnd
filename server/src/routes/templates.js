@@ -5,11 +5,10 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
 const { searchDrugs, getDrugForms } = require('../services/drugDatabaseService');
 const { searchICD } = require('../services/icdService');
-const prisma = new PrismaClient();
 
 // GET /api/templates/specialties — list all specialties (used on signup + clinic forms)
 router.get('/specialties', (req, res) => {
@@ -21,14 +20,6 @@ router.get('/specialties', (req, res) => {
   }
 });
 
-const authCheck = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'No token provided' });
-    req.user = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET);
-    next();
-  } catch { return res.status(401).json({ error: 'Invalid token' }); }
-};
 
 router.use(authCheck);
 

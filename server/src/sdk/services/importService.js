@@ -7,9 +7,8 @@
  */
 
 const XLSX = require('xlsx');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../../lib/prisma');
 
-const prisma = new PrismaClient();
 
 /**
  * Parse CSV file

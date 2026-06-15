@@ -1,6 +1,6 @@
-# Medera — Architecture Guide
+# Tebrazi — Architecture Guide
 
-> Technical deep-dive for developers working on the Medera codebase.
+> Technical deep-dive for developers working on the Tebrazi codebase.
 
 ---
 
@@ -36,7 +36,7 @@
 │  │  schema.prisma (47 models, 1265 lines)       ▼          │ │
 │  │  ┌──────────┐  ┌──────────┐  ┌──────────────────┐      │ │
 │  │  │ prisma.  │→│ migrate  │→│ PostgreSQL 14+    │      │ │
-│  │  │ client   │  │ (DDL)    │  │ (medera database) │      │ │
+│  │  │ client   │  │ (DDL)    │  │ (tebrazi database) │      │ │
 │  │  └──────────┘  └──────────┘  └──────────────────┘      │ │
 │  └─────────────────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────┘
@@ -394,7 +394,7 @@ const NewFeaturePage = lazy(() => import('./pages/NewFeaturePage'));
 | [README.md](README.md) | Project overview, full feature matrix |
 | [QUICK_START.md](QUICK_START.md) | 5-minute setup guide |
 | [Master Plan](Master_plan_Dr-Ahmed_implementation_plan.md) | 13-phase implementation history |
-| [Base Design](medera_base_implementation_plan.md) | Original application design spec |
+| [Base Design](tebrazi_base_implementation_plan.md) | Original application design spec |
 
 ---
 

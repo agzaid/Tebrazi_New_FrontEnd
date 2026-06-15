@@ -9,32 +9,19 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
-// Helper: generate invoice number
-const generateInvoiceNumber = async () => {
-    const count = await prisma.invoice.count();
+// Helper: generate invoice number (accepts prisma client for transaction safety)
+const generateInvoiceNumber = async (prismaClient = prisma) => {
+    const count = await prismaClient.invoice.count();
     const num = (count + 1).toString().padStart(6, '0');
-    return `MED-INV-${num}`;
+    return `TBR-INV-${num}`;
 };
 
 // ============================================================================
@@ -92,7 +79,7 @@ router.get('/', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Payments] List error:', error);
+        logger.error({ err: error }, '[Payments] List error');
         return res.status(500).json({ error: 'Failed to list payments' });
     }
 });
@@ -146,7 +133,7 @@ router.get('/patients-list', async (req, res) => {
 
         return res.json(patients);
     } catch (error) {
-        console.error('[Payments] Patients list error:', error);
+        logger.error({ err: error }, '[Payments] Patients list error');
         return res.status(500).json({ error: 'Failed to get patients list' });
     }
 });
@@ -172,7 +159,7 @@ router.get('/fee-templates', async (req, res) => {
         ];
         return res.json(templates);
     } catch (error) {
-        console.error('[Payments] Fee templates error:', error);
+        logger.error({ err: error }, '[Payments] Fee templates error');
         return res.status(500).json({ error: 'Failed to get fee templates' });
     }
 });
@@ -254,7 +241,7 @@ router.get('/revenue', async (req, res) => {
 
         return res.json({ monthly, byClinic, byMethod, totalPatients: uniquePatients });
     } catch (error) {
-        console.error('[Payments] Revenue error:', error);
+        logger.error({ err: error }, '[Payments] Revenue error');
         return res.status(500).json({ error: 'Failed to get revenue data' });
     }
 });
@@ -311,7 +298,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json({ ...payment, patientName });
     } catch (error) {
-        console.error('[Payments] Create error:', error);
+        logger.error({ err: error }, '[Payments] Create error');
         return res.status(500).json({ error: 'Failed to create payment' });
     }
 });
@@ -344,18 +331,20 @@ router.put('/:id/pay', async (req, res) => {
             }
         });
 
-        // Auto-create invoice
-        const invoiceNumber = await generateInvoiceNumber();
-        const invoice = await prisma.invoice.create({
-            data: {
-                paymentId: id,
-                invoiceNumber,
-                lineItems: [{ description: payment.description || 'Consultation', quantity: 1, unitPrice: payment.amount, total: payment.amount }],
-                subtotal: payment.amount,
-                tax: 0,
-                total: payment.amount
-            }
-        });
+        // Auto-create invoice (serializable transaction prevents duplicate invoice numbers)
+        const invoice = await prisma.$transaction(async (tx) => {
+            const invoiceNumber = await generateInvoiceNumber(tx);
+            return tx.invoice.create({
+                data: {
+                    paymentId: id,
+                    invoiceNumber,
+                    lineItems: [{ description: payment.description || 'Consultation', quantity: 1, unitPrice: payment.amount, total: payment.amount }],
+                    subtotal: payment.amount,
+                    tax: 0,
+                    total: payment.amount
+                }
+            });
+        }, { isolationLevel: 'Serializable' });
 
         // Notify patient (K5: email wired)
         try {
@@ -368,11 +357,11 @@ router.put('/:id/pay', async (req, res) => {
                 data: { paymentId: id, invoiceNumber },
                 sendEmail: true
             });
-        } catch (e) { console.error('[Payments] Notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Payments] Notification error'); }
 
         return res.json({ ...updated, invoice });
     } catch (error) {
-        console.error('[Payments] Pay error:', error);
+        logger.error({ err: error }, '[Payments] Pay error');
         return res.status(500).json({ error: 'Failed to process payment' });
     }
 });
@@ -419,11 +408,11 @@ router.put('/:id/refund', async (req, res) => {
                 data: { paymentId: id },
                 sendEmail: true
             });
-        } catch (e) { console.error('[Payments] Refund notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Payments] Refund notification error'); }
 
         return res.json({ ...updated, message: 'Payment refunded' });
     } catch (error) {
-        console.error('[Payments] Refund error:', error);
+        logger.error({ err: error }, '[Payments] Refund error');
         return res.status(500).json({ error: 'Failed to refund' });
     }
 });
@@ -462,7 +451,7 @@ router.get('/:id/invoice', async (req, res) => {
 
         return res.json({ ...invoice, patient });
     } catch (error) {
-        console.error('[Payments] Invoice error:', error);
+        logger.error({ err: error }, '[Payments] Invoice error');
         return res.status(500).json({ error: 'Failed to get invoice' });
     }
 });
@@ -516,7 +505,7 @@ router.get('/:id/receipt', async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('[Payments] Receipt error:', error);
+        logger.error({ err: error }, '[Payments] Receipt error');
         return res.status(500).json({ error: 'Failed to get receipt' });
     }
 });
@@ -559,7 +548,7 @@ router.get('/summary', async (req, res) => {
             topMethod: methodCounts
         });
     } catch (error) {
-        console.error('[Payments] Summary error:', error);
+        logger.error({ err: error }, '[Payments] Summary error');
         return res.status(500).json({ error: 'Failed to get summary' });
     }
 });

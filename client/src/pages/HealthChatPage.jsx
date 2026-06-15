@@ -26,34 +26,34 @@ const QUICK_ACTIONS = [
 // Context-aware follow-up suggestions based on the topic
 const FOLLOW_UP_MAP = {
     medication: [
-        'What are the side effects of my medications?',
-        'Are there any drug interactions I should know about?',
+        'What are the common side effects of my medications?',
+        'Are there any known interactions between my medications?',
         'When should I take each medication?'
     ],
     allergy: [
-        'What should I do if I have an allergic reaction?',
-        'Are there any cross-reactive allergens I should avoid?',
-        'Should I carry an EpiPen?'
+        'What should I avoid given my allergies?',
+        'Are there any cross-reactive substances I should know about?',
+        'Which of my doctors knows about my allergies?'
     ],
     visit: [
-        'What was the treatment plan from my last visit?',
+        'What was discussed during my last visit?',
         'When is my next follow-up appointment?',
-        'Can you summarize the lab results from my visits?'
+        'Can you summarize the notes from my visits?'
     ],
     condition: [
-        'How should I manage my conditions day-to-day?',
-        'What lifestyle changes would help my conditions?',
-        'Are my conditions under control based on my records?'
+        'Which doctors are managing my conditions?',
+        'What medications am I taking for my conditions?',
+        'When was my last visit related to my conditions?'
     ],
     family: [
-        'Are any conditions hereditary in my family?',
-        'Which family members have upcoming vaccinations?',
-        'Does anyone in my family have medication allergies?'
+        'What conditions do my family members have?',
+        'Which family members have medication allergies?',
+        'Show me a health overview of my family'
     ],
     general: [
-        'What vaccinations am I due for?',
-        'Can you create a health summary for my new doctor?',
-        'Are there any health risks I should be aware of?'
+        'Give me a summary of my health records',
+        'What medications am I currently taking?',
+        'Show me my recent visit history'
     ]
 };
 
@@ -279,7 +279,7 @@ const HealthChatPage = () => {
                 setLoading(false);
                 return;
             }
-            // Other errors — fall through to local fallback
+            // Other errors — fall through to local fallback with indicator
         }
 
         // Local fallback: try to reload health context if missing
@@ -294,9 +294,10 @@ const HealthChatPage = () => {
 
         // Always provide an answer — use generateLocalAnswer which handles null ctx
         const answer = generateLocalAnswer(query, ctx);
+        const fallbackNotice = '\n\n---\n*ℹ️ AI assistant is temporarily unavailable. This answer is based on your local health records.*';
         setMessages(prev => [...prev, {
             role: 'assistant',
-            content: answer,
+            content: answer + fallbackNotice,
             time: new Date(),
             source: 'local',
             followUps: getFollowUps(query),
@@ -777,7 +778,7 @@ function generateLocalAnswer(query, ctx) {
     }
 
     // Family queries
-    if (q.includes('family') || q.includes('child') || q.includes('spouse') || q.includes('layla') || q.includes('ahmed')) {
+    if (q.includes('family') || q.includes('child') || q.includes('spouse') || q.includes('member') || q.includes('dependent')) {
         const familySection = summary.split('## Family Members')[1]?.trim();
         if (familySection) {
             return `👨‍👩‍👧 **Your Family Members:**\n\n${familySection}\n\nTotal: ${stats.familyMembers} family member(s).`;

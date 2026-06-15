@@ -7,28 +7,11 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -106,7 +89,7 @@ router.get('/', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Inventory] List error:', error);
+        logger.error({ err: error }, '[Inventory] List error');
         return res.status(500).json({ error: 'Failed to list inventory' });
     }
 });
@@ -156,7 +139,7 @@ router.get('/summary', async (req, res) => {
 
         return res.json({ totalItems, lowStock, outOfStock, expiringSoon, totalValue });
     } catch (error) {
-        console.error('[Inventory] Summary error:', error);
+        logger.error({ err: error }, '[Inventory] Summary error');
         return res.status(500).json({ error: 'Failed to get inventory summary' });
     }
 });
@@ -205,7 +188,7 @@ router.get('/low-stock', async (req, res) => {
 
         return res.json(lowStockItems);
     } catch (error) {
-        console.error('[Inventory] Low stock error:', error);
+        logger.error({ err: error }, '[Inventory] Low stock error');
         return res.status(500).json({ error: 'Failed to get low stock items' });
     }
 });
@@ -256,7 +239,7 @@ router.get('/expiring-soon', async (req, res) => {
 
         return res.json(enriched);
     } catch (error) {
-        console.error('[Inventory] Expiring soon error:', error);
+        logger.error({ err: error }, '[Inventory] Expiring soon error');
         return res.status(500).json({ error: 'Failed to get expiring items' });
     }
 });
@@ -316,7 +299,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json(item);
     } catch (error) {
-        console.error('[Inventory] Create error:', error);
+        logger.error({ err: error }, '[Inventory] Create error');
         return res.status(500).json({ error: 'Failed to create inventory item' });
     }
 });
@@ -361,7 +344,7 @@ router.put('/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Inventory] Update error:', error);
+        logger.error({ err: error }, '[Inventory] Update error');
         return res.status(500).json({ error: 'Failed to update item' });
     }
 });
@@ -392,7 +375,7 @@ router.delete('/:id', async (req, res) => {
 
         return res.json({ message: 'Item deactivated' });
     } catch (error) {
-        console.error('[Inventory] Delete error:', error);
+        logger.error({ err: error }, '[Inventory] Delete error');
         return res.status(500).json({ error: 'Failed to delete item' });
     }
 });
@@ -450,7 +433,7 @@ router.post('/:id/stock-in', async (req, res) => {
 
         return res.json({ item: updatedItem, transaction });
     } catch (error) {
-        console.error('[Inventory] Stock-in error:', error);
+        logger.error({ err: error }, '[Inventory] Stock-in error');
         return res.status(500).json({ error: 'Failed to stock in' });
     }
 });
@@ -499,7 +482,7 @@ router.post('/:id/stock-out', async (req, res) => {
 
         return res.json({ item: updatedItem, transaction });
     } catch (error) {
-        console.error('[Inventory] Stock-out error:', error);
+        logger.error({ err: error }, '[Inventory] Stock-out error');
         return res.status(500).json({ error: 'Failed to stock out' });
     }
 });
@@ -547,7 +530,7 @@ router.post('/:id/adjust', async (req, res) => {
 
         return res.json({ item: updatedItem, transaction });
     } catch (error) {
-        console.error('[Inventory] Adjust error:', error);
+        logger.error({ err: error }, '[Inventory] Adjust error');
         return res.status(500).json({ error: 'Failed to adjust stock' });
     }
 });
@@ -593,7 +576,7 @@ router.get('/:id/history', async (req, res) => {
 
         return res.json({ item, transactions: enriched });
     } catch (error) {
-        console.error('[Inventory] History error:', error);
+        logger.error({ err: error }, '[Inventory] History error');
         return res.status(500).json({ error: 'Failed to get transaction history' });
     }
 });
@@ -649,7 +632,7 @@ router.post('/dispense', async (req, res) => {
 
         return res.json({ dispensed: results.length, results });
     } catch (error) {
-        console.error('[Inventory] Dispense error:', error);
+        logger.error({ err: error }, '[Inventory] Dispense error');
         return res.status(500).json({ error: 'Failed to dispense items' });
     }
 });
