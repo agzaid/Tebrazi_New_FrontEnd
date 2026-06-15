@@ -187,9 +187,11 @@ const PrescriptionsPage = () => {
         if (!selfMedForm.drugName.trim()) return;
         try {
             await api.post('/patients/medications', selfMedForm);
+            const hadFrequency = !!selfMedForm.frequency.trim();
             setSelfMedForm({ drugName: '', dosage: '', frequency: '', prescribedBy: '' });
             setAddingSelfMed(false);
             fetchReconciled();
+            if (hadFrequency) fetchMedReminders(); // Refresh badges — server auto-created reminders
         } catch (err) { setError(err.response?.data?.error || 'Failed to add medication'); }
     };
 

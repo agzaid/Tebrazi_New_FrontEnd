@@ -8,28 +8,12 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
+const { parseFrequency, getDefaultDoseTimes } = require('../utils/medicationScheduleUtils');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -70,7 +54,7 @@ router.get('/profile', async (req, res) => {
 
         return res.json(profile);
     } catch (error) {
-        console.error('[Patients] Get profile error:', error);
+        logger.error({ err: error }, '[Patients] Get profile error');
         return res.status(500).json({ error: 'Failed to get patient profile' });
     }
 });
@@ -106,7 +90,7 @@ router.put('/profile', async (req, res) => {
 
         return res.json(profile);
     } catch (error) {
-        console.error('[Patients] Update profile error:', error);
+        logger.error({ err: error }, '[Patients] Update profile error');
         return res.status(500).json({ error: 'Failed to update patient profile' });
     }
 });
@@ -142,7 +126,7 @@ router.get('/family', async (req, res) => {
 
         return res.json(subprofiles);
     } catch (error) {
-        console.error('[Patients] List family error:', error);
+        logger.error({ err: error }, '[Patients] List family error');
         return res.status(500).json({ error: 'Failed to list family members' });
     }
 });
@@ -207,7 +191,7 @@ router.get('/:userId/family-members', async (req, res) => {
         const filtered = allSubprofiles.filter(sp => allowedIds.has(sp.id));
         return res.json(filtered);
     } catch (error) {
-        console.error('[Patients] Fetch family members error:', error);
+        logger.error({ err: error }, '[Patients] Fetch family members error');
         return res.status(500).json({ error: 'Failed to load family members' });
     }
 });
@@ -257,7 +241,7 @@ router.post('/family', async (req, res) => {
 
         return res.status(201).json(subprofile);
     } catch (error) {
-        console.error('[Patients] Create family member error:', error);
+        logger.error({ err: error }, '[Patients] Create family member error');
         return res.status(500).json({ error: 'Failed to create family member', detail: error.message });
     }
 });
@@ -301,7 +285,7 @@ router.put('/family/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Patients] Update family member error:', error);
+        logger.error({ err: error }, '[Patients] Update family member error');
         return res.status(500).json({ error: 'Failed to update family member' });
     }
 });
@@ -330,7 +314,7 @@ router.delete('/family/:id', async (req, res) => {
 
         return res.json({ message: `${sub.name} removed from family` });
     } catch (error) {
-        console.error('[Patients] Delete family member error:', error);
+        logger.error({ err: error }, '[Patients] Delete family member error');
         return res.status(500).json({ error: 'Failed to remove family member' });
     }
 });
@@ -364,7 +348,7 @@ router.post('/allergies', async (req, res) => {
 
         return res.status(201).json(allergy);
     } catch (error) {
-        console.error('[Patients] Create allergy error:', error);
+        logger.error({ err: error }, '[Patients] Create allergy error');
         return res.status(500).json({ error: 'Failed to add allergy' });
     }
 });
@@ -374,10 +358,24 @@ router.post('/allergies', async (req, res) => {
  */
 router.delete('/allergies/:id', async (req, res) => {
     try {
+        // Verify ownership before deleting
+        const allergy = await prisma.allergy.findFirst({
+            where: { id: req.params.id },
+            include: {
+                patientProfile: true,
+                subprofile: { include: { patientProfile: true } }
+            }
+        });
+        const ownerUserId = allergy?.patientProfile?.userId
+            || allergy?.subprofile?.patientProfile?.userId;
+        if (!allergy || ownerUserId !== req.user.id) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
         await prisma.allergy.delete({ where: { id: req.params.id } });
         return res.json({ message: 'Allergy removed' });
     } catch (error) {
-        console.error('[Patients] Delete allergy error:', error);
+        logger.error({ err: error }, '[Patients] Delete allergy error');
         return res.status(500).json({ error: 'Failed to remove allergy' });
     }
 });
@@ -405,7 +403,7 @@ router.post('/conditions', async (req, res) => {
 
         return res.status(201).json(item);
     } catch (error) {
-        console.error('[Patients] Create condition error:', error);
+        logger.error({ err: error }, '[Patients] Create condition error');
         return res.status(500).json({ error: 'Failed to add condition' });
     }
 });
@@ -415,13 +413,27 @@ router.post('/conditions', async (req, res) => {
  */
 router.delete('/conditions/:id', async (req, res) => {
     try {
+        // Verify ownership before soft-deleting
+        const condition = await prisma.chronicCondition.findFirst({
+            where: { id: req.params.id },
+            include: {
+                patientProfile: true,
+                subprofile: { include: { patientProfile: true } }
+            }
+        });
+        const ownerUserId = condition?.patientProfile?.userId
+            || condition?.subprofile?.patientProfile?.userId;
+        if (!condition || ownerUserId !== req.user.id) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
         await prisma.chronicCondition.update({
             where: { id: req.params.id },
             data: { isActive: false }
         });
         return res.json({ message: 'Condition removed' });
     } catch (error) {
-        console.error('[Patients] Delete condition error:', error);
+        logger.error({ err: error }, '[Patients] Delete condition error');
         return res.status(500).json({ error: 'Failed to remove condition' });
     }
 });
@@ -450,9 +462,49 @@ router.post('/medications', async (req, res) => {
             }
         });
 
+        // Auto-create medication reminders if frequency is provided
+        if (frequency) {
+            try {
+                const { dosesPerDay, intervalHours } = parseFrequency(frequency);
+                const doseTimes = getDefaultDoseTimes(dosesPerDay);
+
+                // Remove existing active reminders for this drug
+                await prisma.reminder.deleteMany({
+                    where: { userId: req.user.id, type: 'MEDICATION', title: { contains: drugName }, status: 'ACTIVE' }
+                });
+
+                // Create one reminder per dose
+                for (let i = 0; i < doseTimes.length; i++) {
+                    const [h, m] = doseTimes[i].split(':').map(Number);
+                    const doseTime = new Date();
+                    doseTime.setHours(h, m, 0, 0);
+                    if (doseTime < new Date()) doseTime.setDate(doseTime.getDate() + 1);
+
+                    const doseLabel = dosesPerDay === 1 ? '' : ` (Dose ${i + 1}/${dosesPerDay})`;
+                    const timeStr = doseTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+                    await prisma.reminder.create({
+                        data: {
+                            userId: req.user.id,
+                            createdById: req.user.id,
+                            title: `💊 ${drugName}${doseLabel}`,
+                            description: `${dosage ? dosage + ' — ' : ''}Take at ${timeStr}`,
+                            type: 'MEDICATION',
+                            remindAt: doseTime,
+                            recurrence: 'DAILY',
+                            notes: JSON.stringify({ drugName, dosage, frequency, doseNumber: i + 1, totalDoses: dosesPerDay, intervalHours, medicationId: item.id })
+                        }
+                    });
+                }
+                logger.info(`[Patients] Auto-created ${doseTimes.length} medication reminders for ${drugName}`);
+            } catch (e) {
+                logger.error({ err: e }, '[Patients] Auto-reminder creation failed (non-blocking)');
+            }
+        }
+
         return res.status(201).json(item);
     } catch (error) {
-        console.error('[Patients] Create medication error:', error);
+        logger.error({ err: error }, '[Patients] Create medication error');
         return res.status(500).json({ error: 'Failed to add medication' });
     }
 });
@@ -462,13 +514,27 @@ router.post('/medications', async (req, res) => {
  */
 router.delete('/medications/:id', async (req, res) => {
     try {
+        // Verify ownership before soft-deleting
+        const medication = await prisma.currentMedication.findFirst({
+            where: { id: req.params.id },
+            include: {
+                patientProfile: true,
+                subprofile: { include: { patientProfile: true } }
+            }
+        });
+        const ownerUserId = medication?.patientProfile?.userId
+            || medication?.subprofile?.patientProfile?.userId;
+        if (!medication || ownerUserId !== req.user.id) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
         await prisma.currentMedication.update({
             where: { id: req.params.id },
             data: { isActive: false }
         });
         return res.json({ message: 'Medication removed' });
     } catch (error) {
-        console.error('[Patients] Delete medication error:', error);
+        logger.error({ err: error }, '[Patients] Delete medication error');
         return res.status(500).json({ error: 'Failed to remove medication' });
     }
 });
@@ -599,7 +665,7 @@ router.get('/medications/reconciled', async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('[Patients] Reconciled medications error:', error);
+        logger.error({ err: error }, '[Patients] Reconciled medications error');
         return res.status(500).json({ error: 'Failed to load reconciled medications' });
     }
 });
@@ -851,7 +917,7 @@ router.get('/dashboard', async (req, res) => {
                 .sort((a, b) => new Date(a.followUpDate) - new Date(b.followUpDate))
         });
     } catch (error) {
-        console.error('[Patients] Dashboard error:', error);
+        logger.error({ err: error }, '[Patients] Dashboard error');
         return res.status(500).json({ error: 'Failed to load patient dashboard' });
     }
 });
@@ -1070,7 +1136,7 @@ router.get('/health-summary', async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('[Patients] Health summary error:', error);
+        logger.error({ err: error }, '[Patients] Health summary error');
         return res.status(500).json({ error: 'Failed to generate health summary' });
     }
 });
@@ -1200,7 +1266,7 @@ router.get('/health-export', async (req, res) => {
             }))
         });
     } catch (error) {
-        console.error('[Patients] Health export error:', error);
+        logger.error({ err: error }, '[Patients] Health export error');
         return res.status(500).json({ error: 'Failed to export health data' });
     }
 });
@@ -1225,7 +1291,7 @@ router.get('/external-visits', async (req, res) => {
         });
         return res.json(visits);
     } catch (error) {
-        console.error('[Patients] List external visits error:', error);
+        logger.error({ err: error }, '[Patients] List external visits error');
         return res.status(500).json({ error: 'Failed to load external visits' });
     }
 });
@@ -1271,7 +1337,7 @@ router.post('/external-visits', async (req, res) => {
 
         return res.status(201).json(visit);
     } catch (error) {
-        console.error('[Patients] Create external visit error:', error);
+        logger.error({ err: error }, '[Patients] Create external visit error');
         return res.status(500).json({ error: 'Failed to create external visit' });
     }
 });
@@ -1318,7 +1384,7 @@ router.put('/external-visits/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Patients] Update external visit error:', error);
+        logger.error({ err: error }, '[Patients] Update external visit error');
         return res.status(500).json({ error: 'Failed to update external visit' });
     }
 });
@@ -1339,7 +1405,7 @@ router.delete('/external-visits/:id', async (req, res) => {
         await prisma.externalVisit.delete({ where: { id } });
         return res.json({ message: 'External visit deleted' });
     } catch (error) {
-        console.error('[Patients] Delete external visit error:', error);
+        logger.error({ err: error }, '[Patients] Delete external visit error');
         return res.status(500).json({ error: 'Failed to delete external visit' });
     }
 });
@@ -1361,7 +1427,7 @@ router.get('/external-doctors', async (req, res) => {
         });
         return res.json(doctors);
     } catch (error) {
-        console.error('[Patients] List external doctors error:', error);
+        logger.error({ err: error }, '[Patients] List external doctors error');
         return res.status(500).json({ error: 'Failed to load external doctors' });
     }
 });
@@ -1396,7 +1462,7 @@ router.post('/external-doctors', async (req, res) => {
 
         return res.status(201).json(doctor);
     } catch (error) {
-        console.error('[Patients] Create external doctor error:', error);
+        logger.error({ err: error }, '[Patients] Create external doctor error');
         return res.status(500).json({ error: 'Failed to create external doctor' });
     }
 });
@@ -1432,7 +1498,7 @@ router.put('/external-doctors/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Patients] Update external doctor error:', error);
+        logger.error({ err: error }, '[Patients] Update external doctor error');
         return res.status(500).json({ error: 'Failed to update external doctor' });
     }
 });
@@ -1453,7 +1519,7 @@ router.delete('/external-doctors/:id', async (req, res) => {
         await prisma.externalDoctor.delete({ where: { id } });
         return res.json({ message: 'External doctor deleted' });
     } catch (error) {
-        console.error('[Patients] Delete external doctor error:', error);
+        logger.error({ err: error }, '[Patients] Delete external doctor error');
         return res.status(500).json({ error: 'Failed to delete external doctor' });
     }
 });
