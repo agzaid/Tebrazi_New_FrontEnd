@@ -60,6 +60,9 @@ const PrescriptionsPage = () => {
     const [settingReminder, setSettingReminder] = useState(null); // med id
     const [firstDoseTime, setFirstDoseTime] = useState('08:00');
     const [reminderSuccess, setReminderSuccess] = useState(null);
+    // Medication reminders status tracking
+    const [medReminders, setMedReminders] = useState({}); // { drugName: { count, reminders[] } }
+    const [reminderActionLoading, setReminderActionLoading] = useState(null);
     // Medication stop/resume loading
     const [medActionLoading, setMedActionLoading] = useState(null);
 
@@ -72,6 +75,62 @@ const PrescriptionsPage = () => {
     }, []);
 
     useEffect(() => { fetchPrescriptions(); }, [fetchPrescriptions]);
+
+    // Fetch active medication reminders to show status badges
+    const fetchMedReminders = useCallback(async () => {
+        if (isPhysician) return;
+        try {
+            const res = await api.get('/reminders', { params: { type: 'MEDICATION', status: 'ACTIVE' } });
+            const byDrug = {};
+            (res.data || []).forEach(r => {
+                let drugName = r.title?.replace(/^💊\s*/, '').replace(/\s*\(Dose \d+\/\d+\)$/, '') || '';
+                // Also try extracting from notes JSON
+                if (r.notes) {
+                    try {
+                        const parsed = JSON.parse(r.notes);
+                        if (parsed.drugName) drugName = parsed.drugName;
+                    } catch {}
+                }
+                if (!byDrug[drugName]) byDrug[drugName] = { count: 0, reminders: [] };
+                byDrug[drugName].count++;
+                byDrug[drugName].reminders.push(r);
+            });
+            setMedReminders(byDrug);
+        } catch { /* non-critical */ }
+    }, [isPhysician]);
+
+    useEffect(() => { fetchMedReminders(); }, [fetchMedReminders]);
+
+    // Pause all reminders for a specific drug
+    const handlePauseReminders = async (drugName) => {
+        const drugReminders = medReminders[drugName]?.reminders || [];
+        if (!drugReminders.length) return;
+        setReminderActionLoading(drugName);
+        try {
+            for (const r of drugReminders) {
+                await api.put(`/reminders/${r.id}/dismiss`);
+            }
+            fetchMedReminders();
+        } catch { setError('Failed to pause reminders'); }
+        finally { setReminderActionLoading(null); }
+    };
+
+    // Resume reminders for a drug by re-creating schedule
+    const handleResumeReminders = async (med) => {
+        if (!med.frequency) return;
+        setReminderActionLoading(med.drugName);
+        try {
+            await api.post('/reminders/medication-schedule', {
+                drugName: med.drugName,
+                dosage: med.dosage || '',
+                frequency: med.frequency,
+                firstDoseTime: '08:00',
+                medicationId: med.id
+            });
+            fetchMedReminders();
+        } catch { setError('Failed to resume reminders'); }
+        finally { setReminderActionLoading(null); }
+    };
 
     // Fetch external visit medications for patients
     const [externalVisits, setExternalVisits] = useState([]);
@@ -155,6 +214,7 @@ const PrescriptionsPage = () => {
             setSettingReminder(null);
             setReminderSuccess(res.data.schedule);
             setTimeout(() => setReminderSuccess(null), 6000);
+            fetchMedReminders(); // Refresh reminder status badges
         } catch (err) { setError(err.response?.data?.error || 'Failed to set reminder'); }
     };
 
@@ -533,9 +593,27 @@ const PrescriptionsPage = () => {
                                                     </div>
                                                 </div>
                                                 <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: 8, backgroundColor: med.source === 'SELF_REPORTED' ? 'rgba(59,130,246,0.08)' : 'rgba(34,197,94,0.08)', color: med.source === 'SELF_REPORTED' ? '#3b82f6' : '#22c55e', whiteSpace: 'nowrap' }}>{med.source === 'SELF_REPORTED' ? 'Self-reported' : 'Prescribed'}</span>
-                                                {/* Pill reminder bell */}
+                                                {/* Reminder status badge */}
+                                                {medReminders[med.drugName]?.count > 0 && (
+                                                    <span style={{ fontSize: '0.6rem', fontWeight: 700, padding: '2px 7px', borderRadius: 8, backgroundColor: 'rgba(34,197,94,0.08)', color: '#22c55e', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 3 }}>
+                                                        <span style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block', animation: 'pulse 2s infinite' }} />
+                                                        {medReminders[med.drugName].count} reminder{medReminders[med.drugName].count > 1 ? 's' : ''}
+                                                    </span>
+                                                )}
+                                                {/* Pill reminder / pause-resume */}
                                                 {med.frequency && (
-                                                    <button onClick={() => { setSettingReminder(settingReminder === med.id ? null : med.id); setFirstDoseTime('08:00'); }} title="Set pill reminder" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: settingReminder === med.id ? '#E0AA3E' : 'var(--text-dim)', opacity: settingReminder === med.id ? 1 : 0.6, transition: 'color 150ms' }}>{settingReminder === med.id ? <BellRing size={14} /> : <Bell size={14} />}</button>
+                                                    medReminders[med.drugName]?.count > 0 ? (
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                                                            <button onClick={() => { setSettingReminder(settingReminder === med.id ? null : med.id); setFirstDoseTime('08:00'); }} title="Edit reminder times" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: '#22c55e', opacity: 0.8, transition: 'color 150ms' }}><BellRing size={14} /></button>
+                                                            <button onClick={() => handlePauseReminders(med.drugName)} disabled={reminderActionLoading === med.drugName} title="Pause reminders" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: 'var(--text-dim)', opacity: 0.5, transition: 'opacity 150ms' }}><Ban size={12} /></button>
+                                                        </div>
+                                                    ) : (
+                                                        <button onClick={() => { setSettingReminder(settingReminder === med.id ? null : med.id); setFirstDoseTime('08:00'); }} title="Set pill reminder" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: settingReminder === med.id ? '#E0AA3E' : 'var(--text-dim)', opacity: settingReminder === med.id ? 1 : 0.6, transition: 'color 150ms' }}>{settingReminder === med.id ? <BellRing size={14} /> : <Bell size={14} />}</button>
+                                                    )
+                                                )}
+                                                {/* Resume button for meds with no active reminders but with frequency */}
+                                                {med.frequency && !medReminders[med.drugName]?.count && med.source === 'PRESCRIBED' && (
+                                                    <button onClick={() => handleResumeReminders(med)} disabled={reminderActionLoading === med.drugName} title="Set up auto-reminders" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: '#E0AA3E', opacity: 0.6, transition: 'opacity 150ms', fontSize: '0.6rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2 }}><Play size={10} /> Auto</button>
                                                 )}
                                                 {med.canDelete && (
                                                     <button onClick={() => handleRemoveSelfMed(med.id)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: 2, opacity: 0.5 }} title="Remove"><X size={13} /></button>

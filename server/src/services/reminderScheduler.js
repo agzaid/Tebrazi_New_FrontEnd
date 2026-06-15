@@ -7,8 +7,7 @@
  * Covers: medication dose times, follow-up reminders, appointment reminders.
  */
 
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 
 const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 const NOTIFY_WINDOW_MS = 10 * 60 * 1000; // Notify for reminders due within 10 minutes
@@ -23,17 +22,49 @@ async function checkDueReminders() {
         const now = new Date();
         const windowEnd = new Date(now.getTime() + NOTIFY_WINDOW_MS);
 
+        // Reactivate SNOOZED reminders whose snooze period has elapsed
+        try {
+            const reactivated = await prisma.reminder.updateMany({
+                where: {
+                    status: 'SNOOZED',
+                    snoozedUntil: { lte: now }
+                },
+                data: {
+                    status: 'ACTIVE',
+                    snoozedUntil: null
+                }
+            });
+            if (reactivated.count > 0) {
+                console.log(`[ReminderScheduler] Reactivated ${reactivated.count} snoozed reminders`);
+            }
+        } catch (e) {
+            console.error('[ReminderScheduler] Snooze reactivation error:', e.message);
+        }
+
         // Find ACTIVE reminders that are due (remindAt <= now + 10 min)
-        // and haven't been notified yet (lastNotifiedAt is null or older than 12 hours)
+        // and haven't been notified yet.
+        // Medication reminders use a 1-hour dedup window (they fire multiple times/day).
+        // All other reminder types use the original 12-hour window.
         const twelveHoursAgo = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+        const oneHourAgo = new Date(now.getTime() - 1 * 60 * 60 * 1000);
 
         const dueReminders = await prisma.reminder.findMany({
             where: {
                 status: 'ACTIVE',
                 remindAt: { lte: windowEnd },
                 OR: [
+                    // Never notified
                     { lastNotifiedAt: null },
-                    { lastNotifiedAt: { lt: twelveHoursAgo } }
+                    // Medication reminders: 1-hour dedup window
+                    {
+                        type: 'MEDICATION',
+                        lastNotifiedAt: { lt: oneHourAgo }
+                    },
+                    // All other types: 12-hour dedup window
+                    {
+                        type: { not: 'MEDICATION' },
+                        lastNotifiedAt: { lt: twelveHoursAgo }
+                    }
                 ]
             },
             take: 50 // Process in batches

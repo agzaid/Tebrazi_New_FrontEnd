@@ -7,29 +7,14 @@
 
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
+const { authCheck } = require('../middleware/auth');
+const { auditLog } = require('../middleware/audit');
+const prisma = require('../lib/prisma');
 const { generateRxPDFHtml } = require('../services/pdfService');
+const logger = require('../lib/logger');
+const { parseFrequency, getDefaultDoseTimes } = require('../utils/medicationScheduleUtils');
 
-const prisma = new PrismaClient();
 
-// ============================================================================
-// AUTH MIDDLEWARE
-// ============================================================================
-
-const authCheck = (req, res, next) => {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'No token provided' });
-        }
-        const token = authHeader.substring(7);
-        req.user = jwt.verify(token, process.env.JWT_SECRET);
-        next();
-    } catch (error) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-};
 
 router.use(authCheck);
 
@@ -94,7 +79,7 @@ router.get('/', async (req, res) => {
 
         return res.json(prescriptions);
     } catch (error) {
-        console.error('[Prescriptions] List error:', error);
+        logger.error({ err: error }, '[Prescriptions] List error');
         return res.status(500).json({ error: 'Failed to list prescriptions' });
     }
 });
@@ -107,7 +92,7 @@ router.get('/', async (req, res) => {
  * POST /api/prescriptions
  * Body: { visitId, medications: [{drugName, dosage, frequency, duration, instructions}], notes? }
  */
-router.post('/', async (req, res) => {
+router.post('/', auditLog('CREATE', 'prescription'), async (req, res) => {
     try {
         const userId = req.user.id;
         const { visitId, medications, notes } = req.body;
@@ -143,7 +128,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json(prescription);
     } catch (error) {
-        console.error('[Prescriptions] Create error:', error);
+        logger.error({ err: error }, '[Prescriptions] Create error');
         return res.status(500).json({ error: 'Failed to create prescription' });
     }
 });
@@ -164,7 +149,7 @@ router.get('/summary', async (req, res) => {
         ]);
         return res.json({ signed, sent, total });
     } catch (error) {
-        console.error('[Prescriptions] Summary error:', error);
+        logger.error({ err: error }, '[Prescriptions] Summary error');
         return res.status(500).json({ error: 'Failed to get prescription summary' });
     }
 });
@@ -189,7 +174,7 @@ router.get('/interaction-history', async (req, res) => {
 
         return res.json(history);
     } catch (error) {
-        console.error('[Prescriptions] Interaction history error:', error);
+        logger.error({ err: error }, '[Prescriptions] Interaction history error');
         return res.status(500).json({ error: 'Failed to load interaction history' });
     }
 });
@@ -241,7 +226,7 @@ router.get('/:id', async (req, res) => {
 
         return res.json({ ...prescription, patientUser, isPhysician });
     } catch (error) {
-        console.error('[Prescriptions] Get error:', error);
+        logger.error({ err: error }, '[Prescriptions] Get error');
         return res.status(500).json({ error: 'Failed to get prescription' });
     }
 });
@@ -279,7 +264,7 @@ router.put('/:id', async (req, res) => {
 
         return res.json(updated);
     } catch (error) {
-        console.error('[Prescriptions] Update error:', error);
+        logger.error({ err: error }, '[Prescriptions] Update error');
         return res.status(500).json({ error: 'Failed to update prescription' });
     }
 });
@@ -307,7 +292,7 @@ router.put('/:id/sign', async (req, res) => {
 
         return res.json({ ...updated, message: 'Prescription signed' });
     } catch (error) {
-        console.error('[Prescriptions] Sign error:', error);
+        logger.error({ err: error }, '[Prescriptions] Sign error');
         return res.status(500).json({ error: 'Failed to sign prescription' });
     }
 });
@@ -356,11 +341,91 @@ router.put('/:id/send', async (req, res) => {
                     sendEmail: true
                 });
             }
-        } catch (e) { console.error('[Prescriptions] Notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Prescriptions] Notification error'); }
+
+        // Auto-create medication reminders for each drug with a frequency
+        try {
+            const medications = Array.isArray(prescription.medications) ? prescription.medications : [];
+            const visit = await prisma.visit.findUnique({
+                where: { id: prescription.visitId },
+                select: { patientUserId: true }
+            });
+            const patientUserId = visit?.patientUserId;
+
+            if (patientUserId && medications.length > 0) {
+                let remindersCreated = 0;
+
+                for (const med of medications) {
+                    if (!med.frequency || !med.drugName) continue;
+
+                    const { dosesPerDay, intervalHours } = parseFrequency(med.frequency);
+                    const doseTimes = getDefaultDoseTimes(dosesPerDay);
+                    const drugName = med.drugName;
+                    const dosage = med.dosage || '';
+                    const frequency = med.frequency;
+
+                    // Remove any existing ACTIVE medication reminders for this drug + patient
+                    await prisma.reminder.deleteMany({
+                        where: {
+                            userId: patientUserId,
+                            type: 'MEDICATION',
+                            title: { contains: drugName },
+                            status: 'ACTIVE'
+                        }
+                    });
+
+                    // Create DAILY-recurring reminders for each dose time
+                    for (let i = 0; i < doseTimes.length; i++) {
+                        const [h, m] = doseTimes[i].split(':').map(Number);
+                        const doseTime = new Date();
+                        doseTime.setHours(h, m, 0, 0);
+                        // If the time has already passed today, start tomorrow
+                        if (doseTime < new Date()) {
+                            doseTime.setDate(doseTime.getDate() + 1);
+                        }
+
+                        const doseLabel = dosesPerDay === 1 ? '' : ` (Dose ${i + 1}/${dosesPerDay})`;
+                        const timeStr = doseTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+                        await prisma.reminder.create({
+                            data: {
+                                userId: patientUserId,
+                                createdById: req.user.id,
+                                title: `💊 ${drugName}${doseLabel}`,
+                                description: `${dosage ? dosage + ' — ' : ''}Take at ${timeStr}`,
+                                type: 'MEDICATION',
+                                remindAt: doseTime,
+                                recurrence: 'DAILY',
+                                prescriptionId: id,
+                                notes: JSON.stringify({ drugName, dosage, frequency, doseNumber: i + 1, totalDoses: dosesPerDay, intervalHours })
+                            }
+                        });
+                        remindersCreated++;
+                    }
+                }
+
+                // Notify patient about auto-created reminders
+                if (remindersCreated > 0) {
+                    try {
+                        const { createNotification } = require('../services/notificationService');
+                        await createNotification({
+                            userId: patientUserId,
+                            type: 'MEDICATION_REMINDER_SET',
+                            title: 'Medication Reminders Set',
+                            message: `${remindersCreated} medication reminder${remindersCreated > 1 ? 's have' : ' has'} been automatically created from your new prescription.`,
+                            data: { prescriptionId: id },
+                            sendEmail: false
+                        });
+                    } catch (e) { logger.error({ err: e }, '[Prescriptions] Reminder notification error'); }
+                }
+
+                logger.info({ prescriptionId: id, remindersCreated }, '[Prescriptions] Auto-created medication reminders');
+            }
+        } catch (e) { logger.error({ err: e }, '[Prescriptions] Auto-reminder creation error'); }
 
         return res.json({ ...updated, message: 'Prescription sent to patient' });
     } catch (error) {
-        console.error('[Prescriptions] Send error:', error);
+        logger.error({ err: error }, '[Prescriptions] Send error');
         return res.status(500).json({ error: 'Failed to send prescription' });
     }
 });
@@ -400,31 +465,44 @@ router.put('/:id/dispense', async (req, res) => {
                 const item = await prisma.inventoryItem.findUnique({ where: { id: itemId } });
                 if (!item || !item.isActive) continue;
 
-                const previousStock = item.currentStock;
-                const newStock = Math.max(0, previousStock - parseInt(quantity));
+                const qty = parseInt(quantity);
 
+                // Atomic decrement to prevent race conditions
                 const [updatedItem, tx] = await prisma.$transaction([
-                    prisma.inventoryItem.update({ where: { id: itemId }, data: { currentStock: newStock } }),
+                    prisma.inventoryItem.update({
+                        where: { id: itemId },
+                        data: { currentStock: { decrement: qty } }
+                    }),
                     prisma.inventoryTransaction.create({
                         data: {
                             itemId,
                             type: 'DISPENSED',
-                            quantity: -parseInt(quantity),
-                            previousStock,
-                            newStock,
+                            quantity: -qty,
+                            previousStock: item.currentStock,
+                            newStock: Math.max(0, item.currentStock - qty),
                             prescriptionId: id,
                             notes: `Dispensed via prescription`,
                             performedById: req.user.id
                         }
                     })
                 ]);
-                deducted.push({ itemId, name: item.name, quantity: parseInt(quantity), newStock });
+
+                // If stock went negative, rollback
+                if (updatedItem.currentStock < 0) {
+                    await prisma.inventoryItem.update({
+                        where: { id: itemId },
+                        data: { currentStock: { increment: qty } }
+                    });
+                    continue; // Skip this item — insufficient stock
+                }
+
+                deducted.push({ itemId, name: item.name, quantity: qty, newStock: updatedItem.currentStock });
             }
         }
 
         return res.json({ ...updated, message: 'Prescription dispensed', inventoryDeducted: deducted });
     } catch (error) {
-        console.error('[Prescriptions] Dispense error:', error);
+        logger.error({ err: error }, '[Prescriptions] Dispense error');
         return res.status(500).json({ error: 'Failed to dispense prescription' });
     }
 });
@@ -486,11 +564,11 @@ router.post('/:id/refill-request', async (req, res) => {
                     sendEmail: false
                 });
             }
-        } catch (e) { console.error('[Rx] Refill notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Rx] Refill notification error'); }
 
         return res.json({ refillStatus: updated.refillStatus, refillRequestedAt: updated.refillRequestedAt });
     } catch (error) {
-        console.error('[Rx] Refill request error:', error);
+        logger.error({ err: error }, '[Rx] Refill request error');
         return res.status(500).json({ error: 'Failed to request refill' });
     }
 });
@@ -543,11 +621,11 @@ router.put('/:id/refill-respond', async (req, res) => {
                 data: { prescriptionId: id },
                 sendEmail: true
             });
-        } catch (e) { console.error('[Rx] Refill response notification error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Rx] Refill response notification error'); }
 
         return res.json({ refillStatus: updated.refillStatus, refillNotes: updated.refillNotes });
     } catch (error) {
-        console.error('[Rx] Refill respond error:', error);
+        logger.error({ err: error }, '[Rx] Refill respond error');
         return res.status(500).json({ error: 'Failed to respond to refill' });
     }
 });
@@ -599,7 +677,7 @@ router.put('/:id/stop-medication', async (req, res) => {
 
         return res.json({ message: `Stopped ${meds[medicationIndex].drugName}`, medications: meds });
     } catch (error) {
-        console.error('[Rx] Stop medication error:', error);
+        logger.error({ err: error }, '[Rx] Stop medication error');
         return res.status(500).json({ error: 'Failed to stop medication' });
     }
 });
@@ -640,7 +718,7 @@ router.put('/:id/resume-medication', async (req, res) => {
 
         return res.json({ message: `Resumed ${meds[medicationIndex].drugName}`, medications: meds });
     } catch (error) {
-        console.error('[Rx] Resume medication error:', error);
+        logger.error({ err: error }, '[Rx] Resume medication error');
         return res.status(500).json({ error: 'Failed to resume medication' });
     }
 });
@@ -767,7 +845,7 @@ router.post('/check-interactions', async (req, res) => {
                     alertCount: result.interactions.length
                 }
             });
-        } catch (e) { console.error('[Rx] Interaction log error:', e.message); }
+        } catch (e) { logger.error({ err: e }, '[Rx] Interaction log error'); }
 
         return res.json({
             interactions: result.interactions,
@@ -775,7 +853,7 @@ router.post('/check-interactions', async (req, res) => {
             message: result.message,
         });
     } catch (error) {
-        console.error('[Prescriptions] Interaction check error:', error);
+        logger.error({ err: error }, '[Prescriptions] Interaction check error');
         return res.status(500).json({ error: 'Failed to check interactions' });
     }
 });
@@ -857,7 +935,7 @@ router.get('/:id/pdf', async (req, res) => {
         res.setHeader('Content-Type', 'text/html');
         return res.send(html);
     } catch (error) {
-        console.error('[Prescriptions] PDF error:', error);
+        logger.error({ err: error }, '[Prescriptions] PDF error');
         return res.status(500).json({ error: 'Failed to generate PDF' });
     }
 });
@@ -963,7 +1041,7 @@ Example output: [{"drugName":"Amoxicillin","dosage":"500mg","frequency":"Three t
                     instructions: String(m.instructions || '').trim(),
                 }));
         } catch {
-            console.error('[Rx Dictation] Failed to parse AI response:', parseResult.text);
+            logger.error({ rawText: parseResult.text }, '[Rx Dictation] Failed to parse AI response');
             // Return transcript even if parsing fails
             return res.json({
                 transcript,
@@ -978,7 +1056,7 @@ Example output: [{"drugName":"Amoxicillin","dosage":"500mg","frequency":"Three t
             transcribeDuration: transcribeResult.duration,
         });
     } catch (error) {
-        console.error('[Rx Dictation] Error:', error);
+        logger.error({ err: error }, '[Rx Dictation] Error');
         return res.status(500).json({ error: error.message || 'Failed to transcribe prescription' });
     }
 });
@@ -1049,13 +1127,13 @@ Rules:
                     }));
             }
         } catch (parseErr) {
-            console.error('[Rx Extract] Failed to parse AI response:', result.text?.slice(0, 200));
+            logger.error({ rawText: result.text?.slice(0, 200) }, '[Rx Extract] Failed to parse AI response');
         }
 
-        console.log(`[Rx Extract] Extracted ${medications.length} medications from plan text`);
+        logger.info({ count: medications.length }, '[Rx Extract] Extracted medications from plan text');
         return res.json({ medications });
     } catch (error) {
-        console.error('[Rx Extract] Error:', error);
+        logger.error({ err: error }, '[Rx Extract] Error');
         return res.status(500).json({ error: 'Failed to extract medications' });
     }
 });
