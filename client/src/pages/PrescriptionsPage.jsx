@@ -746,7 +746,7 @@ const PrescriptionsPage = () => {
                                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                                         <thead>
                                             <tr style={{ color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: '0.65rem' }}>
-                                                {['Drug', 'Dosage', 'Frequency', 'Duration', 'Route', ...(!isPhysician && rx._source !== 'EXTERNAL_VISIT' ? [''] : [])].map(h => (
+                                                {['Drug', 'Dosage', 'Frequency', 'Duration', 'Route', ...(!isPhysician ? [''] : [])].map(h => (
                                                     <th key={h || 'action'} style={{ textAlign: h ? 'left' : 'right', padding: '4px 8px', fontWeight: 700 }}>{h}</th>
                                                 ))}
                                             </tr>
@@ -768,7 +768,7 @@ const PrescriptionsPage = () => {
                                                             <td style={{ padding: '7px 8px', color: 'var(--text-muted)' }}>{m.frequency || '—'}</td>
                                                             <td style={{ padding: '7px 8px', color: 'var(--text-muted)' }}>{m.duration || '—'}</td>
                                                             <td style={{ padding: '7px 8px', color: 'var(--text-muted)' }}>{m.route || '—'}</td>
-                                                            {!isPhysician && rx._source !== 'EXTERNAL_VISIT' && (
+                                                            {!isPhysician && (
                                                                 <td style={{ padding: '7px 4px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                                         {/* Pill reminder bell */}
@@ -788,8 +788,9 @@ const PrescriptionsPage = () => {
                                                                                 {isSettingRem ? <BellRing size={9} /> : <Bell size={9} />} Remind
                                                                             </button>
                                                                         )}
-                                                                        {/* Stop/Resume */}
-                                                                        {m.stoppedAt ? (
+                                                                        {/* Stop/Resume — only for non-external prescriptions */}
+                                                                        {rx._source !== 'EXTERNAL_VISIT' && (
+                                                                        m.stoppedAt ? (
                                                                             <button
                                                                                 onClick={e => handleResumeMedication(rx.id, i, e)}
                                                                                 disabled={medActionLoading === `${rx.id}-${i}`}
@@ -815,6 +816,7 @@ const PrescriptionsPage = () => {
                                                                             >
                                                                                 <Ban size={9} /> Stop Taking
                                                                             </button>
+                                                                        )
                                                                         )}
                                                                     </div>
                                                                 </td>
