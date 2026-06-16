@@ -648,6 +648,7 @@ model Visit {
   @@index([status])
   @@index([clinicId, visitDate])
   @@index([patientUserId, visitDate])
+  @@index([physicianId, status])
   @@map("visits")
 }
 
@@ -1309,6 +1310,7 @@ model Payment {
   @@index([patientUserId])
   @@index([status])
   @@index([clinicId, createdAt])
+  @@index([physicianId, status])
   @@map("payments")
 }
 

@@ -90,6 +90,9 @@ const AppointmentsPage = () => {
     // A4: Appointment drawer
     const [drawerAppt, setDrawerAppt] = useState(null);
 
+    // Confirm modal state (replaces window.confirm)
+    const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
+
     // Deep-link: navigate('/appointments', { state: { openNew: true, patientName } })
     // Sent from PatientFilePage Follow-Up "Schedule" button
     const location = useLocation();
@@ -114,7 +117,7 @@ const AppointmentsPage = () => {
             fetchAppointments();
         }
         window.history.replaceState({}, '');
-    }, [location.state, isPhysician]);
+    }, [location.state, isPhysician, fetchAppointments]);
 
     // A2: Deep-link: consume ?doctorId= from URL (from My Doctors / Doctor Profile "Book Appointment")
     useEffect(() => {
@@ -377,10 +380,17 @@ const AppointmentsPage = () => {
         try { await api.put(`/appointments/${id}/no-show`); fetchAppointments(); }
         catch { setError('Failed to mark no-show'); }
     };
-    const handleDelete = async (id) => {
-        if (!window.confirm('Permanently delete this appointment? This cannot be undone.')) return;
-        try { await api.delete(`/appointments/${id}`); fetchAppointments(); }
-        catch { setError('Failed to delete appointment'); }
+    const handleDelete = (id) => {
+        setConfirmModal({
+            isOpen: true,
+            title: 'Delete Appointment',
+            message: 'Permanently delete this appointment? This cannot be undone.',
+            onConfirm: async () => {
+                setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                try { await api.delete(`/appointments/${id}`); fetchAppointments(); }
+                catch { setError('Failed to delete appointment'); }
+            }
+        });
     };
 
     // Fetch walk-in slots when clinic or date change
@@ -1513,6 +1523,14 @@ const AppointmentsPage = () => {
             confirmLabel="Clear All Slots"
             onConfirm={confirmClearAllSlots}
             onCancel={() => setShowClearSlotsModal(false)}
+        />
+        <ConfirmModal
+            isOpen={confirmModal.isOpen}
+            title={confirmModal.title}
+            message={confirmModal.message}
+            confirmLabel="Delete"
+            onConfirm={confirmModal.onConfirm}
+            onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
         />
         </>
     );

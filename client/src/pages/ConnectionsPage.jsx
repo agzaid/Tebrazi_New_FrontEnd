@@ -14,6 +14,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import VerifiedBadge from '../components/VerifiedBadge';
 import PatientNoteDrawer from '../components/PatientNoteDrawer';
 import { useUserContext } from '../contexts/UserContextProvider';
+import ConfirmModal from '../components/ConfirmModal';
 
 const ConnectionsPage = () => {
     const navigate = useNavigate();
@@ -52,6 +53,7 @@ const ConnectionsPage = () => {
     const [creating, setCreating] = useState(false);
     const [createSuccess, setCreateSuccess] = useState('');
     const [confirmRemoveId, setConfirmRemoveId] = useState(null);
+    const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
     const [expandedDoc, setExpandedDoc] = useState(null); // M4.4: expanded doctor profile card
     const [hoveredId, setHoveredId] = useState(null);
     const [clinicDirectory, setClinicDirectory] = useState([]); // M4.1: clinic directory
@@ -199,15 +201,22 @@ const ConnectionsPage = () => {
         }
     };
 
-    const handleRevokeMember = async (subprofileId, physicianUserId, memberName) => {
-        if (!window.confirm(`Remove access to ${memberName}? The doctor won't be able to start new visits for them.`)) return;
-        try {
-            await api.delete(`/connections/unassign-subprofile/${subprofileId}/${physicianUserId}`);
-            toast.success(`Access to ${memberName} revoked`);
-            fetchConnections();
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'Failed to revoke access');
-        }
+    const handleRevokeMember = (subprofileId, physicianUserId, memberName) => {
+        setConfirmModal({
+            isOpen: true,
+            title: 'Remove Access',
+            message: `Remove access to ${memberName}? The doctor won't be able to start new visits for them.`,
+            onConfirm: async () => {
+                setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                try {
+                    await api.delete(`/connections/unassign-subprofile/${subprofileId}/${physicianUserId}`);
+                    toast.success(`Access to ${memberName} revoked`);
+                    fetchConnections();
+                } catch (err) {
+                    toast.error(err.response?.data?.error || 'Failed to revoke access');
+                }
+            }
+        });
     };
 
     const handleSearch = async (q) => {
@@ -1637,12 +1646,19 @@ const ConnectionsPage = () => {
                                     }}>
                                         <Edit3 size={11} /> Edit
                                     </button>
-                                    <button onClick={async () => {
-                                        if (!window.confirm(`Remove ${doc.name} from your external doctors?`)) return;
-                                        try {
-                                            await api.delete(`/patients/external-doctors/${doc.id}`);
-                                            setExternalDoctors(prev => prev.filter(d => d.id !== doc.id));
-                                        } catch { setError('Failed to delete'); }
+                                    <button onClick={() => {
+                                        setConfirmModal({
+                                            isOpen: true,
+                                            title: 'Remove External Doctor',
+                                            message: `Remove ${doc.name} from your external doctors?`,
+                                            onConfirm: async () => {
+                                                setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                                                try {
+                                                    await api.delete(`/patients/external-doctors/${doc.id}`);
+                                                    setExternalDoctors(prev => prev.filter(d => d.id !== doc.id));
+                                                } catch { setError('Failed to delete'); }
+                                            }
+                                        });
                                     }} style={{
                                         display: 'flex', alignItems: 'center', gap: 3, padding: '5px 10px',
                                         borderRadius: 6, border: '1px solid rgba(239,68,68,0.2)',
@@ -1722,6 +1738,14 @@ const ConnectionsPage = () => {
                     }}
                 />
             )}
+            <ConfirmModal
+                isOpen={confirmModal.isOpen}
+                title={confirmModal.title}
+                message={confirmModal.message}
+                confirmLabel="Remove"
+                onConfirm={confirmModal.onConfirm}
+                onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+            />
         </div>
     );
 };

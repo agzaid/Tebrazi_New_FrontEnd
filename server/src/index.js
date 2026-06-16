@@ -53,12 +53,20 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// XSS protection — strip dangerous HTML from string inputs
+// XSS protection — strip dangerous HTML patterns from string inputs
 function sanitizeValue(val) {
     if (typeof val === 'string') {
-        return val.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-                  .replace(/on\w+\s*=\s*["'][^"']*["']/gi, '')
-                  .replace(/javascript\s*:/gi, '');
+        return val
+            // Remove all HTML tags except safe formatting ones
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+            .replace(/<\/?(?:script|iframe|embed|object|applet|form|input|textarea|select|button|link|meta|base|style)[^>]*>/gi, '')
+            // Remove event handlers (on*=)
+            .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/gi, '')
+            // Remove javascript: and data: URIs in attributes
+            .replace(/(?:javascript|data|vbscript)\s*:/gi, '')
+            // Remove style expressions
+            .replace(/expression\s*\(/gi, '')
+            .replace(/url\s*\(/gi, 'url\\(');
     }
     if (Array.isArray(val)) return val.map(sanitizeValue);
     if (val && typeof val === 'object') {
@@ -103,13 +111,21 @@ const globalLimiter = rateLimit(rateLimitConfig);
 app.use('/api', globalLimiter);
 
 // Auth rate limiter — 10 attempts per 15 minutes (brute-force protection)
-const authLimiter = rateLimit({
+const authLimiterConfig = {
     windowMs: 15 * 60 * 1000,
     max: 10,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many login attempts, try again in 15 minutes' }
-});
+};
+// Use Redis store in production for PM2 cluster mode
+if (redis) {
+    try {
+        const { RedisStore } = require('rate-limit-redis');
+        authLimiterConfig.store = new RedisStore({ sendCommand: (...args) => redis.call(...args) });
+    } catch (e) { /* rate-limit-redis not installed */ }
+}
+const authLimiter = rateLimit(authLimiterConfig);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 

@@ -129,6 +129,19 @@ const LoadingFallback = () => (
     </div>
 );
 
+function RouteErrorBoundary() {
+    return (
+        <div style={{ padding: '40px', textAlign: 'center', color: '#ff6b6b' }}>
+            <h2>Something went wrong</h2>
+            <p>This page encountered an error. Your other pages still work.</p>
+            <button onClick={() => window.location.href = '/'}
+                style={{ padding: '10px 24px', background: '#667eea', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', marginTop: '16px' }}>
+                Go Home
+            </button>
+        </div>
+    );
+}
+
 function App() {
     return (
         <Suspense fallback={<LoadingFallback />}>
@@ -143,7 +156,7 @@ function App() {
                 <Route path="/connect/:physicianId" element={<QRConnectPage />} />
 
                 {/* Protected Routes */}
-                <Route element={<ProtectedRoute />}>
+                <Route element={<ProtectedRoute />} errorElement={<RouteErrorBoundary />}>
                     <Route element={
                         <ClinicProvider>
                             <ManagerLayout />

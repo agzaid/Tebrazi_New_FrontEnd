@@ -82,6 +82,25 @@ function validateUpload(req, res, next) {
                 });
             }
         }
+
+        // 5. Magic bytes verification (prevents MIME type spoofing)
+        if (file.buffer) {
+            const header = file.buffer.slice(0, 8);
+            const hex = header.toString('hex').toLowerCase();
+            const mimeToMagic = {
+                'image/jpeg': ['ffd8ff'],
+                'image/png': ['89504e47'],
+                'image/gif': ['47494638'],
+                'image/webp': ['52494646'],  // RIFF header
+                'application/pdf': ['25504446'],  // %PDF
+            };
+            const expectedMagics = mimeToMagic[file.mimetype];
+            if (expectedMagics && !expectedMagics.some(m => hex.startsWith(m))) {
+                return res.status(415).json({
+                    error: `File content does not match declared type "${file.mimetype}". Possible file type spoofing.`
+                });
+            }
+        }
     }
 
     next();

@@ -11,6 +11,7 @@ import api from '../services/api';
 import toast from '../utils/toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 import VisitTemplatePicker from '../components/VisitTemplatePicker';
+import ConfirmModal from '../components/ConfirmModal';
 
 const STATUS_CONFIG = {
     IN_PROGRESS: { label: 'In Progress', color: '#f59e0b', icon: Clock },
@@ -68,6 +69,7 @@ const VisitsPage = () => {
     // External visits (patient self-documented)
     const [externalVisits, setExternalVisits] = useState([]);
     const [showExternal, setShowExternal] = useState(false);
+    const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
     const [extCreating, setExtCreating] = useState(false);
     const [editingExternalId, setEditingExternalId] = useState(null); // null = create, string = edit
     const [extForm, setExtForm] = useState({
@@ -1056,12 +1058,19 @@ const VisitsPage = () => {
                                     </div>
                                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
                                         <span style={{ fontSize: '0.7rem', fontWeight: '600', padding: '4px 10px', borderRadius: '12px', backgroundColor: 'rgba(14,165,233,0.1)', color: '#0ea5e9' }}>Self-documented</span>
-                                        <button onClick={async () => {
-                                            if (!window.confirm('Delete this external visit record?')) return;
-                                            try {
-                                                await api.delete(`/patients/external-visits/${ev.id}`);
-                                                setExternalVisits(prev => prev.filter(v => v.id !== ev.id));
-                                            } catch { setError('Failed to delete'); }
+                                        <button onClick={() => {
+                                            setConfirmModal({
+                                                isOpen: true,
+                                                title: 'Delete External Visit',
+                                                message: 'Delete this external visit record?',
+                                                onConfirm: async () => {
+                                                    setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                                                    try {
+                                                        await api.delete(`/patients/external-visits/${ev.id}`);
+                                                        setExternalVisits(prev => prev.filter(v => v.id !== ev.id));
+                                                    } catch { setError('Failed to delete'); }
+                                                }
+                                            });
                                         }} style={{ display: 'flex', alignItems: 'center', gap: 3, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(239,68,68,0.2)', background: 'none', color: '#ef4444', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer' }}>
                                             <Trash2 size={11} /> Delete
                                         </button>
@@ -1073,6 +1082,14 @@ const VisitsPage = () => {
                 </div>
             )}
             {/* Phase 4 — Template Picker Modal */}
+            <ConfirmModal
+                isOpen={confirmModal.isOpen}
+                title={confirmModal.title}
+                message={confirmModal.message}
+                confirmLabel="Delete"
+                onConfirm={confirmModal.onConfirm}
+                onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+            />
             <VisitTemplatePicker
                 isOpen={showTemplatePicker}
                 onClose={() => setShowTemplatePicker(false)}

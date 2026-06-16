@@ -358,6 +358,16 @@ async function checkDrugsViaFDAEvents(drugs) {
  */
 async function chat(options) {
     const { system, user, model, temperature, maxTokens, useCache = true, metadata = {} } = options;
+
+    // Validate prompt length to prevent cost abuse
+    const MAX_PROMPT_LENGTH = 50000; // ~12.5K tokens
+    if (user && user.length > MAX_PROMPT_LENGTH) {
+        throw new Error(`Prompt too long (${user.length} chars, max ${MAX_PROMPT_LENGTH})`);
+    }
+    if (system && system.length > MAX_PROMPT_LENGTH) {
+        throw new Error(`System prompt too long (${system.length} chars, max ${MAX_PROMPT_LENGTH})`);
+    }
+
     const start = Date.now();
     const inputHash = crypto.createHash('sha256').update(system + user).digest('hex');
 

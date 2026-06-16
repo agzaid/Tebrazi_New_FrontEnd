@@ -9,6 +9,7 @@ import {
 import api from '../services/api';
 import toast from '../utils/toast';
 import LoadingSpinner from '../components/LoadingSpinner';
+import ConfirmModal from '../components/ConfirmModal';
 
 /**
  * VisitInboxPage — Patient-only
@@ -41,6 +42,7 @@ const VisitInboxPage = () => {
     const [editingNoteId, setEditingNoteId] = useState(null);
     const [noteText, setNoteText] = useState('');
     const [savingNote, setSavingNote] = useState(false);
+    const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
 
     // PC3: Read/Unread tracking via localStorage
     const [readSet, setReadSet] = useState(() => {
@@ -152,14 +154,21 @@ const VisitInboxPage = () => {
     // Delete external visit
     const handleDeleteExternal = async (e, evId) => {
         e.stopPropagation();
-        if (!window.confirm('Delete this self-logged visit? This cannot be undone.')) return;
-        try {
-            await api.delete(`/patients/external-visits/${evId}`);
-            toast.success('Visit deleted');
-            fetchVisits();
-        } catch {
-            toast.error('Failed to delete visit');
-        }
+        setConfirmModal({
+            isOpen: true,
+            title: 'Delete Visit',
+            message: 'Delete this self-logged visit? This cannot be undone.',
+            onConfirm: async () => {
+                setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                try {
+                    await api.delete(`/patients/external-visits/${evId}`);
+                    toast.success('Visit deleted');
+                    fetchVisits();
+                } catch {
+                    toast.error('Failed to delete visit');
+                }
+            }
+        });
     };
 
     if (loading) return <LoadingSpinner message="Loading your visit inbox..." />;
@@ -525,14 +534,21 @@ const VisitInboxPage = () => {
                                     ) : (
                                         <>
                                             {!isPhysician && (
-                                                <button onClick={async (e) => {
+                                                <button onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (!window.confirm('Remove this visit from your inbox? You won\'t see it anymore.')) return;
-                                                    try {
-                                                        await api.delete(`/visits/${visit.id}/patient-dismiss`);
-                                                        toast.success('Visit removed from inbox');
-                                                        fetchVisits();
-                                                    } catch { toast.error('Failed to remove visit'); }
+                                                    setConfirmModal({
+                                                        isOpen: true,
+                                                        title: 'Remove Visit',
+                                                        message: 'Remove this visit from your inbox? You won\'t see it anymore.',
+                                                        onConfirm: async () => {
+                                                            setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                                                            try {
+                                                                await api.delete(`/visits/${visit.id}/patient-dismiss`);
+                                                                toast.success('Visit removed from inbox');
+                                                                fetchVisits();
+                                                            } catch { toast.error('Failed to remove visit'); }
+                                                        }
+                                                    });
                                                 }} style={{
                                                     display: 'flex', alignItems: 'center', gap: '4px',
                                                     padding: '4px 10px', borderRadius: '6px',
@@ -719,6 +735,14 @@ const VisitInboxPage = () => {
                     );
                 })}
             </div>
+            <ConfirmModal
+                isOpen={confirmModal.isOpen}
+                title={confirmModal.title}
+                message={confirmModal.message}
+                confirmLabel="Delete"
+                onConfirm={confirmModal.onConfirm}
+                onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+            />
         </div>
     );
 };
