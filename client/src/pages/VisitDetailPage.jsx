@@ -341,7 +341,7 @@ const VisitDetailPage = () => {
                     plan: soap.plan,
                     rawNotes,
                 },
-            });
+            }, { timeout: 90000 });
             setCdsSuggestions(res.data.suggestions || []);
             setCdsProvider(res.data.aiProvider || null);
             setDismissedCds([]);
@@ -355,7 +355,11 @@ const VisitDetailPage = () => {
                 }));
             } catch {}
         } catch (err) {
-            setError(err.response?.data?.error || 'Failed to get CDS suggestions');
+            if (err.code === 'ECONNABORTED') {
+                setError('Analysis timed out. Try again with simpler notes.');
+            } else {
+                setError(err.response?.data?.error || 'Failed to get CDS suggestions');
+            }
         } finally {
             setCdsLoading(false);
         }

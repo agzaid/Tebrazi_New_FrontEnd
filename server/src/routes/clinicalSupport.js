@@ -37,6 +37,7 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
     try {
         const { visitId, currentSoap } = req.body;
         const userId = req.user.id;
+        const startTime = Date.now();
 
         if (!visitId) {
             return res.status(400).json({ error: 'visitId is required' });
@@ -275,7 +276,10 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
             let evidenceSources = [];
             let validEvidenceUrls = new Set();
             try {
-                const evidence = await gatherEvidence(evidenceQuery);
+                logger.info(`[Razi CDS] Starting evidence gathering (${Date.now() - startTime}ms elapsed)`);
+                const evidencePromise = gatherEvidence(evidenceQuery);
+                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Evidence timeout')), 12000));
+                const evidence = await Promise.race([evidencePromise, timeoutPromise]);
                 const rawSources = [
                     ...evidence.pubmed,
                     ...evidence.fda,
@@ -307,6 +311,8 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
             } catch (evErr) {
                 logger.error({ err: evErr }, '[Razi CDS] Evidence gathering failed (non-blocking)');
             }
+
+            logger.info(`[Razi CDS] Starting AI call (${Date.now() - startTime}ms elapsed, evidence sources: ${evidenceSources.length})`);
 
             const result = await ai.chat({
                 system: `You are Razi — Tebrazi's clinical decision support agent. You analyze visit documentation and external medical evidence to generate patient-specific, actionable clinical suggestions.
@@ -352,6 +358,8 @@ Respond ONLY with a valid JSON array. No markdown fences, no explanation text, n
                 useCache: false,
                 metadata: { agent: 'razi_cds', visitId, userId },
             });
+
+            logger.info(`[Razi CDS] AI call complete (${Date.now() - startTime}ms total)`);
 
             // ── Parse AI response ──
             let suggestions = [];
