@@ -70,11 +70,6 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 const recordedType = mimeType || 'audio/webm';
                 const blob = new Blob(chunksRef.current, { type: recordedType });
 
-                if (blob.size < 1000) {
-                    setError('Recording too short or empty. Please try again and speak clearly.');
-                    return;
-                }
-
                 setProcessing(true);
 
                 try {
@@ -125,6 +120,10 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
 
     const stopRecording = useCallback(() => {
         if (mediaRecorderRef.current && recording) {
+            if (duration < 2) {
+                setError('Please record for at least 2 seconds.');
+                return;
+            }
             try {
                 if (mediaRecorderRef.current.state === 'recording') {
                     mediaRecorderRef.current.stop();
@@ -132,7 +131,7 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
             } catch { /* already stopped */ }
             setRecording(false);
         }
-    }, [recording]);
+    }, [recording, duration]);
 
     const formatDuration = (s) => {
         const m = Math.floor(s / 60);
