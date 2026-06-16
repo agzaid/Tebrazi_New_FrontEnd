@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Tebrazi Mic Test</title>
+    <style>
+        body { background: #1a1a2e; color: #e0e0e0; font-family: system-ui; display: flex; flex-direction: column; align-items: center; padding: 40px; }
+        h1 { color: #E0AA3E; }
+        .meter { width: 300px; height: 30px; background: #333; border-radius: 15px; overflow: hidden; margin: 20px 0; }
+        .level { height: 100%; background: linear-gradient(90deg, #22c55e, #E0AA3E, #ef4444); border-radius: 15px; transition: width 0.1s; }
+        button { padding: 12px 30px; border-radius: 10px; border: none; font-size: 1rem; font-weight: 700; cursor: pointer; margin: 10px; }
+        .start { background: #E0AA3E; color: #000; }
+        .stop { background: #ef4444; color: #fff; }
+        .play { background: #22c55e; color: #000; }
+        #status { font-size: 1.2rem; margin: 10px 0; }
+        #details { font-size: 0.8rem; color: #888; white-space: pre-wrap; max-width: 500px; }
+    </style>
+</head>
+<body>
+    <h1>🎤 Tebrazi Microphone Test</h1>
+    <p>This tests if your browser can capture audio from your microphone.</p>
+    
+    <div class="meter"><div class="level" id="levelBar" style="width: 0%"></div></div>
+    <div id="status">Click "Start Test" to begin</div>
+    <div id="levelNum" style="font-size: 2rem; font-weight: 700;">--</div>
+    
+    <div>
+        <button class="start" onclick="startTest()">🎤 Start Test</button>
+        <button class="stop" onclick="stopTest()">⬛ Stop</button>
+        <button class="play" onclick="playRecording()" id="playBtn" disabled>▶ Play Recording</button>
+    </div>
+    
+    <div id="details"></div>
+
+    <script>
+        let stream, audioCtx, analyser, recorder, chunks = [], levelTimer;
+        const log = (msg) => { document.getElementById('details').textContent += msg + '\n'; };
+
+        async function startTest() {
+            document.getElementById('details').textContent = '';
+            chunks = [];
+            try {
+                log('Requesting microphone access...');
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } 
+                });
+                
+                const tracks = stream.getAudioTracks();
+                log(`✅ Got ${tracks.length} audio track(s)`);
+                log(`   Label: ${tracks[0].label}`);
+                log(`   Enabled: ${tracks[0].enabled}`);
+                log(`   Muted: ${tracks[0].muted}`);
+                log(`   Settings: ${JSON.stringify(tracks[0].getSettings(), null, 2)}`);
+                
+                // Audio level monitoring
+                audioCtx = new AudioContext();
+                const source = audioCtx.createMediaStreamSource(stream);
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                source.connect(analyser);
+                const dataArray = new Uint8Array(analyser.frequencyBinCount);
+                
+                let maxLevel = 0;
+                levelTimer = setInterval(() => {
+                    analyser.getByteFrequencyData(dataArray);
+                    const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+                    const level = Math.min(100, Math.round(avg * 1.5));
+                    document.getElementById('levelBar').style.width = level + '%';
+                    document.getElementById('levelNum').textContent = level;
+                    if (level > maxLevel) maxLevel = level;
+                    document.getElementById('status').textContent = level > 15 
+                        ? `✅ Mic is working! Level: ${level}%` 
+                        : `❌ No audio detected (level: ${level}%). Speak into your mic!`;
+                    document.getElementById('status').style.color = level > 15 ? '#22c55e' : '#ef4444';
+                }, 100);
+                
+                // Also record for playback
+                const mimeTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', ''];
+                const mimeType = mimeTypes.find(t => !t || MediaRecorder.isTypeSupported(t));
+                log(`   MimeType: ${mimeType || 'browser default'}`);
+                
+                recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+                recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+                recorder.onstop = () => {
+                    const blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+                    log(`\n📦 Recording complete: ${(blob.size / 1024).toFixed(1)} KB`);
+                    log(`   Max audio level: ${maxLevel}`);
+                    log(`   Chunks: ${chunks.length}`);
+                    if (maxLevel < 5) {
+                        log('⚠️  WARNING: No audio was detected! Your mic may be muted or wrong device selected.');
+                    }
+                    document.getElementById('playBtn').disabled = false;
+                    document.getElementById('playBtn').onclick = () => {
+                        const url = URL.createObjectURL(blob);
+                        new Audio(url).play();
+                    };
+                };
+                recorder.start();
+                log('\n🔴 Recording... Speak now!');
+                
+            } catch (err) {
+                log(`❌ Error: ${err.name}: ${err.message}`);
+                document.getElementById('status').textContent = `Error: ${err.message}`;
+                document.getElementById('status').style.color = '#ef4444';
+            }
+        }
+        
+        function stopTest() {
+            if (levelTimer) clearInterval(levelTimer);
+            if (recorder && recorder.state === 'recording') recorder.stop();
+            if (stream) stream.getTracks().forEach(t => t.stop());
+            if (audioCtx) audioCtx.close();
+            document.getElementById('levelBar').style.width = '0%';
+            document.getElementById('levelNum').textContent = '--';
+        }
+        
+        function playRecording() {
+            // handled in onstop
+        }
+    </script>
+</body>
+</html>
