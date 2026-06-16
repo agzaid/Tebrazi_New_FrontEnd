@@ -425,22 +425,28 @@ router.get('/:id', async (req, res) => {
 
 router.put('/:id/like', async (req, res) => {
     try {
-        const article = await prisma.newsArticle.findUnique({ where: { id: req.params.id } });
-        if (!article) return res.status(404).json({ error: 'Not found' });
+        // Use serializable transaction to prevent race conditions
+        const result = await prisma.$transaction(async (tx) => {
+            const article = await tx.newsArticle.findUnique({ where: { id: req.params.id } });
+            if (!article) return null;
 
-        const likesArr = Array.isArray(article.likes) ? article.likes : [];
-        const userId = req.user.id;
+            const likesArr = Array.isArray(article.likes) ? article.likes : [];
+            const userId = req.user.id;
 
-        const newLikes = likesArr.includes(userId)
-            ? likesArr.filter(id => id !== userId) // unlike
-            : [...likesArr, userId]; // like
+            const newLikes = likesArr.includes(userId)
+                ? likesArr.filter(id => id !== userId)
+                : [...likesArr, userId];
 
-        await prisma.newsArticle.update({
-            where: { id: req.params.id },
-            data: { likes: newLikes }
-        });
+            await tx.newsArticle.update({
+                where: { id: req.params.id },
+                data: { likes: newLikes }
+            });
 
-        return res.json({ likeCount: newLikes.length, isLiked: newLikes.includes(userId) });
+            return { likeCount: newLikes.length, isLiked: newLikes.includes(userId) };
+        }, { isolationLevel: 'Serializable' });
+
+        if (!result) return res.status(404).json({ error: 'Not found' });
+        return res.json(result);
     } catch (error) {
         return res.status(500).json({ error: 'Failed' });
     }
@@ -452,22 +458,28 @@ router.put('/:id/like', async (req, res) => {
 
 router.put('/:id/bookmark', async (req, res) => {
     try {
-        const article = await prisma.newsArticle.findUnique({ where: { id: req.params.id } });
-        if (!article) return res.status(404).json({ error: 'Not found' });
+        // Use serializable transaction to prevent race conditions
+        const result = await prisma.$transaction(async (tx) => {
+            const article = await tx.newsArticle.findUnique({ where: { id: req.params.id } });
+            if (!article) return null;
 
-        const bookmarksArr = Array.isArray(article.bookmarks) ? article.bookmarks : [];
-        const userId = req.user.id;
+            const bookmarksArr = Array.isArray(article.bookmarks) ? article.bookmarks : [];
+            const userId = req.user.id;
 
-        const newBookmarks = bookmarksArr.includes(userId)
-            ? bookmarksArr.filter(id => id !== userId)
-            : [...bookmarksArr, userId];
+            const newBookmarks = bookmarksArr.includes(userId)
+                ? bookmarksArr.filter(id => id !== userId)
+                : [...bookmarksArr, userId];
 
-        await prisma.newsArticle.update({
-            where: { id: req.params.id },
-            data: { bookmarks: newBookmarks }
-        });
+            await tx.newsArticle.update({
+                where: { id: req.params.id },
+                data: { bookmarks: newBookmarks }
+            });
 
-        return res.json({ isBookmarked: newBookmarks.includes(userId) });
+            return { isBookmarked: newBookmarks.includes(userId) };
+        }, { isolationLevel: 'Serializable' });
+
+        if (!result) return res.status(404).json({ error: 'Not found' });
+        return res.json(result);
     } catch (error) {
         return res.status(500).json({ error: 'Failed' });
     }

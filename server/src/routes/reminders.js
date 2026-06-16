@@ -65,22 +65,19 @@ router.get('/', async (req, res) => {
             orderBy: { remindAt: 'asc' }
         });
 
-        // Enrich with names
-        const enriched = await Promise.all(reminders.map(async (r) => {
-            const forUser = await prisma.user.findUnique({
-                where: { id: r.userId },
-                select: { displayName: true }
-            });
-            const byUser = r.createdById !== r.userId
-                ? await prisma.user.findUnique({ where: { id: r.createdById }, select: { displayName: true } })
-                : null;
-            return {
-                ...r,
-                forName: forUser?.displayName || 'Unknown',
-                createdByName: byUser?.displayName || null,
-                isOverdue: r.status === 'ACTIVE' && new Date(r.remindAt) < new Date(),
-                isMine: r.userId === effectiveUserId
-            };
+        // Batch-fetch user names (avoid N+1)
+        const allUserIds = [...new Set(reminders.flatMap(r => [r.userId, r.createdById]).filter(Boolean))];
+        const users = allUserIds.length > 0
+            ? await prisma.user.findMany({ where: { id: { in: allUserIds } }, select: { id: true, displayName: true } })
+            : [];
+        const userMap = Object.fromEntries(users.map(u => [u.id, u.displayName]));
+
+        const enriched = reminders.map(r => ({
+            ...r,
+            forName: userMap[r.userId] || 'Unknown',
+            createdByName: r.createdById !== r.userId ? (userMap[r.createdById] || null) : null,
+            isOverdue: r.status === 'ACTIVE' && new Date(r.remindAt) < new Date(),
+            isMine: r.userId === effectiveUserId
         }));
 
         // Auto-populate FOLLOW_UP from visits with followUpDate

@@ -52,8 +52,11 @@ router.post('/', async (req, res) => {
 // POST /api/clubs/:id/join
 router.post('/:id/join', async (req, res) => {
   try {
-    await prisma.clubMembership.create({ data: { clubId: req.params.id, userId: req.user.id } });
-    await prisma.specialtyClub.update({ where: { id: req.params.id }, data: { memberCount: { increment: 1 } } });
+    // Use transaction to keep membership + count in sync
+    await prisma.$transaction(async (tx) => {
+      await tx.clubMembership.create({ data: { clubId: req.params.id, userId: req.user.id } });
+      await tx.specialtyClub.update({ where: { id: req.params.id }, data: { memberCount: { increment: 1 } } });
+    });
     return res.json({ success: true });
   } catch (error) {
     if (error.code === 'P2002') return res.status(409).json({ error: 'Already a member' });
@@ -64,8 +67,13 @@ router.post('/:id/join', async (req, res) => {
 // DELETE /api/clubs/:id/leave
 router.delete('/:id/leave', async (req, res) => {
   try {
-    await prisma.clubMembership.deleteMany({ where: { clubId: req.params.id, userId: req.user.id } });
-    await prisma.specialtyClub.update({ where: { id: req.params.id }, data: { memberCount: { decrement: 1 } } });
+    // Use transaction to keep membership + count in sync
+    await prisma.$transaction(async (tx) => {
+      const deleted = await tx.clubMembership.deleteMany({ where: { clubId: req.params.id, userId: req.user.id } });
+      if (deleted.count > 0) {
+        await tx.specialtyClub.update({ where: { id: req.params.id }, data: { memberCount: { decrement: 1 } } });
+      }
+    });
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to leave club' });
@@ -200,23 +208,30 @@ router.post('/posts/:postId/comments', async (req, res) => {
 // POST /api/clubs/posts/:postId/like — toggle like
 router.post('/posts/:postId/like', async (req, res) => {
   try {
-    const post = await prisma.clubPost.findUnique({ where: { id: req.params.postId } });
-    if (!post) return res.status(404).json({ error: 'Post not found' });
+    // Use serializable transaction to prevent race conditions with concurrent likes
+    const result = await prisma.$transaction(async (tx) => {
+      const post = await tx.clubPost.findUnique({ where: { id: req.params.postId } });
+      if (!post) return null;
 
-    const likes = Array.isArray(post.likes) ? [...post.likes] : [];
-    const idx = likes.indexOf(req.user.id);
-    if (idx > -1) {
-      likes.splice(idx, 1); // unlike
-    } else {
-      likes.push(req.user.id); // like
-    }
+      const likes = Array.isArray(post.likes) ? [...post.likes] : [];
+      const userId = req.user.id;
+      const idx = likes.indexOf(userId);
+      if (idx > -1) {
+        likes.splice(idx, 1); // unlike
+      } else {
+        likes.push(userId); // like
+      }
 
-    await prisma.clubPost.update({
-      where: { id: req.params.postId },
-      data: { likes }
-    });
+      await tx.clubPost.update({
+        where: { id: req.params.postId },
+        data: { likes }
+      });
 
-    return res.json({ liked: idx === -1, likeCount: likes.length });
+      return { liked: idx === -1, likeCount: likes.length };
+    }, { isolationLevel: 'Serializable' });
+
+    if (!result) return res.status(404).json({ error: 'Post not found' });
+    return res.json(result);
   } catch (error) {
     logger.error({ err: error }, '[Clubs] Toggle like');
     return res.status(500).json({ error: 'Failed to toggle like' });

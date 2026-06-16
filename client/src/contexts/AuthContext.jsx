@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 
 const AuthContext = createContext(null);
 
@@ -51,17 +51,17 @@ export function AuthProvider({ children }) {
         return () => window.removeEventListener('storage', handler);
     }, []);
 
-    const isAuthenticated = !!user && !!token;
-    const isPhysician = user?.userType === 'PHYSICIAN';
-    const isPatient = user?.userType === 'PATIENT';
-    const isAdmin = user?.role === 'ADMIN';
+    const contextValue = useMemo(() => ({
+        user, token, login, logout, updateUser,
+        isAuthenticated: !!user && !!token,
+        isPhysician: user?.userType === 'PHYSICIAN',
+        isPatient: user?.userType === 'PATIENT',
+        isAdmin: user?.role === 'ADMIN',
+        userId: user?.id
+    }), [user, token, login, logout, updateUser]);
 
     return (
-        <AuthContext.Provider value={{
-            user, token, login, logout, updateUser,
-            isAuthenticated, isPhysician, isPatient, isAdmin,
-            userId: user?.id
-        }}>
+        <AuthContext.Provider value={contextValue}>
             {children}
         </AuthContext.Provider>
     );

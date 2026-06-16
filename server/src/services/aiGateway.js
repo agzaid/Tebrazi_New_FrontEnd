@@ -20,9 +20,10 @@ const COST_TABLE = {
     'whisper-1':         { perMinute: 0.006 },
 };
 
-// ── In-memory cache ──
+// ── LRU Cache with periodic sweep ──
 const cache = new Map();
 const CACHE_TTL = parseInt(process.env.AI_CACHE_TTL_MS) || 3600000;
+const CACHE_MAX_SIZE = 200;
 
 function getCacheKey(prompt) {
     return crypto.createHash('sha256').update(JSON.stringify(prompt)).digest('hex');
@@ -32,16 +33,48 @@ function getFromCache(key) {
     const entry = cache.get(key);
     if (!entry) return null;
     if (Date.now() - entry.ts > CACHE_TTL) { cache.delete(key); return null; }
+    // LRU: move to end (most recently used)
+    cache.delete(key);
+    cache.set(key, entry);
     return entry.data;
 }
 
 function setCache(key, data) {
+    // If key exists, delete first to maintain LRU order
+    if (cache.has(key)) cache.delete(key);
     cache.set(key, { data, ts: Date.now() });
-    // Prune cache if too large (>500 entries)
-    if (cache.size > 500) {
+    // Evict oldest entries if over max size
+    while (cache.size > CACHE_MAX_SIZE) {
         const oldest = cache.keys().next().value;
         cache.delete(oldest);
     }
+}
+
+// Periodic cache sweep — remove expired entries every 5 minutes
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of cache) {
+        if (now - entry.ts > CACHE_TTL) cache.delete(key);
+    }
+}, 5 * 60 * 1000).unref();
+
+// ── Singleton AI SDK clients (reuse HTTP connections) ──
+let _openaiClient = null;
+function getOpenAIClient() {
+    if (!_openaiClient) {
+        const OpenAI = require('openai');
+        _openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    }
+    return _openaiClient;
+}
+
+let _geminiClient = null;
+function getGeminiClient() {
+    if (!_geminiClient) {
+        const { GoogleGenerativeAI } = require('@google/generative-ai');
+        _geminiClient = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    }
+    return _geminiClient;
 }
 
 // ── Audit Logger ──
@@ -60,8 +93,7 @@ async function logAudit({ agent, provider, model, userId, inputHash, tokensUsed,
 // ══════════════════════════════════════════════════════════════
 
 async function chatOpenAI({ system, user, model, temperature, maxTokens }) {
-    const OpenAI = require('openai');
-    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const client = getOpenAIClient();
     const mdl = model || process.env.OPENAI_MODEL || 'gpt-4o';
 
     const completion = await client.chat.completions.create({
@@ -72,7 +104,7 @@ async function chatOpenAI({ system, user, model, temperature, maxTokens }) {
         ],
         temperature: temperature ?? 0.3,
         max_tokens: maxTokens || 2000,
-    });
+    }, { timeout: 30000 });
 
     const choice = completion.choices?.[0];
     const usage = completion.usage || {};
@@ -91,8 +123,7 @@ async function chatOpenAI({ system, user, model, temperature, maxTokens }) {
 }
 
 async function transcribeOpenAI({ audio, language }) {
-    const OpenAI = require('openai');
-    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const client = getOpenAIClient();
     const fs = require('fs');
     const path = require('path');
     const os = require('os');
@@ -115,7 +146,7 @@ async function transcribeOpenAI({ audio, language }) {
             whisperOptions.language = language;
         }
 
-        const transcription = await client.audio.transcriptions.create(whisperOptions);
+        const transcription = await client.audio.transcriptions.create(whisperOptions, { timeout: 60000 });
 
         const durationMin = (transcription.duration || 0) / 60;
         const cost = durationMin * (COST_TABLE['whisper-1']?.perMinute || 0.006);
@@ -138,8 +169,7 @@ async function transcribeOpenAI({ audio, language }) {
 // ══════════════════════════════════════════════════════════════
 
 async function chatGemini({ system, user, model, temperature, maxTokens }) {
-    const { GoogleGenerativeAI } = require('@google/generative-ai');
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const genAI = getGeminiClient();
     const mdl = model || process.env.GEMINI_MODEL || 'gemini-2.0-flash';
 
     const genModel = genAI.getGenerativeModel({
@@ -147,13 +177,16 @@ async function chatGemini({ system, user, model, temperature, maxTokens }) {
         systemInstruction: system,
     });
 
-    const result = await genModel.generateContent({
-        contents: [{ role: 'user', parts: [{ text: user }] }],
-        generationConfig: {
-            temperature: temperature ?? 0.3,
-            maxOutputTokens: maxTokens || 2000,
-        },
-    });
+    const result = await Promise.race([
+        genModel.generateContent({
+            contents: [{ role: 'user', parts: [{ text: user }] }],
+            generationConfig: {
+                temperature: temperature ?? 0.3,
+                maxOutputTokens: maxTokens || 2000,
+            },
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Gemini timeout after 30s')), 30000))
+    ]);
 
     const response = result.response;
     const text = response.text() || '';
@@ -181,25 +214,32 @@ async function chatMicroMind({ system, user }) {
     // IMPORTANT: Only send the user question to MicroMind, NOT the system prompt.
     // The system prompt may contain patient health records (PHI) that should not
     // be sent to external chatflow APIs without proper data handling agreements.
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${process.env.AI_API_KEY}`,
-        },
-        body: JSON.stringify({ question: user }),
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${process.env.AI_API_KEY}`,
+            },
+            body: JSON.stringify({ question: user }),
+            signal: controller.signal,
+        });
 
-    if (!response.ok) throw new Error(`MicroMind API error: ${response.status}`);
-    const data = await response.json();
+        if (!response.ok) throw new Error(`MicroMind API error: ${response.status}`);
+        const data = await response.json();
 
-    return {
-        text: data.text || '',
-        provider: 'micromind',
-        model: 'micromind-agent',
-        tokensUsed: null,
-        costUsd: null,
-    };
+        return {
+            text: data.text || '',
+            provider: 'micromind',
+            model: 'micromind-agent',
+            tokensUsed: null,
+            costUsd: null,
+        };
+    } finally {
+        clearTimeout(timeoutId);
+    }
 }
 
 // ══════════════════════════════════════════════════════════════

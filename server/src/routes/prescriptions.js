@@ -65,14 +65,17 @@ router.get('/', async (req, res) => {
             orderBy: { createdAt: 'desc' }
         });
 
-        // Enrich with patient name for physicians
+        // Batch-fetch patient names for physicians (avoid N+1)
         if (userType === 'PHYSICIAN') {
-            const enriched = await Promise.all(prescriptions.map(async (rx) => {
-                const patient = await prisma.user.findUnique({
-                    where: { id: rx.visit.patientUserId },
-                    select: { displayName: true }
-                });
-                return { ...rx, patientName: patient?.displayName };
+            const patientIds = [...new Set(prescriptions.map(rx => rx.visit.patientUserId).filter(Boolean))];
+            const patients = patientIds.length > 0
+                ? await prisma.user.findMany({ where: { id: { in: patientIds } }, select: { id: true, displayName: true } })
+                : [];
+            const patientMap = Object.fromEntries(patients.map(p => [p.id, p.displayName]));
+
+            const enriched = prescriptions.map(rx => ({
+                ...rx,
+                patientName: patientMap[rx.visit.patientUserId] || undefined,
             }));
             return res.json(enriched);
         }

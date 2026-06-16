@@ -52,20 +52,26 @@ router.get('/', async (req, res) => {
             orderBy: { createdAt: 'desc' }
         });
 
-        // Enrich with patient name and appointment data
-        const enriched = await Promise.all(sessions.map(async (s) => {
-            const patient = await prisma.user.findUnique({
-                where: { id: s.patientUserId },
-                select: { displayName: true }
-            });
-            let appointment = null;
-            if (s.appointmentId) {
-                appointment = await prisma.appointment.findUnique({
-                    where: { id: s.appointmentId },
-                    select: { appointmentDate: true, startTime: true, reason: true }
-                });
-            }
-            return { ...s, patientName: patient?.displayName, appointment };
+        // Batch-fetch patient names and appointments (avoid N+1)
+        const patientIds = [...new Set(sessions.map(s => s.patientUserId).filter(Boolean))];
+        const appointmentIds = [...new Set(sessions.map(s => s.appointmentId).filter(Boolean))];
+
+        const [patients, appointments] = await Promise.all([
+            patientIds.length > 0
+                ? prisma.user.findMany({ where: { id: { in: patientIds } }, select: { id: true, displayName: true } })
+                : [],
+            appointmentIds.length > 0
+                ? prisma.appointment.findMany({ where: { id: { in: appointmentIds } }, select: { id: true, appointmentDate: true, startTime: true, reason: true } })
+                : []
+        ]);
+
+        const patientMap = Object.fromEntries(patients.map(p => [p.id, p.displayName]));
+        const apptMap = Object.fromEntries(appointments.map(a => [a.id, { appointmentDate: a.appointmentDate, startTime: a.startTime, reason: a.reason }]));
+
+        const enriched = sessions.map(s => ({
+            ...s,
+            patientName: patientMap[s.patientUserId] || undefined,
+            appointment: s.appointmentId ? (apptMap[s.appointmentId] || null) : null,
         }));
 
         return res.json(enriched);

@@ -18,10 +18,18 @@ const logger = require('../lib/logger');
 router.use(authCheck);
 
 // Helper: generate invoice number (accepts prisma client for transaction safety)
+// Uses findFirst(orderBy desc) instead of count() to prevent duplicate numbers
 const generateInvoiceNumber = async (prismaClient = prisma) => {
-    const count = await prismaClient.invoice.count();
-    const num = (count + 1).toString().padStart(6, '0');
-    return `TBR-INV-${num}`;
+    const latest = await prismaClient.invoice.findFirst({
+        orderBy: { createdAt: 'desc' },
+        select: { invoiceNumber: true },
+    });
+    let nextNum = 1;
+    if (latest?.invoiceNumber) {
+        const match = latest.invoiceNumber.match(/(\d+)$/);
+        if (match) nextNum = parseInt(match[1], 10) + 1;
+    }
+    return `TBR-INV-${nextNum.toString().padStart(6, '0')}`;
 };
 
 // ============================================================================
@@ -60,21 +68,26 @@ router.get('/', async (req, res) => {
             orderBy: { createdAt: 'desc' }
         });
 
-        // Enrich with patient name
-        const enriched = await Promise.all(payments.map(async (p) => {
-            let patientName = null;
-            if (p.patientUserId.startsWith('cp_')) {
-                const cpId = p.patientUserId.replace('cp_', '');
-                const cp = await prisma.clinicPatient.findUnique({ where: { id: cpId }, select: { name: true } });
-                patientName = cp?.name || 'Patient File';
-            } else {
-                const patient = await prisma.user.findUnique({
-                    where: { id: p.patientUserId },
-                    select: { displayName: true }
-                });
-                patientName = patient?.displayName;
-            }
-            return { ...p, patientName };
+        // Batch-fetch patient names (avoid N+1)
+        const cpIds = [...new Set(payments.filter(p => p.patientUserId?.startsWith('cp_')).map(p => p.patientUserId.replace('cp_', '')))];
+        const userIds = [...new Set(payments.filter(p => p.patientUserId && !p.patientUserId.startsWith('cp_')).map(p => p.patientUserId))];
+
+        const [clinicPatients, users] = await Promise.all([
+            cpIds.length > 0
+                ? prisma.clinicPatient.findMany({ where: { id: { in: cpIds } }, select: { id: true, name: true } })
+                : [],
+            userIds.length > 0
+                ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true } })
+                : []
+        ]);
+
+        const cpMap = Object.fromEntries(clinicPatients.map(cp => [`cp_${cp.id}`, cp.name || 'Patient File']));
+        const userMap = Object.fromEntries(users.map(u => [u.id, u.displayName]));
+        const patientMap = { ...cpMap, ...userMap };
+
+        const enriched = payments.map(p => ({
+            ...p,
+            patientName: patientMap[p.patientUserId] || 'Unknown Patient',
         }));
 
         return res.json(enriched);

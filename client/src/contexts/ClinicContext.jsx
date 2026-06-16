@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../services/api';
 
 const ClinicContext = createContext(null);
@@ -47,22 +47,24 @@ export const ClinicProvider = ({ children }) => {
 
     useEffect(() => { fetchClinics(); }, [fetchClinics]);
 
-    const switchClinic = (clinicId) => {
+    const switchClinic = useCallback((clinicId) => {
         setActiveClinicId(clinicId);
         localStorage.setItem('activeClinicId', clinicId);
-    };
+    }, []);
 
     const activeClinic = clinics.find(c => c.id === activeClinicId) || null;
 
+    const contextValue = useMemo(() => ({
+        clinics,
+        activeClinicId,
+        activeClinic,
+        switchClinic,
+        refreshClinics: fetchClinics,
+        loading
+    }), [clinics, activeClinicId, activeClinic, switchClinic, fetchClinics, loading]);
+
     return (
-        <ClinicContext.Provider value={{
-            clinics,
-            activeClinicId,
-            activeClinic,
-            switchClinic,
-            refreshClinics: fetchClinics,
-            loading
-        }}>
+        <ClinicContext.Provider value={contextValue}>
             {children}
         </ClinicContext.Provider>
     );

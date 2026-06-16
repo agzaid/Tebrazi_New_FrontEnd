@@ -9,7 +9,7 @@
  *   const { activeContext, contexts, switchContext, isClinicMode, isPersonalMode, permissions } = useUserContext();
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../services/api';
 
 const UserContextCtx = createContext(null);
@@ -112,7 +112,7 @@ export const UserContextProvider = ({ children }) => {
         }
     }, [activeContext]);
 
-    const value = {
+    const value = useMemo(() => ({
         // State
         contexts,
         activeContext,
@@ -132,7 +132,7 @@ export const UserContextProvider = ({ children }) => {
         switchContext,
         resetContext,
         refreshContexts: fetchContexts,
-    };
+    }), [contexts, activeContext, loading, hasClinicAccess, switchContext, resetContext, fetchContexts]);
 
     return (
         <UserContextCtx.Provider value={value}>

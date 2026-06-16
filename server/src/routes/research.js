@@ -44,13 +44,16 @@ router.get('/search', async (req, res) => {
       take: parseInt(limit) || 20
     });
 
-    // Enrich with patient names
-    const enriched = await Promise.all(visits.map(async (v) => {
-      const patient = await prisma.user.findUnique({
-        where: { id: v.patientUserId },
-        select: { displayName: true }
-      });
-      return { ...v, patientName: patient?.displayName };
+    // Batch-fetch patient names (avoid N+1)
+    const patientIds = [...new Set(visits.map(v => v.patientUserId).filter(Boolean))];
+    const patients = patientIds.length > 0
+      ? await prisma.user.findMany({ where: { id: { in: patientIds } }, select: { id: true, displayName: true } })
+      : [];
+    const patientMap = Object.fromEntries(patients.map(p => [p.id, p.displayName]));
+
+    const enriched = visits.map(v => ({
+      ...v,
+      patientName: patientMap[v.patientUserId] || undefined,
     }));
 
     return res.json({ query: q, count: enriched.length, results: enriched });
@@ -73,22 +76,22 @@ router.post('/export', async (req, res) => {
       where: { id: { in: visitIds }, physicianId: physician.id }
     });
 
-    // Enrich with patient names then anonymize
-    const enriched = await Promise.all(visits.map(async (v) => {
-      const patient = await prisma.user.findUnique({
-        where: { id: v.patientUserId },
-        select: { displayName: true }
-      });
-      return {
-        visitDate: v.visitDate,
-        patientName: patient?.displayName || 'Unknown',
-        chiefComplaint: v.chiefComplaint,
-        subjective: v.subjective,
-        objective: v.objective,
-        assessment: v.assessment,
-        plan: v.plan,
-        diagnosis: v.diagnosis?.join('; ')
-      };
+    // Batch-fetch patient names then anonymize (avoid N+1)
+    const patientIds = [...new Set(visits.map(v => v.patientUserId).filter(Boolean))];
+    const patients = patientIds.length > 0
+      ? await prisma.user.findMany({ where: { id: { in: patientIds } }, select: { id: true, displayName: true } })
+      : [];
+    const patientMap = Object.fromEntries(patients.map(p => [p.id, p.displayName]));
+
+    const enriched = visits.map(v => ({
+      visitDate: v.visitDate,
+      patientName: patientMap[v.patientUserId] || 'Unknown',
+      chiefComplaint: v.chiefComplaint,
+      subjective: v.subjective,
+      objective: v.objective,
+      assessment: v.assessment,
+      plan: v.plan,
+      diagnosis: v.diagnosis?.join('; ')
     }));
 
     const anonymized = anonymizePatientData(enriched);
