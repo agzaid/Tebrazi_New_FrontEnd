@@ -90,9 +90,32 @@ const VisitDetailPage = () => {
     const [feedbackSaved, setFeedbackSaved] = useState(false);
 
     // Phase 3 — Clinical Decision Support
-    const [cdsSuggestions, setCdsSuggestions] = useState([]);
+    const [cdsSuggestions, setCdsSuggestions] = useState(() => {
+        try {
+            const cached = localStorage.getItem(`tebrazi_cds_${id}`);
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                // Only use cache if less than 1 hour old
+                if (parsed.savedAt && (Date.now() - new Date(parsed.savedAt).getTime()) < 3600000) {
+                    return parsed.suggestions || [];
+                }
+            }
+        } catch {}
+        return [];
+    });
     const [cdsLoading, setCdsLoading] = useState(false);
-    const [cdsProvider, setCdsProvider] = useState(null);
+    const [cdsProvider, setCdsProvider] = useState(() => {
+        try {
+            const cached = localStorage.getItem(`tebrazi_cds_${id}`);
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                if (parsed.savedAt && (Date.now() - new Date(parsed.savedAt).getTime()) < 3600000) {
+                    return parsed.provider || null;
+                }
+            }
+        } catch {}
+        return null;
+    });
     const [cdsExpanded, setCdsExpanded] = useState(true);
     const [dismissedCds, setDismissedCds] = useState([]);
 
@@ -308,11 +331,29 @@ const VisitDetailPage = () => {
         setCdsLoading(true);
         setCdsProvider(null);
         try {
-            const res = await api.post('/clinical-support/suggestions', { visitId: id });
+            const res = await api.post('/clinical-support/suggestions', {
+                visitId: id,
+                currentSoap: {
+                    chiefComplaint,
+                    subjective: soap.subjective,
+                    objective: soap.objective,
+                    assessment: soap.assessment,
+                    plan: soap.plan,
+                    rawNotes,
+                },
+            });
             setCdsSuggestions(res.data.suggestions || []);
             setCdsProvider(res.data.aiProvider || null);
             setDismissedCds([]);
             setCdsExpanded(true);
+            // G6: Persist suggestions so they survive page refresh
+            try {
+                localStorage.setItem(`tebrazi_cds_${id}`, JSON.stringify({
+                    suggestions: res.data.suggestions || [],
+                    provider: res.data.aiProvider || null,
+                    savedAt: new Date().toISOString(),
+                }));
+            } catch {}
         } catch (err) {
             setError(err.response?.data?.error || 'Failed to get CDS suggestions');
         } finally {

@@ -35,7 +35,7 @@ router.use(authCheck);
  */
 router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
     try {
-        const { visitId } = req.body;
+        const { visitId, currentSoap } = req.body;
         const userId = req.user.id;
 
         if (!visitId) {
@@ -43,7 +43,11 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
         }
 
         // ── Verify physician ownership ──
-        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        // G3: Include physician specialty for specialty-aware suggestions
+        const physician = await prisma.physicianProfile.findUnique({
+            where: { userId },
+            select: { id: true, specialty: true },
+        });
         if (!physician) {
             return res.status(403).json({ error: 'Only physicians can request CDS suggestions' });
         }
@@ -68,9 +72,51 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
             return res.status(403).json({ error: 'Not your visit' });
         }
 
+        // G1: Previous visit history for pattern recognition
+        let visitHistory = '';
+        try {
+            const prevVisits = await prisma.visit.findMany({
+                where: {
+                    id: { not: visitId },
+                    ...(visit.patientUserId ? { patientUserId: visit.patientUserId } : {}),
+                    ...(visit.subprofileId ? { subprofileId: visit.subprofileId } : {}),
+                },
+                orderBy: { visitDate: 'desc' },
+                take: 5,
+                select: {
+                    visitDate: true,
+                    chiefComplaint: true,
+                    assessment: true,
+                    plan: true,
+                    diagnosisCodes: true,
+                    prescriptions: {
+                        select: { medications: true },
+                        take: 3,
+                    },
+                },
+            });
+            if (prevVisits.length > 0) {
+                visitHistory = prevVisits.map((pv, i) => {
+                    const parts = [
+                        `Visit ${i + 1} (${new Date(pv.visitDate).toLocaleDateString()})`,
+                        pv.chiefComplaint ? `  Complaint: ${pv.chiefComplaint}` : null,
+                        pv.assessment ? `  Assessment: ${pv.assessment.substring(0, 200)}` : null,
+                        pv.plan ? `  Plan: ${pv.plan.substring(0, 200)}` : null,
+                        Array.isArray(pv.diagnosisCodes) && pv.diagnosisCodes.length > 0
+                            ? `  Diagnoses: ${pv.diagnosisCodes.map(c => c.description || c.code).join(', ')}`
+                            : null,
+                        pv.prescriptions?.length > 0
+                            ? `  Medications: ${pv.prescriptions.flatMap(rx => (Array.isArray(rx.medications) ? rx.medications : []).map(m => m.drugName || m)).join(', ')}`
+                            : null,
+                    ].filter(Boolean).join('\n');
+                    return parts;
+                }).join('\n\n');
+            }
+        } catch (histErr) { logger.error({ err: histErr }, '[Razi CDS] Visit history query error'); }
+
         // ── Check if we have enough content to analyze ──
-        const hasSOAP = visit.subjective || visit.objective || visit.assessment || visit.plan;
-        const hasNotes = visit.rawNotes || visit.rawTranscript;
+        const hasSOAP = currentSoap?.subjective || currentSoap?.assessment || visit.subjective || visit.objective || visit.assessment || visit.plan;
+        const hasNotes = visit.rawNotes || visit.rawTranscript || currentSoap?.rawNotes;
         if (!hasSOAP && !hasNotes) {
             return res.json({
                 suggestions: [],
@@ -157,6 +203,12 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                     if (v.spo2) parts.push(`SpO2: ${v.spo2}%`);
                     if (v.weight) parts.push(`Weight: ${v.weight} kg`);
                     if (v.height) parts.push(`Height: ${v.height} cm`);
+                    // G11: Calculate BMI from weight/height
+                    if (v.weight && v.height) {
+                        const heightM = parseFloat(v.height) / 100;
+                        const bmi = (parseFloat(v.weight) / (heightM * heightM)).toFixed(1);
+                        parts.push(`BMI: ${bmi}`);
+                    }
                     vitalsStr = parts.join(', ');
                 } catch {}
             }
@@ -175,19 +227,33 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
             ? `Existing diagnosis codes: ${visit.diagnosisCodes.map(c => `${c.code} (${c.description})`).join(', ')}`
             : '';
 
+        // G2: Include investigation results
+        const investigationContext = visit.investigations && visit.investigations.length > 0
+            ? `Investigations:\n${visit.investigations.map(inv => {
+                const parts = [inv.testName || inv.name];
+                if (inv.result) parts.push(`Result: ${inv.result}`);
+                if (inv.status) parts.push(`Status: ${inv.status}`);
+                if (inv.requestedAt) parts.push(`Date: ${new Date(inv.requestedAt).toLocaleDateString()}`);
+                return `- ${parts.join(' | ')}`;
+            }).join('\n')}`
+            : '';
+
         // ── Call AI Gateway ──
         try {
             const ai = require('../services/aiGateway');
 
+            // G4: Use current (possibly unsaved) SOAP from frontend if provided
+            const s = currentSoap || {};
             const soapContent = [
-                visit.chiefComplaint ? `Chief Complaint: ${visit.chiefComplaint}` : '',
-                visit.subjective ? `SUBJECTIVE: ${visit.subjective}` : '',
-                visit.objective ? `OBJECTIVE: ${visit.objective}` : '',
-                visit.assessment ? `ASSESSMENT: ${visit.assessment}` : '',
-                visit.plan ? `PLAN: ${visit.plan}` : '',
+                (s.chiefComplaint || visit.chiefComplaint) ? `Chief Complaint: ${s.chiefComplaint || visit.chiefComplaint}` : '',
+                (s.subjective || visit.subjective) ? `SUBJECTIVE: ${s.subjective || visit.subjective}` : '',
+                (s.objective || visit.objective) ? `OBJECTIVE: ${s.objective || visit.objective}` : '',
+                (s.assessment || visit.assessment) ? `ASSESSMENT: ${s.assessment || visit.assessment}` : '',
+                (s.plan || visit.plan) ? `PLAN: ${s.plan || visit.plan}` : '',
                 vitalsStr ? `VITALS: ${vitalsStr}` : '',
                 rxContext,
                 existingCodes,
+                investigationContext,
             ].filter(Boolean).join('\n\n');
 
             // ── Build composite evidence query from multiple clinical fields ──
@@ -197,6 +263,12 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                 patientAge !== null ? (patientAge < 18 ? 'pediatric' : 'adult') : null,
                 ...(Array.isArray(visit.diagnosisCodes) ? visit.diagnosisCodes.map(c => c.description) : []),
             ].filter(Boolean);
+
+            // G5: Include prescribed drugs in evidence query
+            const rxDrugNames = visit.prescriptions.flatMap(rx => 
+                (Array.isArray(rx.medications) ? rx.medications : []).map(m => m.drugName || m)
+            ).filter(Boolean).slice(0, 3);
+            if (rxDrugNames.length > 0) queryParts.push(...rxDrugNames);
             const evidenceQuery = queryParts.join(' ').substring(0, 300) || visit.subjective?.substring(0, 200) || '';
 
             let evidenceText = '';
@@ -238,6 +310,7 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
 
             const result = await ai.chat({
                 system: `You are Razi — Tebrazi's clinical decision support agent. You analyze visit documentation and external medical evidence to generate patient-specific, actionable clinical suggestions.
+${physician.specialty ? `\nPHYSICIAN SPECIALTY: ${physician.specialty}. Prioritize ${physician.specialty}-specific guidelines, differential diagnoses, and treatment recommendations.` : ''}
 
 You operate in STRICT EVIDENCE MODE. Every suggestion you generate MUST be grounded in either:
 - The EXTERNAL EVIDENCE block provided below (referenced as [1], [2], etc.)
@@ -272,7 +345,7 @@ ${patientAge !== null && patientAge < 18 ? '- This is a PEDIATRIC patient. Only 
 
 Respond ONLY with a valid JSON array. No markdown fences, no explanation text, no preamble.`,
 
-                user: `${patientContext ? `PATIENT CONTEXT:\n${patientContext}\n\n` : ''}VISIT DOCUMENTATION:\n${soapContent}${!hasSOAP && hasNotes ? `\n\nRAW NOTES:\n${(visit.rawNotes || visit.rawTranscript || '').substring(0, 2000)}` : ''}${evidenceText ? `\n\n══ EXTERNAL EVIDENCE (verified real-time results) ══\n${evidenceText}` : '\n\n══ EXTERNAL EVIDENCE ══\nNo external evidence was retrieved for this query. Only cite well-established guidelines from major medical bodies (specify organization and year). Do NOT fabricate sources.'}`,
+                user: `${patientContext ? `PATIENT CONTEXT:\n${patientContext}\n\n` : ''}${visitHistory ? `\nPATIENT VISIT HISTORY (previous encounters):\n${visitHistory}\n` : ''}VISIT DOCUMENTATION:\n${soapContent}${!hasSOAP && hasNotes ? `\n\nRAW NOTES:\n${(visit.rawNotes || visit.rawTranscript || '').substring(0, 2000)}` : ''}${evidenceText ? `\n\n══ EXTERNAL EVIDENCE (verified real-time results) ══\n${evidenceText}` : '\n\n══ EXTERNAL EVIDENCE ══\nNo external evidence was retrieved for this query. Only cite well-established guidelines from major medical bodies (specify organization and year). Do NOT fabricate sources.'}`,
 
                 temperature: 0.1,
                 maxTokens: 2500,
