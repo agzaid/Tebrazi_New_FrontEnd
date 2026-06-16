@@ -81,29 +81,32 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
     ];
 
     const patientNav = [
-        // CARE — active engagement with doctors
+        // HOME — overview
         { type: 'section', label: t('nav.care', 'Care') },
         { id: 'home', label: t('nav.dashboard', 'Dashboard'), path: '/', icon: Home },
-        { id: 'doctors-list', label: t('nav.doctorsList', 'My Doctors'), path: '/connections', icon: Stethoscope },
         { id: 'appointments', label: t('nav.appointments', 'Appointments'), path: '/appointments', icon: Calendar },
         { id: 'waiting-room', label: t('nav.waitingRoom', 'Waiting Room'), path: '/waiting-room', icon: Clock },
         { id: 'visits', label: t('nav.visitHistory', 'Visit Inbox'), path: '/visit-inbox', icon: FileText },
         { id: 'prescriptions', label: t('nav.prescriptions', 'Prescriptions'), path: '/prescriptions', icon: Pill },
-        { id: 'telemedicine', label: t('nav.telemedicine', 'Telemedicine'), path: '/telemedicine', icon: Video },
-        { id: 'messages', label: t('nav.messages', 'Messages'), path: '/messages', icon: MessageSquare },
 
-        // HEALTH — personal health records
+        // CONNECT — communication with doctors
+        { type: 'section', label: t('nav.connect', 'Connect') },
+        { id: 'doctors-list', label: t('nav.doctorsList', 'My Doctors'), path: '/connections', icon: Stethoscope },
+        { id: 'messages', label: t('nav.messages', 'Messages'), path: '/messages', icon: MessageSquare },
+        { id: 'telemedicine', label: t('nav.telemedicine', 'Telemedicine'), path: '/telemedicine', icon: Video },
+
+        // MY HEALTH — personal health records
         { type: 'section', label: t('nav.myHealth', 'My Health') },
         { id: 'profile', label: t('nav.healthProfile', 'Health Profile'), path: '/health-profile', icon: Heart },
+        { id: 'family', label: t('nav.family', 'Family'), path: '/family', icon: Users },
         { id: 'timeline', label: t('nav.healthTimeline', 'Timeline'), path: '/health-timeline', icon: Clock },
         { id: 'vault', label: t('nav.healthVault', 'Health Vault'), path: '/health-vault', icon: FolderOpen },
-        { id: 'family', label: t('nav.family', 'Family'), path: '/family', icon: Users },
         { id: 'womens-health', label: t('nav.womensHealth', "Women's Health"), path: '/womens-health', icon: Heart },
-        { id: 'reminders', label: t('nav.reminders', 'Reminders'), path: '/reminders', icon: Bell },
 
-        // SUPPORT — AI and alerts
+        // SUPPORT — AI assistant, alerts, and extras
         { type: 'section', label: t('nav.support', 'Support') },
         { id: 'health-chat', label: t('nav.healthChat', 'Health Assistant'), path: '/health-chat', icon: Bot },
+        { id: 'reminders', label: t('nav.reminders', 'Reminders'), path: '/reminders', icon: Bell },
         { id: 'health-alerts', label: t('nav.healthAlerts', 'Health Alerts'), path: '/health-alerts', icon: Shield },
         { id: 'newsfeed', label: t('nav.healthFeed', 'Health Feed'), path: '/newsfeed', icon: Newspaper },
         { id: 'join-clinic', label: t('nav.joinClinic', 'Join Clinic'), path: '/join-clinic', icon: Link2 },

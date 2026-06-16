@@ -269,26 +269,50 @@ router.get('/:id', async (req, res) => {
         const { id } = req.params;
         const userId = req.user.id;
 
-        const visit = await prisma.visit.findUnique({
-            where: { id },
-            include: {
-                clinic: { select: { id: true, name: true, specialty: true, phone: true } },
-                physician: {
-                    select: {
-                        id: true, specialty: true, licenseNumber: true,
-                        user: { select: { displayName: true, email: true } }
-                    }
-                },
-                subprofile: { select: { id: true, name: true, relation: true } },
-                prescriptions: true,
-                investigations: true
+        // Try full query first, fall back to simpler query if a relation fails
+        let visit;
+        try {
+            visit = await prisma.visit.findUnique({
+                where: { id },
+                include: {
+                    clinic: { select: { id: true, name: true, specialty: true, phone: true } },
+                    physician: {
+                        select: {
+                            id: true, specialty: true, licenseNumber: true,
+                            user: { select: { displayName: true, email: true } }
+                        }
+                    },
+                    subprofile: { select: { id: true, name: true, relation: true } },
+                    prescriptions: true,
+                    investigations: true
+                }
+            });
+        } catch (includeErr) {
+            // Fallback: some relations may not exist in deployed DB (e.g., investigations)
+            logger.warn({ err: includeErr, visitId: id }, '[Visits] Full include failed, trying minimal query');
+            visit = await prisma.visit.findUnique({
+                where: { id },
+                include: {
+                    clinic: { select: { id: true, name: true, specialty: true, phone: true } },
+                    physician: {
+                        select: {
+                            id: true, specialty: true, licenseNumber: true,
+                            user: { select: { displayName: true, email: true } }
+                        }
+                    },
+                    prescriptions: true,
+                }
+            });
+            if (visit) {
+                visit.investigations = [];
+                visit.subprofile = null;
             }
-        });
+        }
 
         if (!visit) return res.status(404).json({ error: 'Visit not found' });
 
         // Check access: physician who created it OR the patient
-        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } }).catch(() => null);
         const isPhysician = physician && visit.physicianId === physician.id;
         const isPatient = visit.patientUserId === userId;
 
@@ -339,8 +363,15 @@ router.get('/:id', async (req, res) => {
 
         return res.json({ ...visit, patientUser, isPhysician });
     } catch (error) {
-        logger.error({ err: error }, '[Visits] Get error');
-        return res.status(500).json({ error: 'Failed to get visit' });
+        logger.error({ err: error, visitId: req.params.id, prismaCode: error.code, prismaMeta: error.meta }, '[Visits] Get error');
+        // Return specific message for common Prisma errors
+        if (error.code === 'P2025') {
+            return res.status(404).json({ error: 'Visit record not found or has been deleted' });
+        }
+        if (error.code === 'P2021' || error.code === 'P2022') {
+            return res.status(500).json({ error: 'Database schema mismatch. Please contact support.' });
+        }
+        return res.status(500).json({ error: 'Failed to get visit', details: process.env.NODE_ENV === 'development' ? error.message : undefined });
     }
 });
 

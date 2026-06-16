@@ -170,13 +170,16 @@ async function chatGemini({ system, user, model, temperature, maxTokens }) {
 
 async function chatMicroMind({ system, user }) {
     const url = `${process.env.AI_API_URL}/api/v1/prediction/${process.env.AI_CHATFLOW_ID}`;
+    // IMPORTANT: Only send the user question to MicroMind, NOT the system prompt.
+    // The system prompt may contain patient health records (PHI) that should not
+    // be sent to external chatflow APIs without proper data handling agreements.
     const response = await fetch(url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${process.env.AI_API_KEY}`,
         },
-        body: JSON.stringify({ question: `${system}\n\n${user}` }),
+        body: JSON.stringify({ question: user }),
     });
 
     if (!response.ok) throw new Error(`MicroMind API error: ${response.status}`);
