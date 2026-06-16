@@ -302,7 +302,7 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
                 });
 
                 if (evidenceSources.length > 0) {
-                    const limitedSources = evidenceSources.slice(0, 10);
+                    const limitedSources = evidenceSources.slice(0, 6);
                     limitedSources.forEach(s => { if (s.url) validEvidenceUrls.add(s.url); });
                     evidenceText = limitedSources.map((s, i) =>
                         `[${i + 1}] (${s.source}) ${s.title}\n${s.content?.substring(0, 400) || ''}\nURL: ${s.url}`
@@ -354,7 +354,7 @@ Respond ONLY with a valid JSON array. No markdown fences, no explanation text, n
                 user: `${patientContext ? `PATIENT CONTEXT:\n${patientContext}\n\n` : ''}${visitHistory ? `\nPATIENT VISIT HISTORY (previous encounters):\n${visitHistory}\n` : ''}VISIT DOCUMENTATION:\n${soapContent}${!hasSOAP && hasNotes ? `\n\nRAW NOTES:\n${(visit.rawNotes || visit.rawTranscript || '').substring(0, 2000)}` : ''}${evidenceText ? `\n\n══ EXTERNAL EVIDENCE (verified real-time results) ══\n${evidenceText}` : '\n\n══ EXTERNAL EVIDENCE ══\nNo external evidence was retrieved for this query. Only cite well-established guidelines from major medical bodies (specify organization and year). Do NOT fabricate sources.'}`,
 
                 temperature: 0.1,
-                maxTokens: 2500,
+                maxTokens: 1800,
                 useCache: false,
                 metadata: { agent: 'razi_cds', visitId, userId },
             });
