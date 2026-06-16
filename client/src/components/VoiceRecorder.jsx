@@ -37,7 +37,7 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
             chunksRef.current = [];
 
             mediaRecorder.ondataavailable = (e) => {
-                if (e.data.size > 0) chunksRef.current.push(e.data);
+                if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
             };
 
             mediaRecorder.onstop = async () => {
@@ -72,7 +72,7 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 }
             };
 
-            mediaRecorder.start(1000); // Collect chunks every 1s
+            mediaRecorder.start(500); // Collect chunks every 500ms for reliability
             setRecording(true);
             setDuration(0);
 
@@ -90,7 +90,20 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
 
     const stopRecording = useCallback(() => {
         if (mediaRecorderRef.current && recording) {
-            mediaRecorderRef.current.stop();
+            // Request any remaining data before stopping
+            try {
+                if (mediaRecorderRef.current.state === 'recording') {
+                    mediaRecorderRef.current.requestData();
+                }
+            } catch { /* requestData not supported in all browsers */ }
+            // Small delay to allow final ondataavailable to fire
+            setTimeout(() => {
+                try {
+                    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+                        mediaRecorderRef.current.stop();
+                    }
+                } catch { /* already stopped */ }
+            }, 100);
             setRecording(false);
         }
     }, [recording]);
