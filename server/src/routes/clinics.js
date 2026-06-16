@@ -143,8 +143,8 @@ router.post('/profile', async (req, res) => {
  */
 router.put('/profile/verify', async (req, res) => {
     try {
-        const { userId } = req.body;
-        const targetUserId = userId || req.user.id;
+        // Security: physicians can only self-verify (admin verification via separate admin route)
+        const targetUserId = req.user.id;
 
         const profile = await prisma.physicianProfile.findUnique({
             where: { userId: targetUserId }

@@ -9,9 +9,7 @@ import authService from '../services/authService';
  * 
  * Security Model:
  * 1. If not authenticated → redirect to /login
- * 2. If authenticated but role not allowed → redirect to role's home
- *    - MANAGER/ADMIN → /
- *    - COLLECTOR → /collector/tasks
+ * 2. If authenticated but role not allowed → redirect to home
  * 3. If authenticated and role allowed → render child routes
  */
 const ProtectedRoute = ({ allowedRoles = [] }) => {
@@ -22,13 +20,10 @@ const ProtectedRoute = ({ allowedRoles = [] }) => {
         return <Navigate to="/login" replace />;
     }
 
-    // Check role-based authorization
+    // Check role-based authorization (if allowedRoles are specified)
     if (allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
-        // Redirect to appropriate home based on user's actual role
-        const redirectPath = user.role === 'MANAGER' || user.role === 'ADMIN'
-            ? '/'
-            : '/collector/tasks';
-        return <Navigate to={redirectPath} replace />;
+        // Redirect unauthorized users to home
+        return <Navigate to="/" replace />;
     }
 
     // User is authenticated and authorized - render child routes

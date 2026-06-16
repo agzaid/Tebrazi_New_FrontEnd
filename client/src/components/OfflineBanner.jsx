@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import ConfirmationModal from './common/ConfirmationModal';
+import ConfirmModal from './ConfirmModal';
 
 const OfflineBanner = () => {
     const { t } = useTranslation();
@@ -166,13 +166,11 @@ const OfflineBanner = () => {
     return (
         <>
             {renderContent()}
-            <ConfirmationModal
+            <ConfirmModal
                 isOpen={confirmModal.isOpen}
                 title={confirmModal.title}
                 message={confirmModal.message}
-                confirmText={confirmModal.confirmText}
-                cancelText={confirmModal.cancelText}
-                type={confirmModal.type}
+                confirmLabel={confirmModal.confirmText}
                 onConfirm={confirmModal.onConfirm}
                 onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
             />

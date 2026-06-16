@@ -15,7 +15,7 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 // Allowlist of MIME types across all upload contexts
 const ALLOWED_MIME_TYPES = new Set([
     // Images
-    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml',
+    'image/jpeg', 'image/png', 'image/webp', 'image/gif',
     // Documents
     'application/pdf',
     'application/msword',

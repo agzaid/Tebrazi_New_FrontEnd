@@ -1,8 +1,8 @@
+require('dotenv').config();
 // ── Sentry must be initialized FIRST ────────────────────
 const Sentry = require('./lib/sentry');
 const express = require('express');
 const cors = require('cors');
-const dotenv = require('dotenv');
 
 // Polyfill File/Blob for Node < 20 (required by multer v2 & openai SDK v6)
 if (typeof globalThis.File === 'undefined') {
@@ -22,7 +22,7 @@ const rateLimit = require('express-rate-limit');
 const prisma = require('./lib/prisma');
 const redis = require('./lib/redis');
 
-dotenv.config();
+
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -276,7 +276,7 @@ app.get('/api', (req, res) => {
 if (process.env.NODE_ENV === 'production') {
     const path = require('path');
     app.use(express.static(path.join(__dirname, '../public')));
-    app.get('*', (req, res) => {
+    app.get(/^(?!\/api).*$/, (req, res) => {
         res.sendFile(path.join(__dirname, '../public', 'index.html'));
     });
 }

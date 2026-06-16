@@ -4,6 +4,17 @@
  * Uses HTML template with @media print styles for clean printing.
  */
 
+/** Escape HTML special characters to prevent XSS in generated PDFs */
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 /**
  * Generate an Rx PDF HTML template.
  * Returns HTML string that opens in a new tab and is print-ready.
@@ -18,12 +29,12 @@ function generateRxPDFHtml({ clinic, physician, patient, prescription, medicatio
     <tr>
       <td class="med-num">${i + 1}</td>
       <td class="med-name">
-        <strong>${med.drugName || ''}</strong>
-        ${med.instructions ? `<div class="med-instr">${med.instructions}</div>` : ''}
+        <strong>${escapeHtml(med.drugName) || ''}</strong>
+        ${med.instructions ? `<div class="med-instr">${escapeHtml(med.instructions)}</div>` : ''}
       </td>
-      <td>${med.dosage || '—'}</td>
-      <td>${med.frequency || '—'}</td>
-      <td>${med.duration || '—'}</td>
+      <td>${escapeHtml(med.dosage) || '—'}</td>
+      <td>${escapeHtml(med.frequency) || '—'}</td>
+      <td>${escapeHtml(med.duration) || '—'}</td>
     </tr>
   `).join('');
 
@@ -31,7 +42,7 @@ function generateRxPDFHtml({ clinic, physician, patient, prescription, medicatio
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Rx ${rxNumber} — ${physician.name}</title>
+  <title>Rx ${rxNumber} — ${escapeHtml(physician.name)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -137,15 +148,15 @@ function generateRxPDFHtml({ clinic, physician, patient, prescription, medicatio
   <!-- Header -->
   <div class="rx-header">
     <div class="clinic-info">
-      ${clinic.logo ? `<img src="${clinic.logo}" alt="" style="height:50px;margin-bottom:6px;" />` : ''}
-      <h2>${clinic.name || 'Clinic'}</h2>
-      <p>${[clinic.address, clinic.city].filter(Boolean).join(', ') || ''}</p>
-      ${clinic.phone ? `<p>Tel: ${clinic.phone}</p>` : ''}
+      ${clinic.logo ? `<img src="${escapeHtml(clinic.logo)}" alt="" style="height:50px;margin-bottom:6px;" />` : ''}
+      <h2>${escapeHtml(clinic.name) || 'Clinic'}</h2>
+      <p>${[clinic.address, clinic.city].filter(Boolean).map(s => escapeHtml(s)).join(', ') || ''}</p>
+      ${clinic.phone ? `<p>Tel: ${escapeHtml(clinic.phone)}</p>` : ''}
     </div>
     <div class="doc-info">
-      <h3>Dr. ${physician.name}</h3>
-      <p>${physician.specialty || ''}</p>
-      ${physician.licenseNumber ? `<p>License: ${physician.licenseNumber}</p>` : ''}
+      <h3>Dr. ${escapeHtml(physician.name)}</h3>
+      <p>${escapeHtml(physician.specialty) || ''}</p>
+      ${physician.licenseNumber ? `<p>License: ${escapeHtml(physician.licenseNumber)}</p>` : ''}
     </div>
   </div>
 
@@ -154,7 +165,7 @@ function generateRxPDFHtml({ clinic, physician, patient, prescription, medicatio
 
   <!-- Patient Info -->
   <div class="patient-bar">
-    <div><strong>Patient:</strong> ${patient.name}</div>
+    <div><strong>Patient:</strong> ${escapeHtml(patient.name)}</div>
     <div><strong>Date:</strong> ${rxDate}</div>
     <div><strong>Rx #:</strong> ${rxNumber}</div>
   </div>
@@ -177,12 +188,12 @@ function generateRxPDFHtml({ clinic, physician, patient, prescription, medicatio
 
   ${prescription.notes ? `
   <div class="notes-section">
-    <strong>Notes:</strong> ${prescription.notes}
+    <strong>Notes:</strong> ${escapeHtml(prescription.notes)}
   </div>` : ''}
 
   <!-- Signature -->
   <div class="signature-block">
-    <div class="doc-name">Dr. ${physician.name}</div>
+    <div class="doc-name">Dr. ${escapeHtml(physician.name)}</div>
     <div class="sig-note">Electronically signed via Tebrazi · ${rxDate}</div>
   </div>
 

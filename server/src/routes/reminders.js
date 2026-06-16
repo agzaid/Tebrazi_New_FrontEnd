@@ -326,6 +326,11 @@ router.put('/:id/complete', async (req, res) => {
         const reminder = await prisma.reminder.findUnique({ where: { id: req.params.id } });
         if (!reminder) return res.status(404).json({ error: 'Not found' });
 
+        const userId = req.user.id;
+        if (reminder.userId !== userId && reminder.createdById !== userId) {
+            return res.status(403).json({ error: 'Not authorized' });
+        }
+
         // Handle recurrence: create next instance if recurring
         if (reminder.recurrence) {
             const nextDate = new Date(reminder.remindAt);
@@ -373,6 +378,13 @@ router.put('/:id/complete', async (req, res) => {
  */
 router.put('/:id/snooze', async (req, res) => {
     try {
+        const reminder = await prisma.reminder.findUnique({ where: { id: req.params.id } });
+        if (!reminder) return res.status(404).json({ error: 'Not found' });
+        const userId = req.user.id;
+        if (reminder.userId !== userId && reminder.createdById !== userId) {
+            return res.status(403).json({ error: 'Not authorized' });
+        }
+
         const { hours } = req.body;
         const snoozeHours = hours || 24;
         const snoozedUntil = new Date();
@@ -395,6 +407,13 @@ router.put('/:id/snooze', async (req, res) => {
 
 router.put('/:id/dismiss', async (req, res) => {
     try {
+        const reminder = await prisma.reminder.findUnique({ where: { id: req.params.id } });
+        if (!reminder) return res.status(404).json({ error: 'Not found' });
+        const userId = req.user.id;
+        if (reminder.userId !== userId && reminder.createdById !== userId) {
+            return res.status(403).json({ error: 'Not authorized' });
+        }
+
         const updated = await prisma.reminder.update({
             where: { id: req.params.id },
             data: { status: 'DISMISSED' }

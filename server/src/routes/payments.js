@@ -320,6 +320,12 @@ router.put('/:id/pay', async (req, res) => {
         const payment = await prisma.payment.findUnique({ where: { id } });
         if (!payment) return res.status(404).json({ error: 'Payment not found' });
 
+        // Authorization: only the physician who created this payment can mark it as paid
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId: req.user.id } });
+        if (!physician || payment.physicianId !== physician.id) {
+            return res.status(403).json({ error: 'Not authorized to modify this payment' });
+        }
+
         // Update payment
         const updated = await prisma.payment.update({
             where: { id },
@@ -443,6 +449,12 @@ router.get('/:id/invoice', async (req, res) => {
 
         if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
 
+        // Authorization: only physician or patient can view
+        const userId = req.user.id;
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        const isOwner = (physician && invoice.payment.physicianId === physician.id) || invoice.payment.patientUserId === userId;
+        if (!isOwner) return res.status(403).json({ error: 'Not authorized' });
+
         // Enrich with patient name
         const patient = await prisma.user.findUnique({
             where: { id: invoice.payment.patientUserId },
@@ -478,6 +490,12 @@ router.get('/:id/receipt', async (req, res) => {
         });
 
         if (!payment) return res.status(404).json({ error: 'Payment not found' });
+
+        // Authorization: only physician or patient can view
+        const userId = req.user.id;
+        const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
+        const isOwner = (physician && payment.physicianId === physician.id) || payment.patientUserId === userId;
+        if (!isOwner) return res.status(403).json({ error: 'Not authorized' });
 
         const patient = await prisma.user.findUnique({
             where: { id: payment.patientUserId },
