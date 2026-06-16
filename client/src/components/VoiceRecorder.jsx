@@ -28,16 +28,33 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
             });
             streamRef.current = stream;
 
-            const mediaRecorder = new MediaRecorder(stream, {
-                mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-                    ? 'audio/webm;codecs=opus'
-                    : 'audio/webm'
-            });
+            // Verify we actually have active audio tracks
+            const audioTracks = stream.getAudioTracks();
+            if (audioTracks.length === 0 || !audioTracks[0].enabled) {
+                setError('No active microphone found. Please check your audio settings.');
+                stream.getTracks().forEach(t => t.stop());
+                return;
+            }
+
+            // Pick best supported mimeType
+            const mimeTypes = [
+                'audio/webm;codecs=opus',
+                'audio/webm',
+                'audio/ogg;codecs=opus',
+                'audio/mp4',
+                ''  // empty = browser default
+            ];
+            const mimeType = mimeTypes.find(t => !t || MediaRecorder.isTypeSupported(t));
+
+            const recorderOptions = mimeType ? { mimeType } : {};
+            const mediaRecorder = new MediaRecorder(stream, recorderOptions);
             mediaRecorderRef.current = mediaRecorder;
             chunksRef.current = [];
 
             mediaRecorder.ondataavailable = (e) => {
-                if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+                if (e.data && e.data.size > 0) {
+                    chunksRef.current.push(e.data);
+                }
             };
 
             mediaRecorder.onstop = async () => {
@@ -46,16 +63,23 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 clearInterval(timerRef.current);
 
                 if (chunksRef.current.length === 0) {
-                    setError('No audio recorded');
+                    setError('No audio captured. Please check your microphone and try again.');
                     return;
                 }
 
-                const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+                const recordedType = mimeType || 'audio/webm';
+                const blob = new Blob(chunksRef.current, { type: recordedType });
+
+                if (blob.size < 1000) {
+                    setError('Recording too short or empty. Please try again and speak clearly.');
+                    return;
+                }
+
                 setProcessing(true);
 
                 try {
                     const formData = new FormData();
-                    formData.append('audio', blob, 'recording.webm');
+                    formData.append('audio', blob, `recording.${recordedType.includes('mp4') ? 'mp4' : 'webm'}`);
                     formData.append('language', language);
 
                     const res = await api.post(`/visits/${visitId}/transcribe`, formData, {
@@ -72,7 +96,16 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 }
             };
 
-            mediaRecorder.start(500); // Collect chunks every 500ms for reliability
+            // Catch recorder-level errors
+            mediaRecorder.onerror = (event) => {
+                streamRef.current?.getTracks().forEach(t => t.stop());
+                clearInterval(timerRef.current);
+                setRecording(false);
+                setError('Recording error: ' + (event.error?.message || 'Unknown error. Please try again.'));
+            };
+
+            // Start WITHOUT timeslice — single blob delivered on stop (most reliable)
+            mediaRecorder.start();
             setRecording(true);
             setDuration(0);
 
@@ -80,30 +113,23 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 setDuration(d => d + 1);
             }, 1000);
         } catch (err) {
-            if (err.name === 'NotAllowedError') {
+            if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
                 setError('Microphone access denied. Please allow microphone in browser settings.');
+            } else if (err.name === 'NotFoundError') {
+                setError('No microphone found. Please connect a microphone and try again.');
             } else {
-                setError('Failed to access microphone: ' + err.message);
+                setError('Microphone error: ' + err.message);
             }
         }
     }, [visitId, language, onTranscript]);
 
     const stopRecording = useCallback(() => {
         if (mediaRecorderRef.current && recording) {
-            // Request any remaining data before stopping
             try {
                 if (mediaRecorderRef.current.state === 'recording') {
-                    mediaRecorderRef.current.requestData();
+                    mediaRecorderRef.current.stop();
                 }
-            } catch { /* requestData not supported in all browsers */ }
-            // Small delay to allow final ondataavailable to fire
-            setTimeout(() => {
-                try {
-                    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-                        mediaRecorderRef.current.stop();
-                    }
-                } catch { /* already stopped */ }
-            }, 100);
+            } catch { /* already stopped */ }
             setRecording(false);
         }
     }, [recording]);
