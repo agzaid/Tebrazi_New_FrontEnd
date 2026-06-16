@@ -153,7 +153,8 @@ const VisitsPage = () => {
         try {
             const url = statusFilter ? `/visits?status=${statusFilter}` : '/visits';
             const res = await api.get(url);
-            setVisits(Array.isArray(res.data) ? res.data : []);
+            const body = res.data;
+            setVisits(Array.isArray(body) ? body : Array.isArray(body.data) ? body.data : []);
         } catch { setError('Failed to load visits'); }
         finally { setLoading(false); }
     }, [statusFilter]);
