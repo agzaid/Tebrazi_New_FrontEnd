@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Mic, MicOff, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import api from '../services/api';
 
@@ -15,6 +15,10 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
     const [lastResult, setLastResult] = useState(null);
     const [audioLevel, setAudioLevel] = useState(0);
     const [silenceWarning, setSilenceWarning] = useState(false);
+    const [audioDevices, setAudioDevices] = useState([]);
+    const [selectedDeviceId, setSelectedDeviceId] = useState(() => {
+        try { return localStorage.getItem('tebrazi_mic_device') || ''; } catch { return ''; }
+    });
 
     const mediaRecorderRef = useRef(null);
     const chunksRef = useRef([]);
@@ -25,13 +29,34 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
     const levelTimerRef = useRef(null);
     const maxLevelRef = useRef(0);
 
+    // Load available microphones
+    useEffect(() => {
+        async function loadDevices() {
+            try {
+                // Need a brief getUserMedia call to get device labels
+                const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                tempStream.getTracks().forEach(t => t.stop());
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const mics = devices.filter(d => d.kind === 'audioinput' && d.deviceId);
+                setAudioDevices(mics);
+                // If saved device no longer exists, reset
+                if (selectedDeviceId && !mics.find(m => m.deviceId === selectedDeviceId)) {
+                    setSelectedDeviceId('');
+                }
+            } catch { /* permission denied — will handle when recording starts */ }
+        }
+        loadDevices();
+    }, []);
+
     const startRecording = useCallback(async () => {
         setError('');
         setLastResult(null);
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-            });
+            const audioConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+            if (selectedDeviceId) {
+                audioConstraints.deviceId = { exact: selectedDeviceId };
+            }
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
             streamRef.current = stream;
 
             // Verify we actually have active audio tracks
@@ -152,7 +177,7 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 setError('Microphone error: ' + err.message);
             }
         }
-    }, [visitId, language, onTranscript]);
+    }, [visitId, language, onTranscript, selectedDeviceId]);
 
     const stopRecording = useCallback(() => {
         if (mediaRecorderRef.current && recording) {
@@ -190,10 +215,37 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
             {/* Record Button */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {!recording && !processing && (
-                    <button onClick={startRecording} style={S.recordBtn} title="Start recording">
-                        <Mic size={18} />
-                        <span>Record Dictation</span>
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <button onClick={startRecording} style={S.recordBtn} title="Start recording">
+                            <Mic size={18} />
+                            <span>Record Dictation</span>
+                        </button>
+                        {audioDevices.length > 1 && (
+                            <select
+                                value={selectedDeviceId}
+                                onChange={(e) => {
+                                    setSelectedDeviceId(e.target.value);
+                                    try { localStorage.setItem('tebrazi_mic_device', e.target.value); } catch {}
+                                }}
+                                style={{
+                                    padding: '6px 8px', borderRadius: 8,
+                                    border: '1px solid var(--border)',
+                                    background: 'var(--bg-surface)',
+                                    color: 'var(--text-muted)',
+                                    fontSize: '0.72rem', maxWidth: 180,
+                                    cursor: 'pointer', outline: 'none',
+                                }}
+                                title="Select microphone"
+                            >
+                                <option value="">Default mic</option>
+                                {audioDevices.map(d => (
+                                    <option key={d.deviceId} value={d.deviceId}>
+                                        {d.label || `Mic ${d.deviceId.slice(0, 6)}`}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                    </div>
                 )}
 
                 {recording && (
