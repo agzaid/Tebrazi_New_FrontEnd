@@ -102,12 +102,20 @@ async function transcribeOpenAI({ audio, language }) {
     fs.writeFileSync(tmpPath, audio);
 
     try {
-        const transcription = await client.audio.transcriptions.create({
+        // Build Whisper options — omit language to enable auto-detection
+        const whisperOptions = {
             model: 'whisper-1',
             file: fs.createReadStream(tmpPath),
-            language: language || 'en',
             response_format: 'verbose_json',
-        });
+            // Medical dictation prompt improves accuracy for clinical terminology
+            prompt: 'Medical clinical dictation. Patient presents with symptoms. Assessment, diagnosis, treatment plan, medications, follow-up.',
+        };
+        // Only set language if explicitly provided (otherwise Whisper auto-detects)
+        if (language) {
+            whisperOptions.language = language;
+        }
+
+        const transcription = await client.audio.transcriptions.create(whisperOptions);
 
         const durationMin = (transcription.duration || 0) / 60;
         const cost = durationMin * (COST_TABLE['whisper-1']?.perMinute || 0.006);

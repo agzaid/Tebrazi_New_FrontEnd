@@ -500,7 +500,7 @@ const VisitDetailPage = () => {
                             </div>
                             {/* Phase 1D — Voice Recorder (Medical Scribe) */}
                             <div style={{ marginBottom: '12px' }}>
-                                <VoiceRecorder visitId={id} onTranscript={handleTranscript} />
+                                <VoiceRecorder visitId={id} onTranscript={handleTranscript} language={t('lang', 'en') === 'ar' ? 'ar' : undefined} />
                             </div>
                             <textarea value={rawNotes} onChange={(e) => setRawNotes(e.target.value)}
                                 placeholder="Type your clinical notes here... These will be structured into SOAP format."
