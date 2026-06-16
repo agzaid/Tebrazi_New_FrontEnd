@@ -13,11 +13,17 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
     const [duration, setDuration] = useState(0);
     const [error, setError] = useState('');
     const [lastResult, setLastResult] = useState(null);
+    const [audioLevel, setAudioLevel] = useState(0);
+    const [silenceWarning, setSilenceWarning] = useState(false);
 
     const mediaRecorderRef = useRef(null);
     const chunksRef = useRef([]);
     const timerRef = useRef(null);
     const streamRef = useRef(null);
+    const analyserRef = useRef(null);
+    const audioCtxRef = useRef(null);
+    const levelTimerRef = useRef(null);
+    const maxLevelRef = useRef(0);
 
     const startRecording = useCallback(async () => {
         setError('');
@@ -107,10 +113,32 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 setError('Recording error: ' + (event.error?.message || 'Unknown error. Please try again.'));
             };
 
+            // Start audio level monitoring
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                audioCtxRef.current = audioCtx;
+                const source = audioCtx.createMediaStreamSource(stream);
+                const analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                source.connect(analyser);
+                analyserRef.current = analyser;
+                const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+                levelTimerRef.current = setInterval(() => {
+                    analyser.getByteFrequencyData(dataArray);
+                    const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+                    const level = Math.min(100, Math.round(avg * 1.5));
+                    setAudioLevel(level);
+                    if (level > maxLevelRef.current) maxLevelRef.current = level;
+                }, 100);
+            } catch { /* AudioContext not available — skip level meter */ }
+
             // Start WITHOUT timeslice — single blob delivered on stop (most reliable)
             mediaRecorder.start();
             setRecording(true);
             setDuration(0);
+            maxLevelRef.current = 0;
+            setSilenceWarning(false);
 
             timerRef.current = setInterval(() => {
                 setDuration(d => d + 1);
@@ -132,6 +160,16 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                 setError('Please record for at least 2 seconds.');
                 return;
             }
+            // Warn if no audio was detected
+            if (maxLevelRef.current < 5) {
+                setSilenceWarning(true);
+            }
+            // Clean up audio monitoring
+            if (levelTimerRef.current) clearInterval(levelTimerRef.current);
+            if (audioCtxRef.current) {
+                try { audioCtxRef.current.close(); } catch {}
+            }
+            setAudioLevel(0);
             try {
                 if (mediaRecorderRef.current.state === 'recording') {
                     mediaRecorderRef.current.stop();
@@ -170,6 +208,15 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                                 {formatDuration(duration)}
                             </span>
                         </div>
+                        {/* Audio level meter */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8 }}>
+                            <div style={{ width: 60, height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                                <div style={{ width: `${audioLevel}%`, height: '100%', borderRadius: 3, background: audioLevel > 15 ? '#22c55e' : '#ef4444', transition: 'width 0.1s' }} />
+                            </div>
+                            <span style={{ fontSize: '0.7rem', color: audioLevel > 15 ? '#22c55e' : '#ef4444' }}>
+                                {audioLevel > 15 ? '● Mic OK' : '● No input'}
+                            </span>
+                        </div>
                     </>
                 )}
 
@@ -185,6 +232,14 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
             {error && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, background: 'rgba(239,68,68,0.08)', color: '#ef4444', fontSize: '0.78rem', marginTop: 8 }}>
                     <AlertTriangle size={14} /> {error}
+                </div>
+            )}
+
+            {/* Silence warning */}
+            {silenceWarning && !error && (
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: '8px 12px', borderRadius: 8, background: 'rgba(234,179,8,0.08)', color: '#eab308', fontSize: '0.78rem', marginTop: 8 }}>
+                    <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>Your microphone didn't detect any sound. Check: (1) Correct mic is selected in Chrome (click 🔒 in address bar), (2) Mic is not muted, (3) Try a non-Incognito window.</span>
                 </div>
             )}
 
