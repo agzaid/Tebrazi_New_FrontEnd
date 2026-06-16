@@ -69,8 +69,19 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
         });
 
         if (!visit) return res.status(404).json({ error: 'Visit not found' });
+
+        // Fetch the VISIT's physician specialty (the treating doctor) for specialty-aware suggestions
+        let physicianSpecialty = physician.specialty;
         if (visit.physicianId !== physician.id) {
-            return res.status(403).json({ error: 'Not your visit' });
+            // Requesting physician is not the visit owner — allow if they're a physician
+            // (clinic members can view and request CDS for any clinic visit)
+            try {
+                const visitPhysician = await prisma.physicianProfile.findUnique({
+                    where: { id: visit.physicianId },
+                    select: { specialty: true },
+                });
+                if (visitPhysician?.specialty) physicianSpecialty = visitPhysician.specialty;
+            } catch {}
         }
 
         // G1: Previous visit history for pattern recognition
@@ -316,7 +327,7 @@ router.post('/suggestions', aiUsageCheck('cds'), async (req, res) => {
 
             const result = await ai.chat({
                 system: `You are Razi — Tebrazi's clinical decision support agent. You analyze visit documentation and external medical evidence to generate patient-specific, actionable clinical suggestions.
-${physician.specialty ? `\nPHYSICIAN SPECIALTY: ${physician.specialty}. Prioritize ${physician.specialty}-specific guidelines, differential diagnoses, and treatment recommendations.` : ''}
+${physicianSpecialty ? `\nPHYSICIAN SPECIALTY: ${physicianSpecialty}. Prioritize ${physicianSpecialty}-specific guidelines, differential diagnoses, and treatment recommendations.` : ''}
 
 You operate in STRICT EVIDENCE MODE. Every suggestion you generate MUST be grounded in either:
 - The EXTERNAL EVIDENCE block provided below (referenced as [1], [2], etc.)
