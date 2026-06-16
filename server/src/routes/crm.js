@@ -154,8 +154,43 @@ async function resolveSegmentPatients(physicianUserId, filters) {
 }
 
 async function resolveSegmentCount(physicianUserId, filters) {
-    const patients = await resolveSegmentPatients(physicianUserId, filters);
-    return patients.length;
+    const f = typeof filters === 'string' ? JSON.parse(filters) : filters;
+    const where = { physicianUserId, isActive: true };
+    const andClauses = [];
+
+    if (f.conditions?.length) {
+        andClauses.push({ chronicConditions: { hasSome: f.conditions } });
+    }
+    if (f.gender) {
+        andClauses.push({ gender: f.gender });
+    }
+    if (f.lastVisitBefore) {
+        andClauses.push({ OR: [{ lastVisitDate: { lt: new Date(f.lastVisitBefore) } }, { lastVisitDate: null }] });
+    }
+    if (f.lastVisitAfter) {
+        andClauses.push({ lastVisitDate: { gte: new Date(f.lastVisitAfter) } });
+    }
+    if (f.ageMin || f.ageMax) {
+        const now = new Date();
+        if (f.ageMax) {
+            const minDob = new Date(now.getFullYear() - f.ageMax - 1, now.getMonth(), now.getDate());
+            andClauses.push({ dateOfBirth: { gte: minDob } });
+        }
+        if (f.ageMin) {
+            const maxDob = new Date(now.getFullYear() - f.ageMin, now.getMonth(), now.getDate());
+            andClauses.push({ dateOfBirth: { lte: maxDob } });
+        }
+    }
+
+    if (andClauses.length) where.AND = andClauses;
+
+    // If tag filtering is needed, fall back to full resolution (tags require a join)
+    if (f.tags?.length) {
+        const patients = await resolveSegmentPatients(physicianUserId, filters);
+        return patients.length;
+    }
+
+    return prisma.clinicPatient.count({ where });
 }
 
 // ============================================================================
@@ -224,21 +259,19 @@ router.post('/campaigns/:id/send', async (req, res) => {
         }
         if (!patients.length) return res.status(400).json({ error: 'No patients match this segment' });
 
-        // Create delivery records for all recipients
-        const deliveries = [];
-        for (const p of patients) {
-            const delivery = await prisma.campaignDelivery.create({
-                data: {
-                    campaignId: camp.id,
-                    clinicPatientId: p.id,
-                    patientUserId: p.linkedUserId || null,
-                    patientName: p.name,
-                    phone: p.phone || null,
-                    status: camp.channel === 'IN_APP' ? 'PENDING' : 'PENDING',
-                }
-            });
-            deliveries.push(delivery);
-        }
+        // Create delivery records for all recipients (bulk insert)
+        await prisma.campaignDelivery.createMany({
+            data: patients.map(p => ({
+                campaignId: camp.id,
+                clinicPatientId: p.id,
+                patientUserId: p.linkedUserId || null,
+                patientName: p.name,
+                phone: p.phone || null,
+                status: 'PENDING',
+            })),
+            skipDuplicates: true,
+        });
+        const deliveryCount = patients.length;
 
         // For IN_APP: send notifications immediately
         if (camp.channel === 'IN_APP') {
@@ -266,9 +299,9 @@ router.post('/campaigns/:id/send', async (req, res) => {
             });
             const updated = await prisma.campaign.update({
                 where: { id: camp.id },
-                data: { status: 'COMPLETED', sentAt: new Date(), recipientCount: deliveries.length, deliveredCount: sentCount }
+                data: { status: 'COMPLETED', sentAt: new Date(), recipientCount: deliveryCount, deliveredCount: sentCount }
             });
-            return res.json({ ...updated, deliveriesCreated: deliveries.length });
+            return res.json({ ...updated, deliveriesCreated: deliveryCount });
         }
 
         // For SMS/WHATSAPP: delegate to background worker
@@ -278,9 +311,9 @@ router.post('/campaigns/:id/send', async (req, res) => {
         // Return immediately — campaign processes in background
         const updated = await prisma.campaign.update({
             where: { id: camp.id },
-            data: { status: 'SENDING', recipientCount: deliveries.length }
+            data: { status: 'SENDING', recipientCount: deliveryCount }
         });
-        return res.json({ ...updated, deliveriesCreated: deliveries.length, message: 'Campaign is being sent in the background' });
+        return res.json({ ...updated, deliveriesCreated: deliveryCount, message: 'Campaign is being sent in the background' });
     } catch (e) { logger.error({ err: e }, '[CRM] Campaign send'); return res.status(500).json({ error: 'Failed' }); }
 });
 

@@ -555,27 +555,46 @@ router.get('/summary', async (req, res) => {
         const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
         if (!physician) return res.json({ total: 0, thisMonth: 0, pending: 0, refunded: 0 });
 
-        const allPayments = await prisma.payment.findMany({
-            where: { physicianId: physician.id },
-            select: { amount: true, status: true, paidAt: true }
-        });
-
         const now = new Date();
         const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-        const total = allPayments.filter(p => p.status === 'COMPLETED').reduce((s, p) => s + p.amount, 0);
-        const thisMonth = allPayments.filter(p => p.status === 'COMPLETED' && p.paidAt && new Date(p.paidAt) >= startOfMonth).reduce((s, p) => s + p.amount, 0);
-        const pending = allPayments.filter(p => p.status === 'PENDING').reduce((s, p) => s + p.amount, 0);
-        const refunded = allPayments.filter(p => p.status === 'REFUNDED').reduce((s, p) => s + p.amount, 0);
+        const [totalAgg, thisMonthAgg, pendingAgg, refundedAgg, methodGroups] = await Promise.all([
+            prisma.payment.aggregate({
+                where: { physicianId: physician.id, status: 'COMPLETED' },
+                _sum: { amount: true },
+                _count: { id: true },
+            }),
+            prisma.payment.aggregate({
+                where: { physicianId: physician.id, status: 'COMPLETED', paidAt: { gte: startOfMonth } },
+                _sum: { amount: true },
+            }),
+            prisma.payment.aggregate({
+                where: { physicianId: physician.id, status: 'PENDING' },
+                _sum: { amount: true },
+            }),
+            prisma.payment.aggregate({
+                where: { physicianId: physician.id, status: 'REFUNDED' },
+                _sum: { amount: true },
+            }),
+            prisma.payment.groupBy({
+                by: ['method'],
+                where: { physicianId: physician.id, status: 'COMPLETED' },
+                _count: { id: true },
+            }),
+        ]);
 
-        const completed = allPayments.filter(p => p.status === 'COMPLETED');
+        const total = totalAgg._sum.amount || 0;
+        const totalTransactions = totalAgg._count.id || 0;
+        const thisMonth = thisMonthAgg._sum.amount || 0;
+        const pending = pendingAgg._sum.amount || 0;
+        const refunded = refundedAgg._sum.amount || 0;
         const methodCounts = {};
-        allPayments.forEach(p => { if (p.status === 'COMPLETED') methodCounts[p.method || 'CASH'] = (methodCounts[p.method || 'CASH'] || 0) + 1; });
+        methodGroups.forEach(g => { methodCounts[g.method || 'CASH'] = g._count.id; });
 
         return res.json({
             total, thisMonth, pending, refunded, currency: 'EGP',
-            totalTransactions: completed.length,
-            averageTransaction: completed.length ? Math.round(total / completed.length) : 0,
+            totalTransactions,
+            averageTransaction: totalTransactions ? Math.round(total / totalTransactions) : 0,
             topMethod: methodCounts
         });
     } catch (error) {

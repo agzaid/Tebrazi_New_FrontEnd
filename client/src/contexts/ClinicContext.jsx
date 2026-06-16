@@ -38,8 +38,15 @@ export const ClinicProvider = ({ children }) => {
                     localStorage.setItem('activeClinicId', res.data[0].id);
                 }
             }
-        } catch {
-            // Silently fail — clinics list will be empty
+        } catch (err) {
+            console.error('[ClinicContext] Failed to load clinics:', err);
+            // Only show toast if user is logged in (avoid noise on public pages)
+            if (localStorage.getItem('token')) {
+                try {
+                    const toast = (await import('../utils/toast')).default;
+                    toast.error('Failed to load clinic data. Please refresh.');
+                } catch {} // toast module might not be available
+            }
         } finally {
             setLoading(false);
         }

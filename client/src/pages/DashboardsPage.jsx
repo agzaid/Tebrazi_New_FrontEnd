@@ -12,6 +12,7 @@ const DashboardsPage = () => {
     const { t } = useTranslation();
     const [dashboards, setDashboards] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [managerName, setManagerName] = useState('Manager');
@@ -42,8 +43,10 @@ const DashboardsPage = () => {
             setLoading(true);
             const data = await dashboardService.getMyDashboards();
             setDashboards(data);
-        } catch (error) {
-            console.error('Error fetching dashboards:', error);
+            setError(null);
+        } catch (err) {
+            console.error('Error fetching dashboards:', err);
+            setError('Failed to load dashboards');
         } finally {
             setLoading(false);
         }
@@ -119,6 +122,25 @@ const DashboardsPage = () => {
             {isPhysician && (
                 <div style={{ marginBottom: '24px' }}>
                     <TodayScheduleWidget />
+                </div>
+            )}
+
+            {/* Error Banner */}
+            {error && (
+                <div style={{
+                    padding: '12px', backgroundColor: 'rgba(220,38,38,0.1)',
+                    border: '1px solid rgba(220,38,38,0.3)', borderRadius: '8px',
+                    color: '#fca5a5', marginBottom: '16px', fontSize: '0.9rem',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+                }}>
+                    <span>{error}</span>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <button onClick={() => { setError(null); fetchDashboards(); }} style={{
+                            padding: '6px 16px', background: 'var(--primary, #667eea)', color: '#fff',
+                            border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '600'
+                        }}>Try Again</button>
+                        <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '1.1rem' }}>×</button>
+                    </div>
                 </div>
             )}
 

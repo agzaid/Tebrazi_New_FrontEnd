@@ -921,7 +921,8 @@ router.get('/patient-summaries', async (req, res) => {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
 
-        for (const pid of patientIds) {
+        // Process all patients concurrently instead of sequentially
+        const summaryEntries = await Promise.allSettled(patientIds.map(async (pid) => {
             const [lastVisit, visitCount, conditions, meds, familyCount, overdueFollowUp, unread] = await Promise.all([
                 prisma.visit.findFirst({
                     where: { physicianId: physician.id, patientUserId: pid },
@@ -971,7 +972,7 @@ router.get('/patient-summaries', async (req, res) => {
                 })
             ]);
 
-            summaries[pid] = {
+            return [pid, {
                 lastVisitDate: lastVisit?.visitDate || null,
                 lastComplaint: lastVisit?.chiefComplaint || null,
                 visitCount,
@@ -981,7 +982,14 @@ router.get('/patient-summaries', async (req, res) => {
                 hasOverdueFollowUp: !!overdueFollowUp,
                 followUpDate: overdueFollowUp?.followUpDate || null,
                 unreadMessages: unread
-            };
+            }];
+        }));
+
+        for (const result of summaryEntries) {
+            if (result.status === 'fulfilled') {
+                const [pid, data] = result.value;
+                summaries[pid] = data;
+            }
         }
 
         return res.json(summaries);

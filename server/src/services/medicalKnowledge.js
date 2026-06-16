@@ -15,24 +15,37 @@
 
 const TIMEOUT_MS = 8000;
 
-// ── In-memory cache (24h TTL) ──
+// ── LRU Cache with periodic sweep (24h TTL) ──
 const knowledgeCache = new Map();
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+const CACHE_MAX_SIZE = 200;
 
 function getCached(key) {
     const entry = knowledgeCache.get(key);
     if (!entry) return null;
     if (Date.now() - entry.ts > CACHE_TTL) { knowledgeCache.delete(key); return null; }
+    // LRU: move to end (most recently used)
+    knowledgeCache.delete(key);
+    knowledgeCache.set(key, entry);
     return entry.data;
 }
 
 function setCache(key, data) {
+    if (knowledgeCache.has(key)) knowledgeCache.delete(key);
     knowledgeCache.set(key, { data, ts: Date.now() });
-    if (knowledgeCache.size > 200) {
+    while (knowledgeCache.size > CACHE_MAX_SIZE) {
         const oldest = knowledgeCache.keys().next().value;
         knowledgeCache.delete(oldest);
     }
 }
+
+// Periodic sweep — remove expired entries every 10 minutes
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of knowledgeCache) {
+        if (now - entry.ts > CACHE_TTL) knowledgeCache.delete(key);
+    }
+}, 10 * 60 * 1000).unref();
 
 // ── Fetch with timeout ──
 async function fetchWithTimeout(url, options = {}, timeout = TIMEOUT_MS) {

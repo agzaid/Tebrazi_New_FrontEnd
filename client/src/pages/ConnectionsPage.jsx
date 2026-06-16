@@ -89,33 +89,38 @@ const ConnectionsPage = () => {
     // In Clinic mode, receptionist should see physician's patient view ("My Patients")
     const isPhysician = (userType === 'PHYSICIAN' && !isPersonalMode) || isClinicMode;
 
-    const fetchConnections = useCallback(async () => {
+    const fetchData = useCallback(async () => {
+        setLoading(true);
         try {
-            const [accepted, pendingRes] = await Promise.all([
+            const calls = [
                 api.get('/connections?status=ACCEPTED'),
-                api.get('/connections?status=PENDING')
-            ]);
-            setConnections(accepted.data);
-            setPending(pendingRes.data);
-        } catch {
+                api.get('/connections?status=PENDING'),
+            ];
+            if (isPhysician) calls.push(api.get('/patient-notes/bulk/summary'));
+
+            const [acceptedRes, pendingRes, notesRes] = await Promise.allSettled(calls);
+            if (acceptedRes.status === 'fulfilled') setConnections(acceptedRes.value.data);
+            if (pendingRes.status === 'fulfilled') setPending(pendingRes.value.data);
+            if (notesRes?.status === 'fulfilled') setNotesSummary(notesRes.value.data);
+
+            // Only show error if both main calls failed
+            if (acceptedRes.status === 'rejected' && pendingRes.status === 'rejected') {
+                setError('Failed to load connections');
+            }
+        } catch (err) {
             setError('Failed to load connections');
         } finally {
             setLoading(false);
         }
-    }, []);
-
-    const fetchNotesSummary = useCallback(async () => {
-        if (!isPhysician) return;
-        try {
-            const res = await api.get('/patient-notes/bulk/summary');
-            setNotesSummary(res.data);
-        } catch { /* silent */ }
     }, [isPhysician]);
 
+    // Keep a stable alias so existing callers (handleAccept, handleReject, etc.) still work
+    const fetchConnections = fetchData;
+    const fetchNotesSummary = fetchData;
+
     useEffect(() => { 
-        fetchConnections(); 
-        fetchNotesSummary();
-    }, [fetchConnections, fetchNotesSummary]);
+        fetchData(); 
+    }, [fetchData]);
 
     // Fetch external doctors for patients
     useEffect(() => {
@@ -785,8 +790,18 @@ const ConnectionsPage = () => {
                 <div style={{
                     padding: '12px', backgroundColor: 'rgba(220,38,38,0.1)',
                     border: '1px solid rgba(220,38,38,0.3)', borderRadius: '8px',
-                    color: '#fca5a5', marginBottom: '16px', fontSize: '0.9rem'
-                }}>{error}<button onClick={() => setError('')} style={{ float: 'right', background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer' }}>×</button></div>
+                    color: '#fca5a5', marginBottom: '16px', fontSize: '0.9rem',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+                }}>
+                    <span>{error}</span>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <button onClick={() => { setError(''); fetchData(); }} style={{
+                            padding: '6px 16px', background: 'var(--primary, #667eea)', color: '#fff',
+                            border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '600'
+                        }}>Try Again</button>
+                        <button onClick={() => setError('')} style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '1.1rem' }}>×</button>
+                    </div>
+                </div>
             )}
 
             {/* Search & Invite Panel */}

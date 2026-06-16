@@ -62,7 +62,20 @@ const PatientFilePage = () => {
     }, [id]);
 
     if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><LoadingSpinner /></div>;
-    if (error) return <div style={{ padding: '2rem', color: '#ef4444', textAlign: 'center' }}>{error}</div>;
+    if (error) return (
+        <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary, #9ca3af)' }}>
+            <p style={{ fontSize: '1.1rem', marginBottom: '16px' }}>{error}</p>
+            <button onClick={() => { setError(''); setLoading(true); api.get(`/connections/clinic-patients/${id}/full-chart`).then(r => { setChart(r.data); setNewNote(r.data.notes?.[0]?.content || ''); }).catch(e => setError(e.response?.data?.error || 'Failed to load patient chart')).finally(() => setLoading(false)); }} style={{
+                padding: '10px 24px',
+                background: 'var(--primary, #667eea)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontSize: '0.95rem'
+            }}>Try Again</button>
+        </div>
+    );
     if (!chart) return null;
 
     const { demographics: d, visits, medications, investigations, conditions, followUp, notes, tags: chartTags, documents, stats } = chart;

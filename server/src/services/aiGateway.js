@@ -77,6 +77,35 @@ function getGeminiClient() {
     return _geminiClient;
 }
 
+/**
+ * Retry a function with exponential backoff.
+ * @param {Function} fn - Async function to retry
+ * @param {number} maxRetries - Max retry attempts (default 2 = 3 total attempts)
+ * @param {number} baseDelayMs - Initial delay in ms (default 1000)
+ * @returns {Promise} Result of fn()
+ */
+async function withRetry(fn, maxRetries = 2, baseDelayMs = 1000) {
+    let lastError;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+            return await fn();
+        } catch (err) {
+            lastError = err;
+            // Don't retry on client errors (4xx equivalent) or prompt validation errors
+            if (err.message?.includes('Prompt too long') ||
+                err.status === 400 || err.status === 401 || err.status === 403 ||
+                err.code === 'invalid_api_key') {
+                throw err; // Don't retry, fail fast
+            }
+            if (attempt < maxRetries) {
+                const delay = baseDelayMs * Math.pow(2, attempt) + Math.random() * 500;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+        }
+    }
+    throw lastError;
+}
+
 // ── Audit Logger ──
 async function logAudit({ agent, provider, model, userId, inputHash, tokensUsed, costUsd, latencyMs, success, errorMsg, cached, metadata }) {
     try {
@@ -429,36 +458,37 @@ async function chat(options) {
         if (providerName === 'gemini' && !process.env.GEMINI_API_KEY) continue;
         if (providerName === 'micromind' && !process.env.AI_API_KEY) continue;
 
-        for (let attempt = 0; attempt < maxRetries; attempt++) {
-            try {
-                const result = await fn({ system, user, model, temperature, maxTokens });
-                const latencyMs = Date.now() - start;
+        try {
+            const result = await withRetry(
+                () => fn({ system, user, model, temperature, maxTokens }),
+                maxRetries
+            );
+            const latencyMs = Date.now() - start;
 
-                // Cache result
-                if (useCache) setCache(inputHash, result);
+            // Cache result
+            if (useCache) setCache(inputHash, result);
 
-                // Audit log
-                if (metadata.userId) {
-                    logAudit({
-                        agent: metadata.agent || 'chat',
-                        provider: result.provider,
-                        model: result.model,
-                        userId: metadata.userId,
-                        inputHash,
-                        tokensUsed: result.tokensUsed,
-                        costUsd: result.costUsd,
-                        latencyMs,
-                        success: true,
-                        cached: false,
-                        metadata,
-                    });
-                }
-
-                return { ...result, cached: false };
-            } catch (err) {
-                lastError = err;
-                console.error(`[AI Gateway] ${providerName} attempt ${attempt + 1} failed:`, err.message);
+            // Audit log
+            if (metadata.userId) {
+                logAudit({
+                    agent: metadata.agent || 'chat',
+                    provider: result.provider,
+                    model: result.model,
+                    userId: metadata.userId,
+                    inputHash,
+                    tokensUsed: result.tokensUsed,
+                    costUsd: result.costUsd,
+                    latencyMs,
+                    success: true,
+                    cached: false,
+                    metadata,
+                });
             }
+
+            return { ...result, cached: false };
+        } catch (err) {
+            lastError = err;
+            console.error(`[AI Gateway] ${providerName} failed after retries:`, err.message);
         }
     }
 
@@ -502,7 +532,7 @@ async function transcribe(options) {
     }
 
     try {
-        const result = await transcribeOpenAI({ audio, language });
+        const result = await withRetry(() => transcribeOpenAI({ audio, language }), 1);
         const latencyMs = Date.now() - start;
 
         if (metadata.userId) {
