@@ -62,9 +62,11 @@ const VisitInboxPage = () => {
                 api.get('/visits'),
                 api.get('/patients/external-visits').catch(() => ({ data: [] }))
             ]);
-            setVisits(visitsRes.data);
-            // Normalize external visits to merge into the unified list
-            const normalized = (externalRes.data || []).map(ev => ({
+            const visitsData = visitsRes.data;
+            setVisits(Array.isArray(visitsData) ? visitsData : (visitsData.data || []));
+            const extData = externalRes.data;
+            const extArray = Array.isArray(extData) ? extData : (extData?.data || []);
+            const normalized = extArray.map(ev => ({
                 ...ev,
                 _isExternal: true,
                 physician: { user: { displayName: ev.doctorName } },
