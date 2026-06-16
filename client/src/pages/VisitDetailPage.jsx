@@ -245,11 +245,17 @@ const VisitDetailPage = () => {
     };
 
     // Phase 1D: Handle voice transcript
-    const handleTranscript = (data) => {
+    const handleTranscript = useCallback((data) => {
         if (data.transcript) {
-            setRawNotes(prev => prev ? prev + '\n\n' + data.transcript : data.transcript);
+            setRawNotes(prev => {
+                const updated = prev ? prev + '\n\n' + data.transcript : data.transcript;
+                // Immediately save — don't wait for debounce (prevents data loss on refresh)
+                clearTimeout(autoSaveTimerRef.current);
+                autoSave(updated, chiefComplaint, soap, vitals, followUpDate, followUpNotes, diagnosisCodes, specialtyData);
+                return updated;
+            });
         }
-    };
+    }, [autoSave, chiefComplaint, soap, vitals, followUpDate, followUpNotes, diagnosisCodes, specialtyData]);
 
     // Phase C: open modal instead of window.confirm
     const handleComplete = () => setShowCompleteModal(true);
