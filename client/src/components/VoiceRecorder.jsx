@@ -85,7 +85,15 @@ const VoiceRecorder = ({ visitId, onTranscript, language = 'en' }) => {
                     setLastResult(res.data);
                     if (onTranscript) onTranscript(res.data);
                 } catch (err) {
-                    setError(err.response?.data?.error || 'Transcription failed');
+                    if (err.code === 'ECONNABORTED') {
+                        setError('Transcription timed out. Try a shorter recording.');
+                    } else if (err.response?.data?.error) {
+                        setError(err.response.data.error);
+                    } else if (err.response?.status) {
+                        setError(`Server error (${err.response.status}). Please try again.`);
+                    } else {
+                        setError('Could not reach server. Check your connection.');
+                    }
                 } finally {
                     setProcessing(false);
                 }
