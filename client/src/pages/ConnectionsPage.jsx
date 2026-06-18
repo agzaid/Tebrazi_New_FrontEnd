@@ -1168,8 +1168,42 @@ const ConnectionsPage = () => {
                                             {cp.email && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Mail size={11} /> {cp.email}</span>}
                                         </div>
                                     </div>
-                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                                        {new Date(cp.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' })}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                                            {new Date(cp.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' })}
+                                        </span>
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setConfirmModal({
+                                                    isOpen: true,
+                                                    title: 'Delete Patient File',
+                                                    message: `Are you sure you want to delete "${cp.name}"? All visits, appointments, and notes for this patient will be permanently removed. This cannot be undone.`,
+                                                    onConfirm: async () => {
+                                                        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                                                        try {
+                                                            await api.delete(`/connections/clinic-patients/${cp.id}`);
+                                                            toast.success(`${cp.name} deleted successfully`);
+                                                            fetchData();
+                                                        } catch (err) {
+                                                            toast.error(err.response?.data?.error || 'Failed to delete patient');
+                                                        }
+                                                    }
+                                                });
+                                            }}
+                                            style={{
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                width: '28px', height: '28px', borderRadius: '6px',
+                                                border: '1px solid rgba(239,68,68,0.2)', backgroundColor: 'transparent',
+                                                color: '#ef4444', cursor: 'pointer', transition: 'all 150ms ease',
+                                                opacity: 0.6
+                                            }}
+                                            onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.backgroundColor = 'rgba(239,68,68,0.1)'; }}
+                                            onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.6'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                                            title="Delete patient file"
+                                        >
+                                            <Trash2 size={14} />
+                                        </button>
                                     </div>
                                 </div>
                             </div>

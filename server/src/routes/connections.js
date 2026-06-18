@@ -759,6 +759,46 @@ router.get('/clinic-patients', async (req, res) => {
 // ============================================================================
 
 /**
+ * DELETE /api/connections/clinic-patients/:id
+ * Deletes a clinic patient file (physician-owned, non-platform patient).
+ * Only the physician who created the record can delete it.
+ */
+router.delete('/clinic-patients/:id', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { id } = req.params;
+
+        // Verify ownership
+        const patient = await prisma.clinicPatient.findFirst({
+            where: { id, physicianUserId: userId },
+        });
+
+        if (!patient) {
+            return res.status(404).json({ error: 'Patient file not found or not authorized' });
+        }
+
+        // Delete related records first (visits, appointments, etc.), then the patient
+        await prisma.$transaction(async (tx) => {
+            // Delete related visits for this clinic patient
+            await tx.visit.deleteMany({ where: { clinicPatientId: id } });
+            // Delete related appointments
+            await tx.appointment.deleteMany({ where: { clinicPatientId: id } });
+            // Delete patient notes
+            await tx.patientNote.deleteMany({ where: { clinicPatientId: id } });
+            // Delete patient tags
+            await tx.patientTag.deleteMany({ where: { clinicPatientId: id } });
+            // Delete the clinic patient record
+            await tx.clinicPatient.delete({ where: { id } });
+        });
+
+        return res.json({ success: true, message: `${patient.name} deleted successfully` });
+    } catch (error) {
+        logger.error({ err: error }, '[Connections] Delete clinic patient error');
+        return res.status(500).json({ error: 'Failed to delete patient file' });
+    }
+});
+
+/**
  * POST /api/connections/link-account
  * Links a ClinicPatient to a real Tebrazi User account.
  * Once linked, shared data (Rx, investigations) flows to the patient's app.
