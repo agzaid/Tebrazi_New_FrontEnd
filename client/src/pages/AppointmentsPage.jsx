@@ -96,28 +96,7 @@ const AppointmentsPage = () => {
     // Deep-link: navigate('/appointments', { state: { openNew: true, patientName } })
     // Sent from PatientFilePage Follow-Up "Schedule" button
     const location = useLocation();
-    useEffect(() => {
-        const st = location.state;
-        if (!st) return;
-        if (st.openNew) {
-            if (isPhysician) {
-                setShowWalkIn(true);
-                if (st.patientName) setWalkInForm(f => ({ ...f, reason: `Follow-up: ${st.patientName}` }));
-            } else {
-                setShowBooking(true);
-            }
-        }
-        // From notification click: switch to list view to show the appointment
-        if (st.highlightAppointment || st._t) {
-            if (isPhysician) {
-                setViewMode('list');
-                setDateFilter('all');
-                setStatusFilter(null);
-            }
-            fetchAppointments();
-        }
-        window.history.replaceState({}, '');
-    }, [location.state, isPhysician, fetchAppointments]);
+    // NOTE: Deep-link useEffect moved after fetchAppointments declaration (line ~250)
 
     // A2: Deep-link: consume ?doctorId= from URL (from My Doctors / Doctor Profile "Book Appointment")
     useEffect(() => {
@@ -239,6 +218,31 @@ const AppointmentsPage = () => {
             setClinicPatients(res.data || []);
         } catch {}
     }, []);
+
+    // Deep-link: navigate('/appointments', { state: { openNew: true, patientName } })
+    // Sent from PatientFilePage Follow-Up "Schedule" button
+    useEffect(() => {
+        const st = location.state;
+        if (!st) return;
+        if (st.openNew) {
+            if (isPhysician) {
+                setShowWalkIn(true);
+                if (st.patientName) setWalkInForm(f => ({ ...f, reason: `Follow-up: ${st.patientName}` }));
+            } else {
+                setShowBooking(true);
+            }
+        }
+        // From notification click: switch to list view to show the appointment
+        if (st.highlightAppointment || st._t) {
+            if (isPhysician) {
+                setViewMode('list');
+                setDateFilter('all');
+                setStatusFilter(null);
+            }
+            fetchAppointments();
+        }
+        window.history.replaceState({}, '');
+    }, [location.state, isPhysician, fetchAppointments]);
 
     useEffect(() => {
         fetchAppointments();
