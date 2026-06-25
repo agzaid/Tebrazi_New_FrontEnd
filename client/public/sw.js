@@ -1,8 +1,9 @@
 /**
  * Tebrazi Service Worker
- * Network-first for pages, cache-first for static assets only.
+ * Network-first for pages AND JS/CSS bundles to prevent stale deploy errors.
+ * Cache-first only for truly immutable assets (images, fonts).
  */
-const CACHE_NAME = 'tebrazi-v2';
+const CACHE_NAME = 'tebrazi-v3';
 
 // Install: skip waiting immediately to activate new SW
 self.addEventListener('install', (event) => {
@@ -33,7 +34,6 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(event.request)
                 .then((response) => {
-                    // Cache the latest page
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
                     return response;
@@ -43,7 +43,23 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Static assets (JS, CSS, images): cache-first
+    // JS and CSS bundles: NETWORK-FIRST (prevents stale chunk errors after deploy)
+    if (event.request.method === 'GET' && (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))) {
+        event.respondWith(
+            fetch(event.request)
+                .then((response) => {
+                    if (response.ok) {
+                        const clone = response.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    }
+                    return response;
+                })
+                .catch(() => caches.match(event.request).then((cached) => cached || new Response('', { status: 503 })))
+        );
+        return;
+    }
+
+    // Other static assets (images, fonts, etc.): cache-first
     if (event.request.method === 'GET') {
         event.respondWith(
             caches.match(event.request).then((cached) => {
