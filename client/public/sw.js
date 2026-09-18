@@ -43,8 +43,14 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // JS and CSS bundles: NETWORK-FIRST (prevents stale chunk errors after deploy)
-    if (event.request.method === 'GET' && (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))) {
+    // JS and CSS bundles: NETWORK-FIRST (prevents stale chunk errors after deploy).
+    //
+    // .jsx/.mjs/.ts/.tsx are here as a safety net, not because a production build emits them —
+    // it does not. They are what the Vite DEV server serves, and an earlier version of this test
+    // checked only '.js', so every .jsx module fell through to the cache-first branch below and
+    // was pinned forever. The SW is now production-only (see index.html), but if it is ever
+    // enabled in dev again this keeps source modules revalidating instead of freezing.
+    if (event.request.method === 'GET' && /.(js|css|jsx|mjs|ts|tsx)$/.test(url.pathname)) {
         event.respondWith(
             fetch(event.request)
                 .then((response) => {

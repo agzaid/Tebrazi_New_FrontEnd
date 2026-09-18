@@ -10,6 +10,7 @@ import {
 
 import api, { fileUrl } from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
+import AddPatientFlow from '../components/AddPatientFlow';
 
 const PhysicianDashboardPage = () => {
     const navigate = useNavigate();
@@ -23,28 +24,26 @@ const PhysicianDashboardPage = () => {
     const [notifCount, setNotifCount] = useState(0);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
-    // A1: Telemedicine sessions
     const [telemedSessions, setTelemedSessions] = useState([]);
-    // A2: Draft Rx count
     const [draftRxCount, setDraftRxCount] = useState(0);
-    // B2: Live clock
     const [liveClock, setLiveClock] = useState(new Date());
     const [hasClinics, setHasClinics] = useState(true);
     const [bannerDismissed, setBannerDismissed] = useState(
         () => localStorage.getItem('tebrazi_onboarding_dismissed') === 'true'
     );
-    // C1: sparkline
     const [clinics, setClinics] = useState([]);
     const [lowStockCount, setLowStockCount] = useState(0);
     const [inactivePatientCount, setInactivePatientCount] = useState(0);
-    // G3: Pending refill requests
     const [pendingRefills, setPendingRefills] = useState(0);
 
     // Virtual Waiting Room
     const [queueWaiting, setQueueWaiting] = useState(0);
+    const [checkedInIds, setCheckedInIds] = useState(new Set());
 
     // Action items expanded
     const [alertsExpanded, setAlertsExpanded] = useState(true);
+    // Add patient modal
+    const [showAddPatient, setShowAddPatient] = useState(false);
 
     useEffect(() => {
         const u = localStorage.getItem('user');
@@ -53,7 +52,7 @@ const PhysicianDashboardPage = () => {
 
     const fetchAll = useCallback(async () => {
         try {
-            const [statsR, todayR, activityR, followR, pendingR, teleR, rxR, notifR, daysR, clinicsR] = await Promise.allSettled([
+            const [statsR, todayR, activityR, followR, pendingR, teleR, rxR, notifR, clinicsR, invR, crmR, rfR] = await Promise.allSettled([
                 api.get('/analytics/overview'),
                 api.get('/appointments/today'),
                 api.get('/analytics/recent-activity'),
@@ -63,6 +62,9 @@ const PhysicianDashboardPage = () => {
                 api.get('/prescriptions/summary'),
                 api.get('/notifications?unread=true&limit=1'),
                 api.get('/clinics'),
+                api.get('/inventory/summary'),
+                api.get('/crm/overview'),
+                api.get('/prescriptions?refillStatus=PENDING'),
             ]);
             if (statsR.status === 'fulfilled') setStats(statsR.value.data);
             if (todayR.status === 'fulfilled') setTodayAppts(todayR.value.data || []);
@@ -78,19 +80,26 @@ const PhysicianDashboardPage = () => {
                 const notifs = notifR.value.data || [];
                 setNotifCount(Array.isArray(notifs) ? notifs.length : 0);
             }
-            if (daysR.status === 'fulfilled') setClinics(daysR.value.data || []);
-            try { const invSumR = await api.get('/inventory/summary'); setLowStockCount(invSumR.data?.lowStock || 0); } catch {}
-            try { const crmR = await api.get('/crm/overview'); setInactivePatientCount(crmR.data?.inactivePatients || 0); } catch {}
-            try { const rfR = await api.get('/prescriptions?refillStatus=PENDING'); setPendingRefills(Array.isArray(rfR.data) ? rfR.data.length : 0); } catch {}
+            const cl = clinicsR.status === 'fulfilled' ? (clinicsR.value.data || []) : [];
+            setClinics(cl);
+            setHasClinics(cl.length > 0);
+            if (invR.status === 'fulfilled') setLowStockCount(invR.value.data?.lowStock || 0);
+            if (crmR.status === 'fulfilled') setInactivePatientCount(crmR.value.data?.inactivePatients || 0);
+            if (rfR.status === 'fulfilled') setPendingRefills(Array.isArray(rfR.value.data) ? rfR.value.data.length : 0);
 
-            // Waiting room count (sum across all clinics)
+            // Fetch waiting room stats (parallel for all clinics)
             try {
-                const cl = clinicsR.status === 'fulfilled' ? (clinicsR.value.data || []) : [];
+                const wrResults = await Promise.allSettled(cl.map(c => api.get(`/waiting-room/${c.id}`)));
                 let totalWaiting = 0;
-                for (const c of cl) {
-                    try { const wr = await api.get(`/waiting-room/${c.id}`); totalWaiting += wr.data?.stats?.waiting || 0; } catch {}
-                }
+                const allCheckedIn = new Set();
+                wrResults.forEach(wr => {
+                    if (wr.status === 'fulfilled') {
+                        totalWaiting += wr.value.data?.stats?.waiting || 0;
+                        (wr.value.data?.queue || []).forEach(q => { if (q.appointmentId) allCheckedIn.add(q.appointmentId); });
+                    }
+                });
                 setQueueWaiting(totalWaiting);
+                setCheckedInIds(allCheckedIn);
             } catch {}
         } catch { /* silent */ }
         finally { setLoading(false); setRefreshing(false); }
@@ -98,18 +107,25 @@ const PhysicianDashboardPage = () => {
 
     useEffect(() => { fetchAll(); }, [fetchAll]);
 
-    // B2: Live clock tick
     useEffect(() => {
         const t = setInterval(() => setLiveClock(new Date()), 60000);
         return () => clearInterval(t);
     }, []);
 
-    // Check if physician has any clinics (for first-run banner)
-    useEffect(() => {
-        api.get('/clinics').then(r => {
-            setHasClinics((r.data || []).length > 0);
-        }).catch(() => {});
-    }, []);
+    const handleCheckIn = async (appt) => {
+        try {
+            await api.post(`/waiting-room/${appt.clinicId}/add`, {
+                patientUserId: appt.patientUserId || null,
+                patientName: appt.patientName || 'Patient',
+                source: 'APPOINTMENT',
+                appointmentId: appt.id,
+                reason: appt.reason || null,
+            });
+            fetchAll();
+        } catch (err) {
+            console.error('Check-in failed:', err);
+        }
+    };
 
     const greeting = (() => {
         const h = new Date().getHours();
@@ -119,17 +135,14 @@ const PhysicianDashboardPage = () => {
     })();
     const dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     const clockStr = liveClock.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    const nextAppt = todayAppts.find(a => a.status === 'CONFIRMED' || a.status === 'PENDING');
 
-    // B1: Manual refresh
     const handleRefresh = () => { setRefreshing(true); fetchAll(); };
 
     if (loading) return <LoadingSpinner message="Loading your dashboard..." />;
 
-
     return (
         <div style={S.container}>
-            {/* First-run onboarding banner — shown only when physician has no clinics */}
+            {/* First-run onboarding banner */}
             {!hasClinics && !bannerDismissed && (
                 <div style={S.onboardingBanner}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16, flex: 1 }}>
@@ -165,7 +178,8 @@ const PhysicianDashboardPage = () => {
                     </div>
                 </div>
             )}
-            {/* Header — B2: clock + B1: refresh */}
+            
+            {/* Header */}
             <div style={S.header}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                     {user?.profilePictureUrl ? (
@@ -196,39 +210,122 @@ const PhysicianDashboardPage = () => {
                 </div>
             </div>
 
-            {/* KPI Row 1 — Clinical */}
-            <div style={S.kpiGrid}>
-                <KPI icon={Calendar} label="Today's Patients" value={todayAppts.length} color="#E0AA3E" onClick={() => navigate('/appointments')} />
-                <KPI icon={Activity} label="This Week" value={stats.weekVisits || 0} sub="visits" color="#3b82f6" delta={stats.delta?.visits} />
-                <KPI icon={ClipboardList} label="In Progress" value={stats.inProgressVisits || 0} sub="visits" color="#f59e0b" onClick={() => navigate('/visits')} />
-                <KPI icon={Users} label="My Patients" value={stats.totalPatients || 0} color="#22c55e" onClick={() => navigate('/connections')} />
-            </div>
-
-
-
-            {/* Next Patient Card — C1: Start Visit CTA */}
-            {nextAppt && (
-                <div style={S.nextPatient}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                        <Clock size={14} color="#E0AA3E" />
-                        <span style={{ fontSize: '0.75rem', color: '#E0AA3E', fontWeight: 600 }}>NEXT PATIENT</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                        <div style={S.nextAvatar}>{(nextAppt.patientName || 'P').charAt(0)}</div>
-                        <div style={{ flex: 1 }}>
-                            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>{nextAppt.patientName || 'Patient'}</div>
-                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                {nextAppt.startTime} • {nextAppt.clinicName || 'Clinic'} {nextAppt.reason ? `• ${nextAppt.reason}` : ''}
-                            </div>
-                        </div>
-                        <button onClick={() => navigate(`/visits?patient=${encodeURIComponent(nextAppt.patientName)}`)} style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#E0AA3E', color: '#000', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <ArrowUpRight size={14} /> Start Visit
-                        </button>
+            {/* Today's Appointments - Hero Section */}
+            <div style={{ ...S.widget, marginBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Calendar size={18} color="#E0AA3E" />
+                        <h3 style={S.wTitle}>Today's Appointments</h3>
                     </div>
                 </div>
-            )}
+                
+                {todayAppts.length > 0 ? (
+                    <>
+                        {(() => { 
+                            const done = todayAppts.filter(a => a.status === 'COMPLETED').length; 
+                            const pct = Math.round((done / todayAppts.length) * 100); 
+                            return (
+                                <div style={{ marginBottom: 16 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+                                        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={14} color="#22c55e" />{done} of {todayAppts.length} seen</span>
+                                        <span style={{ fontWeight: 600, color: pct === 100 ? '#22c55e' : 'var(--text-muted)' }}>{pct}%</span>
+                                    </div>
+                                    <div style={{ height: 6, borderRadius: 3, backgroundColor: 'var(--border)' }}>
+                                        <div style={{ height: '100%', borderRadius: 3, background: 'linear-gradient(90deg,#22c55e,#16a34a)', width: `${pct}%`, transition: 'width 600ms ease' }} />
+                                    </div>
+                                </div>
+                            );
+                        })()}
+                        
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {todayAppts.map((a, i) => {
+                                const isCheckedIn = checkedInIds.has(a.id);
+                                const dotColor = a.status === 'CONFIRMED' ? '#3b82f6' : a.status === 'COMPLETED' ? '#22c55e' : '#f59e0b';
+                                return (
+                                    <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderRadius: 10, background: 'var(--bg-page)', border: '1px solid var(--border)' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', width: 65, flexShrink: 0 }}>{a.startTime}</div>
+                                            <div style={{ width: 10, height: 10, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                                            <div style={{ minWidth: 0 }}>
+                                                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.patientName || 'Patient'}</div>
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.clinicName || 'Clinic'}</div>
+                                            </div>
+                                        </div>
+                                        <div style={{ flexShrink: 0 }}>
+                                            {a.status === 'CONFIRMED' && !isCheckedIn && (
+                                                <button onClick={() => handleCheckIn(a)} style={{ padding: '5px 12px', borderRadius: 8, border: 'none', background: '#22c55e', color: '#fff', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                    Check In
+                                                </button>
+                                            )}
+                                            {a.status === 'CONFIRMED' && isCheckedIn && (
+                                                <button onClick={() => navigate(`/visits?patient=${encodeURIComponent(a.patientName)}`)} style={{ padding: '5px 12px', borderRadius: 8, border: 'none', background: '#E0AA3E', color: '#000', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                    Start Visit
+                                                </button>
+                                            )}
+                                            {a.status === 'PENDING' && (
+                                                <span style={{ padding: '4px 10px', borderRadius: 8, background: 'rgba(245,158,11,0.12)', color: '#f59e0b', fontSize: '0.75rem', fontWeight: 700 }}>Pending</span>
+                                            )}
+                                            {a.status === 'COMPLETED' && (
+                                                <span style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', color: '#22c55e', fontSize: '0.75rem', fontWeight: 700 }}>
+                                                    <CheckCircle2 size={14} /> Done
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </>
+                ) : <EmptyMsg text="No appointments today" />}
+            </div>
 
-            {/* ── Action Items (collapsed alerts) ── */}
+            {/* Compact Stats Row */}
+            <div style={{ fontSize: '0.85rem', marginBottom: 20, padding: '0 8px', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ color: '#E0AA3E', fontWeight: 600 }}>{todayAppts.length} today</span>
+                <span style={{ color: 'var(--text-muted)' }}>·</span>
+                <span style={{ color: '#3b82f6', fontWeight: 600 }}>{todayAppts.filter(a => a.status === 'CONFIRMED').length} confirmed</span>
+                <span style={{ color: 'var(--text-muted)' }}>·</span>
+                <span style={{ color: '#f59e0b', fontWeight: 600 }}>{todayAppts.filter(a => a.status === 'PENDING').length} pending</span>
+                <span style={{ color: 'var(--text-muted)' }}>·</span>
+                <span style={{ color: '#ec4899', fontWeight: 600 }}>{queueWaiting} in waiting room</span>
+            </div>
+
+            {/* Quick Actions */}
+            <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+                {[
+                    { label: 'Waiting Room', icon: Clock, color: '#E0AA3E', path: '/waiting-room' },
+                    { label: 'New Appointment', icon: Calendar, color: '#3b82f6', path: '/appointments' },
+                    { label: 'New Patient', icon: UserPlus, color: '#22c55e', onClick: () => setShowAddPatient(true) },
+                ].map(({ label, icon: Icon, color, path, onClick }) => (
+                    <button
+                        key={label}
+                        onClick={onClick || (() => navigate(path))}
+                        style={{
+                            flex: '1 1 140px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            padding: '12px 14px',
+                            borderRadius: 10,
+                            border: `1px solid ${color}25`,
+                            background: `${color}08`,
+                            cursor: 'pointer',
+                            transition: 'all 200ms ease',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.85rem',
+                            fontWeight: 600
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.backgroundColor = `${color}15`; }}
+                        onMouseLeave={e => { e.currentTarget.style.backgroundColor = `${color}08`; }}
+                    >
+                        <Icon size={16} color={color} strokeWidth={2} />
+                        {label}
+                    </button>
+                ))}
+            </div>
+
+            {/* Action Items (collapsed alerts) */}
             {(() => {
                 const alerts = [];
                 if (queueWaiting > 0) alerts.push({ icon: Clock, color: '#E0AA3E', text: `${queueWaiting} patient${queueWaiting > 1 ? 's' : ''} in waiting room`, path: '/waiting-room' });
@@ -264,80 +361,8 @@ const PhysicianDashboardPage = () => {
                 );
             })()}
 
-            {/* My Clinics Row */}
-            {clinics.length > 0 && (
-                <div style={{ ...S.widget, marginBottom: 20, padding: '14px 18px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: clinics.length > 1 ? 10 : 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <Building2 size={15} color="#E0AA3E" />
-                            <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)' }}>My Clinics</span>
-                            <span style={S.countBadge}>{clinics.length}</span>
-                        </div>
-                        <button onClick={() => navigate('/clinics')} style={S.viewAll}>Manage <ChevronRight size={12} /></button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        {clinics.map(c => (
-                            <div key={c.id} onClick={() => navigate(`/clinics/${c.id}`)} style={{
-                                display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
-                                borderRadius: 10, border: '1px solid var(--border)',
-                                background: 'var(--bg-page)', cursor: 'pointer', flex: '1 1 auto', minWidth: 200,
-                                transition: 'border-color 0.15s'
-                            }}>
-                                <div style={{ width: 34, height: 34, borderRadius: 8, background: 'rgba(224,170,62,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                    <Building2 size={16} color="#E0AA3E" />
-                                </div>
-                                <div style={{ minWidth: 0 }}>
-                                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
-                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 3 }}>
-                                        {c.city && <><MapPin size={10} /> {c.city}</>}
-                                        {c.specialty && <> · {c.specialty}</>}
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            {/* 3-Column Layout */}
-            <div style={S.threeCol}>
-                {/* Today's Schedule */}
-                <div style={S.widget}>
-                    <WidgetHeader icon={Calendar} title="Today's Schedule" count={todayAppts.length} onViewAll={() => navigate('/appointments')} />
-                    {todayAppts.length > 0 ? (<>
-                        {(() => { const done = todayAppts.filter(a => a.status === 'COMPLETED').length; const pct = Math.round((done / todayAppts.length) * 100); return (
-                            <div style={{ marginBottom: 12 }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: 4 }}>
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} color="#22c55e" />{done} of {todayAppts.length} seen</span>
-                                    <span style={{ fontWeight: 600, color: pct === 100 ? '#22c55e' : 'var(--text-muted)' }}>{pct}%</span>
-                                </div>
-                                <div style={{ height: 4, borderRadius: 2, backgroundColor: 'var(--border)' }}>
-                                    <div style={{ height: '100%', borderRadius: 2, background: 'linear-gradient(90deg,#22c55e,#16a34a)', width: `${pct}%`, transition: 'width 600ms ease' }} />
-                                </div>
-                            </div>
-                        );})()}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            {todayAppts.slice(0, 6).map((a, i) => {
-                                const dotColor = a.status === 'CONFIRMED' ? '#3b82f6' : a.status === 'COMPLETED' ? '#22c55e' : '#f59e0b';
-                                return (
-                                    <div key={i} style={{ ...S.scheduleRow, cursor: 'pointer' }}
-                                        onClick={() => navigate('/appointments')}
-                                        onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--bg-page)'}
-                                        onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}>
-                                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', width: 55, flexShrink: 0 }}>{a.startTime}</span>
-                                        <div style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
-                                        <div style={{ flex: 1, minWidth: 0 }}>
-                                            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.patientName || 'Patient'}</div>
-                                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{a.clinicName || ''}</div>
-                                        </div>
-                                        <ChevronRight size={12} color="var(--text-dim)" />
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </>) : <EmptyMsg text="No appointments today" />}
-                </div>
-
+            {/* 2-Column Layout */}
+            <div style={S.twoCol}>
                 {/* Recent Activity */}
                 <div style={S.widget}>
                     <WidgetHeader icon={Activity} title="Recent Activity" count={recentActivity.length} onViewAll={() => navigate('/visits')} />
@@ -384,7 +409,13 @@ const PhysicianDashboardPage = () => {
                 </div>
             </div>
 
-
+            {/* Add Patient Modal */}
+            {showAddPatient && (
+                <AddPatientFlow
+                    onClose={() => setShowAddPatient(false)}
+                    onPatientAdded={() => fetchAll()}
+                />
+            )}
         </div>
     );
 };
@@ -416,8 +447,6 @@ const WidgetHeader = ({ icon: Icon, title, count, onViewAll }) => (
     </div>
 );
 
-
-
 const EmptyMsg = ({ text, icon }) => (
     <div style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
         {icon || <Stethoscope size={28} style={{ opacity: 0.3 }} />}
@@ -439,17 +468,13 @@ const S = {
     kpiGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14, marginBottom: 16 },
     kpi: { background: 'var(--bg-surface, #1C1C1C)', border: '1px solid var(--border, #333)', borderRadius: 14, padding: '18px 16px', cursor: 'pointer', transition: 'all 0.2s', textAlign: 'center' },
     kpiIcon: { width: 44, height: 44, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px' },
-    nextPatient: { background: 'linear-gradient(135deg, rgba(224,170,62,0.08), rgba(224,170,62,0.02))', border: '1px solid rgba(224,170,62,0.25)', borderRadius: 14, padding: '16px 20px', marginBottom: 20, cursor: 'pointer', transition: 'all 0.2s' },
-    nextAvatar: { width: 44, height: 44, borderRadius: 12, background: 'rgba(224,170,62,0.15)', color: '#E0AA3E', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '1rem' },
-    threeCol: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, marginBottom: 20 },
+    twoCol: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, marginBottom: 20 },
     widget: { background: 'var(--bg-surface, #1C1C1C)', border: '1px solid var(--border, #333)', borderRadius: 14, padding: 20 },
     wTitle: { fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 },
     countBadge: { fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: 'rgba(224,170,62,0.12)', color: '#E0AA3E' },
     viewAll: { display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 500, padding: 0 },
-    scheduleRow: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px', borderRadius: 8 },
     activityRow: { display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 6px', borderRadius: 8, cursor: 'pointer' },
 
-    skeleton: { borderRadius: 14, background: 'var(--bg-surface, #1C1C1C)', animation: 'pulse 1.5s ease-in-out infinite' },
     onboardingBanner: {
         display: 'flex', alignItems: 'center', gap: 16, justifyContent: 'space-between',
         background: 'linear-gradient(135deg, rgba(224,170,62,0.10), rgba(224,170,62,0.04))',

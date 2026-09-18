@@ -6,22 +6,32 @@ import {
     Mail, Phone, MoreHorizontal, Trash2, Pin, Tag as TagIcon, FilterX,
     Stethoscope, Shield, Calendar, ClipboardList, MessageSquare, Pill,
     Heart, AlertCircle, ArrowUpDown, LayoutList, LayoutGrid, ChevronRight, MapPin, Building2,
-    Globe, Save, Edit3, FilePlus
+    Globe, Save, Edit3, FilePlus, Play, Loader2, DollarSign
 } from 'lucide-react';
 import api from '../services/api';
 import toast from '../utils/toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 import VerifiedBadge from '../components/VerifiedBadge';
 import PatientNoteDrawer from '../components/PatientNoteDrawer';
+import { useClinic } from '../contexts/ClinicContext';
 import { useUserContext } from '../contexts/UserContextProvider';
 import ConfirmModal from '../components/ConfirmModal';
+import AddPatientFlow from '../components/AddPatientFlow';
+import PatientTimeline from '../components/PatientTimeline';
 
 const ConnectionsPage = () => {
     const navigate = useNavigate();
     const { t } = useTranslation();
-    const { activeContext, isPersonalMode, isClinicMode } = useUserContext();
+    const { activeContext, isClinicMode } = useUserContext();
+    const { activeClinic } = useClinic();
     const [connections, setConnections] = useState([]);
+    const [startingVisitId, setStartingVisitId] = useState(null);
     const [pending, setPending] = useState([]);
+
+    // Today's appointments
+    const [todayAppts, setTodayAppts] = useState([]);
+    const [todayLoading, setTodayLoading] = useState(false);
+    const [checkingInId, setCheckingInId] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -83,11 +93,12 @@ const ConnectionsPage = () => {
     const [pinSuccess, setPinSuccess] = useState(null);
     // QR code (local, base64)
     const [qrData, setQrData] = useState(null);
+    // Add patient modal (physician)
+    const [showAddPatient, setShowAddPatient] = useState(false);
 
     const userType = JSON.parse(localStorage.getItem('user') || '{}').userType;
-    // In Personal Health mode, physician should see patient view ("My Doctors")
     // In Clinic mode, receptionist should see physician's patient view ("My Patients")
-    const isPhysician = (userType === 'PHYSICIAN' && !isPersonalMode) || isClinicMode;
+    const isPhysician = userType === 'PHYSICIAN' || isClinicMode;
 
     const fetchData = useCallback(async () => {
         setLoading(true);
@@ -121,6 +132,32 @@ const ConnectionsPage = () => {
     useEffect(() => { 
         fetchData(); 
     }, [fetchData]);
+
+    // Fetch today's appointments for physician
+    useEffect(() => {
+        if (!isPhysician || !activeClinic?.id) return;
+        setTodayLoading(true);
+        api.get(`/appointments/queue?clinicId=${activeClinic.id}`)
+            .then(r => setTodayAppts(r.data?.queue || []))
+            .catch(() => {})
+            .finally(() => setTodayLoading(false));
+    }, [isPhysician, activeClinic?.id]);
+
+    const handleCheckIn = async (apptId) => {
+        setCheckingInId(apptId);
+        try {
+            await api.put(`/appointments/${apptId}/check-in`);
+            // Update local state
+            setTodayAppts(prev => prev.map(a => 
+                a.id === apptId ? { ...a, checkedIn: true, status: 'CONFIRMED', checkedInAt: new Date().toISOString() } : a
+            ));
+            toast.success('Patient checked in → added to waiting room');
+        } catch (err) {
+            toast.error(err.response?.data?.error || 'Failed to check in');
+        } finally {
+            setCheckingInId(null);
+        }
+    };
 
     // Fetch external doctors for patients
     useEffect(() => {
@@ -457,14 +494,16 @@ const ConnectionsPage = () => {
                     <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', margin: 0 }}>{subtitle}</p>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
+                    {!isPhysician && (
                     <button onClick={() => setShowSearch(!showSearch)} style={{
                         display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 20px',
                         borderRadius: '8px', border: 'none', backgroundColor: '#E0AA3E', color: '#000',
                         fontSize: '0.9rem', fontWeight: '600', cursor: 'pointer'
                     }}>
                         <UserPlus size={18} />
-                        {isPhysician ? t('connections.addPatient', 'Add Patient') : t('connections.addDoctor', 'Add Doctor')}
+                        {t('connections.addDoctor', 'Add Doctor')}
                     </button>
+                    )}
                     {!isPhysician && (
                         <button onClick={() => { setShowExtDocForm(!showExtDocForm); setEditingExtDoc(null); setExtDocForm({ name: '', specialty: '', clinicName: '', phone: '', email: '', address: '', notes: '' }); }} style={{
                             display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 16px',
@@ -480,28 +519,7 @@ const ConnectionsPage = () => {
                 </div>
             </div>
 
-            {/* Physician Stats Bar */}
-            {isPhysician && connections.length > 0 && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-                    {[
-                        { label: 'Connected', value: connections.length, icon: Users, color: '#E0AA3E' },
-                        { label: 'Clinic Files', value: clinicPatients.length, icon: ClipboardList, color: '#3b82f6' },
-                        { label: 'Pending', value: pending.length, icon: Clock, color: '#f59e0b' },
-                        { label: 'Pinned', value: Object.values(notesSummary.notes || {}).filter(n => n?.isPinned).length, icon: Pin, color: '#3b82f6' },
-                        { label: 'Overdue F/U', value: Object.values(clinicalSummaries).filter(s => s?.hasOverdueFollowUp).length, icon: AlertCircle, color: '#ef4444' },
-                    ].map((s, i) => (
-                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', borderRadius: '10px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-                            <div style={{ width: '34px', height: '34px', borderRadius: '9px', background: `${s.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <s.icon size={16} style={{ color: s.color }} />
-                            </div>
-                            <div>
-                                <div style={{ fontSize: '1.15rem', fontWeight: '700', color: 'var(--text-primary)' }}>{s.value}</div>
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{s.label}</div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            )}
+            {/* Physician Stats Bar — hidden for cleaner view */}
 
             {/* Inline Patient Search — always visible for physicians with patients */}
             {isPhysician && connections.length > 0 && (
@@ -548,33 +566,7 @@ const ConnectionsPage = () => {
                 </div>
             )}
 
-            {/* Physician Sort + View Controls */}
-            {isPhysician && connections.length > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                        <ArrowUpDown size={14} color="var(--text-muted)" />
-                        {[
-                            { key: 'name', label: 'Name' },
-                            { key: 'lastVisit', label: 'Last Visit' },
-                            { key: 'date', label: 'Connected' },
-                        ].map(s => (
-                            <button key={s.key} onClick={() => setSortBy(s.key)} style={{
-                                padding: '4px 12px', borderRadius: '14px', border: 'none', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer',
-                                backgroundColor: sortBy === s.key ? 'rgba(224,170,62,0.12)' : 'transparent',
-                                color: sortBy === s.key ? '#E0AA3E' : 'var(--text-muted)'
-                            }}>{s.label}</button>
-                        ))}
-                    </div>
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                        <button onClick={() => setViewMode('list')} style={{ padding: '6px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: viewMode === 'list' ? 'rgba(224,170,62,0.12)' : 'transparent' }}>
-                            <LayoutList size={16} color={viewMode === 'list' ? '#E0AA3E' : 'var(--text-muted)'} />
-                        </button>
-                        <button onClick={() => setViewMode('grid')} style={{ padding: '6px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: viewMode === 'grid' ? 'rgba(224,170,62,0.12)' : 'transparent' }}>
-                            <LayoutGrid size={16} color={viewMode === 'grid' ? '#E0AA3E' : 'var(--text-muted)'} />
-                        </button>
-                    </div>
-                </div>
-            )}
+            {/* Physician Sort + View Controls — hidden for cleaner view */}
 
             {/* PE1: Patient Doctor Stats */}
             {!isPhysician && (connections.length > 0 || externalDoctors.length > 0) && (
@@ -804,8 +796,8 @@ const ConnectionsPage = () => {
                 </div>
             )}
 
-            {/* Search & Invite Panel */}
-            {showSearch && (
+            {/* Search & Invite Panel — only for patients (physicians use AddPatientFlow modal) */}
+            {showSearch && !isPhysician && (
                 <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '12px', border: '1px solid var(--border)', padding: '20px', marginBottom: '20px' }}>
                     <div style={{ position: 'relative', marginBottom: '12px' }}>
                         <Search size={18} color="var(--text-muted)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
@@ -975,8 +967,8 @@ const ConnectionsPage = () => {
                 </div>
             )}
 
-            {/* Create New Patient (physician only) */}
-            {isPhysician && (
+            {/* Create New Patient — replaced by AddPatientFlow modal */}
+            {false && isPhysician && (
                 <div style={{ marginBottom: '20px' }}>
                     {!showCreateForm ? (
                         <button onClick={() => setShowCreateForm(true)} style={{
@@ -1133,8 +1125,8 @@ const ConnectionsPage = () => {
                     </div>
                 </div>
             )}
-            {/* Clinic Patients (physician-owned charts, no app account) */}
-            {isPhysician && clinicPatients.length > 0 && (
+            {/* Clinic Patients — hidden for cleaner view */}
+            {false && isPhysician && clinicPatients.length > 0 && (
                 <div style={{ marginBottom: '24px' }}>
                     <h3 style={{ fontSize: '0.9rem', fontWeight: '600', color: '#3b82f6', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <ClipboardList size={16} /> Clinic Patient Files ({clinicPatients.length})
@@ -1211,8 +1203,6 @@ const ConnectionsPage = () => {
                     </div>
                 </div>
             )}
-
-            {/* Connected List */}
             <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                     <h3 style={{
@@ -1298,321 +1288,180 @@ const ConnectionsPage = () => {
                     </div>
                 )}
 
-                <div style={{ display: 'grid', gap: isPhysician && viewMode === 'grid' ? '14px' : '8px', gridTemplateColumns: isPhysician && viewMode === 'grid' ? 'repeat(auto-fill, minmax(340px, 1fr))' : '1fr' }}>
+                <div style={{ display: 'grid', gap: '6px', gridTemplateColumns: '1fr' }}>
                     {displayConnections.map(conn => {
                         const other = isPhysician ? conn.patientUser : conn.physicianUser;
-                        const patientTags = isPhysician ? (notesSummary.tags[conn.patientUserId] || []) : [];
-                        const isPinned = isPhysician ? notesSummary.notes[conn.patientUserId]?.isPinned : false;
                         const cs = isPhysician ? (clinicalSummaries[conn.patientUserId] || {}) : {};
 
                         return (
                             <div key={conn.id}
                                 style={{
-                                    padding: '16px 18px', borderRadius: '12px', backgroundColor: 'var(--bg-surface)',
-                                    border: `1px solid ${cs.hasOverdueFollowUp ? 'rgba(239,68,68,0.3)' : hoveredId === conn.id ? 'rgba(224,170,62,0.35)' : 'var(--border)'}`,
-                                    transition: 'all 150ms ease', cursor: isPhysician ? 'pointer' : 'default', position: 'relative'
+                                    padding: '12px 16px', borderRadius: '10px', backgroundColor: 'var(--bg-surface)',
+                                    border: `1px solid ${hoveredId === conn.id ? 'rgba(224,170,62,0.3)' : 'var(--border)'}`,
+                                    transition: 'all 150ms ease', cursor: 'pointer',
+                                    display: 'flex', alignItems: 'center', gap: '12px',
                                 }}
-                                onClick={() => { if (isPhysician) navigate(`/patients/${conn.patientUserId}`); }}
+                                onClick={() => {
+                                    if (isPhysician) {
+                                        const url = conn.subprofileId
+                                            ? `/patients/${conn.patientUserId}?subprofileId=${conn.subprofileId}`
+                                            : `/patients/${conn.patientUserId}`;
+                                        navigate(url);
+                                    } else {
+                                        navigate(`/doctor/${conn.physicianUserId}/schedule`);
+                                    }
+                                }}
                                 onMouseEnter={() => setHoveredId(conn.id)}
                                 onMouseLeave={() => setHoveredId(null)}
                             >
-                                {isPhysician && cs.unreadMessages > 0 && (
-                                    <div style={{ position: 'absolute', top: 12, right: 12, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#ef4444', color: '#fff', fontSize: '0.65rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{cs.unreadMessages}</div>
-                                )}
-                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
-                                    <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'linear-gradient(135deg, rgba(224,170,62,0.12), rgba(224,170,62,0.04))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: '700', color: '#E0AA3E', flexShrink: 0 }}>{other?.displayName?.charAt(0) || '?'}</div>
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                            <span style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-primary)' }}>{other?.displayName}</span>
-                                            {!isPhysician && <VerifiedBadge verified={other?.physicianProfile?.verified} />}
-                                            {isPinned && <Pin size={13} color="#E0AA3E" fill="#E0AA3E" />}
-                                            {cs.hasOverdueFollowUp && <span style={{ fontSize: '0.63rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontWeight: 700 }}>F/U overdue</span>}
-                                            {cs.familyCount > 0 && <span style={{ fontSize: '0.63rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(168,85,247,0.1)', color: '#a855f7', fontWeight: 600 }}>{cs.familyCount} family</span>}
-                                        </div>
-                                        {isPhysician && (
-                                            <div style={{ display: 'flex', gap: '10px', marginTop: '4px', fontSize: '0.73rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                                                {cs.conditionsCount > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Heart size={11} color="#f59e0b" /> {cs.conditionsCount} cond.</span>}
-                                                {cs.medsCount > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><Pill size={11} color="#22c55e" /> {cs.medsCount} meds</span>}
-                                                <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><ClipboardList size={11} color="#3b82f6" /> {cs.visitCount || 0} visits</span>
-                                                {cs.lastVisitDate ? <span>Last: {new Date(cs.lastVisitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span> : <span style={{ color: 'var(--text-dim)' }}>Never seen</span>}
-                                            </div>
-                                        )}
-                                        {patientTags.length > 0 && (
-                                            <div style={{ display: 'flex', gap: '5px', margin: '5px 0 2px', flexWrap: 'wrap' }}>
-                                                {patientTags.map(tg => <span key={tg.id} style={{ fontSize: '0.68rem', padding: '2px 6px', borderRadius: '10px', backgroundColor: `${tg.color}15`, color: tg.color, fontWeight: '600' }}>{tg.tag}</span>)}
-                                            </div>
-                                        )}
-                                        {!isPhysician && other?.physicianProfile?.specialty && (
-                                            <div style={{ fontSize: '0.75rem', color: '#3b82f6', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '1px' }}><Stethoscope size={11} /> {other.physicianProfile.specialty}</div>
-                                        )}
-                                        {!isPhysician && (() => {
-                                            const slot = availability[conn.physicianUserId];
-                                            return slot ? <div style={{ fontSize: '0.7rem', color: '#22c55e', fontWeight: '500', marginTop: '2px' }}>Next: {new Date(slot.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} {slot.time}</div>
-                                                : <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px' }}>No upcoming slots</div>;
-                                        })()}
-                                        {/* D1: Last visit date per doctor */}
-                                        {!isPhysician && lastVisitMap[conn.physicianUserId] && (
-                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '1px' }}>
-                                                Last visit: {new Date(lastVisitMap[conn.physicianUserId]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                                            </div>
-                                        )}
-                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'flex', gap: '10px', marginTop: '4px' }}>
-                                            <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Mail size={11} /> {other?.email}</span>
-                                            {other?.phone && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Phone size={11} /> {other.phone}</span>}
-                                        </div>
-                                        {conn.subprofile && <div style={{ fontSize: '0.7rem', color: '#a78bfa', marginTop: '2px' }}>For: {conn.subprofile.name} ({conn.subprofile.relation})</div>}
+                                {/* Avatar */}
+                                <div style={{
+                                    width: '40px', height: '40px', borderRadius: '50%',
+                                    background: conn.subprofileId
+                                        ? 'linear-gradient(135deg, rgba(168,85,247,0.15), rgba(168,85,247,0.05))'
+                                        : 'linear-gradient(135deg, rgba(224,170,62,0.12), rgba(224,170,62,0.04))',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    fontSize: '0.95rem', fontWeight: '700',
+                                    color: conn.subprofileId ? '#a855f7' : '#E0AA3E',
+                                    flexShrink: 0,
+                                }}>{conn.subprofile ? conn.subprofile.name?.charAt(0) : (other?.displayName?.charAt(0) || '?')}</div>
 
-                                        {/* M4.4: Patient-side action buttons — Book, Message, Expand Profile */}
-                                        {!isPhysician && (
-                                            <div style={{ display: 'flex', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
-                                                <button onClick={(e) => { e.stopPropagation(); navigate(`/doctor/${conn.physicianUserId}/schedule`); }} style={{
-                                                    display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px',
-                                                    border: '1px solid rgba(224,170,62,0.25)', background: 'rgba(224,170,62,0.08)',
-                                                    color: '#E0AA3E', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
-                                                }}><Calendar size={12} /> Book Appointment</button>
-                                                <button onClick={(e) => { e.stopPropagation(); navigate(`/visits?logFor=${encodeURIComponent(other?.displayName || '')}&specialty=${encodeURIComponent(other?.physicianProfile?.specialty || '')}`); }} style={{
-                                                    display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px',
-                                                    border: '1px solid rgba(34,197,94,0.25)', background: 'rgba(34,197,94,0.08)',
-                                                    color: '#22c55e', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
-                                                }}><FilePlus size={12} /> Log Visit</button>
-                                                <button onClick={(e) => { e.stopPropagation(); navigate(`/messages?userId=${conn.physicianUserId}`); }} style={{
-                                                    display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px',
-                                                    border: '1px solid rgba(59,130,246,0.25)', background: 'rgba(59,130,246,0.08)',
-                                                    color: '#3b82f6', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
-                                                }}><MessageSquare size={12} /> Message</button>
-                                                <button onClick={(e) => { e.stopPropagation(); navigate(`/doctor/${conn.physicianUserId}`); }} style={{
-                                                    display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px',
-                                                    border: '1px solid rgba(139,92,246,0.25)', background: 'rgba(139,92,246,0.04)',
-                                                    color: '#8b5cf6', fontSize: '0.72rem', fontWeight: '600', cursor: 'pointer'
-                                                }}><ChevronRight size={12} /> View Profile</button>
-                                            </div>
-                                        )}
-
-                                        {/* M4.4: Expanded Doctor Profile Card */}
-                                        {!isPhysician && expandedDoc === conn.id && other?.physicianProfile && (
-                                            <div style={{
-                                                marginTop: '12px', padding: '14px 16px', borderRadius: '10px',
-                                                backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)',
-                                                animation: 'fadeIn 200ms ease'
-                                            }}>
-                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: other.physicianProfile.bio ? '12px' : 0 }}>
-                                                    {[
-                                                        { label: 'Specialty', value: other.physicianProfile.specialty, icon: Stethoscope, color: '#3b82f6' },
-                                                        { label: 'Experience', value: other.physicianProfile.yearsOfExperience ? `${other.physicianProfile.yearsOfExperience} years` : '—', icon: Calendar, color: '#22c55e' },
-                                                        { label: 'License', value: other.physicianProfile.licenseNumber || '—', icon: Shield, color: '#f59e0b' },
-                                                        { label: 'Connected Since', value: conn.connectedAt ? new Date(conn.connectedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '—', icon: Users, color: '#a855f7' },
-                                                    ].map((item, i) => (
-                                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                            <item.icon size={13} color={item.color} />
-                                                            <div>
-                                                                <div style={{ fontSize: '0.62rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{item.label}</div>
-                                                                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>{item.value}</div>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                                {other.physicianProfile.qualifications && (
-                                                    <div style={{ marginBottom: '8px' }}>
-                                                        <div style={{ fontSize: '0.62rem', color: 'var(--text-dim)', textTransform: 'uppercase', marginBottom: '3px' }}>Qualifications</div>
-                                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-primary)' }}>{other.physicianProfile.qualifications}</div>
-                                                    </div>
-                                                )}
-                                                {other.physicianProfile.bio && (
-                                                    <div>
-                                                        <div style={{ fontSize: '0.62rem', color: 'var(--text-dim)', textTransform: 'uppercase', marginBottom: '3px' }}>About</div>
-                                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{other.physicianProfile.bio}</div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {/* Shared Family Members (patient only, always visible on card) */}
-                                        {!isPhysician && mySubprofiles.length > 0 && (() => {
-                                            const docId = conn.physicianUserId;
-                                            // Find subprofile connections for this doctor
-                                            const sharedConns = connections.filter(
-                                                c => c.physicianUserId === docId && c.subprofileId && c.status === 'ACCEPTED'
-                                            );
-                                            const sharedIds = new Set(sharedConns.map(c => c.subprofileId));
-                                            // Family members not yet shared with this doctor
-                                            const unsharedMembers = mySubprofiles.filter(sp => !sharedIds.has(sp.id));
-
-                                            return (
-                                                <div style={{
-                                                    marginTop: '10px', padding: '12px 14px', borderRadius: '10px',
-                                                    backgroundColor: 'rgba(168,85,247,0.04)',
-                                                    border: '1px solid rgba(168,85,247,0.15)',
-                                                    animation: 'fadeIn 200ms ease'
-                                                }}>
-                                                    <div style={{
-                                                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                                                        marginBottom: sharedConns.length > 0 ? '10px' : '0'
-                                                    }}>
-                                                        <div style={{
-                                                            display: 'flex', alignItems: 'center', gap: '6px',
-                                                            fontSize: '0.78rem', fontWeight: '600', color: '#a855f7'
-                                                        }}>
-                                                            <Users size={14} /> Shared Family Members
-                                                        </div>
-                                                        {unsharedMembers.length > 0 && (
-                                                            <div style={{ position: 'relative' }}>
-                                                                <button
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        setShowShareDropdown(showShareDropdown === docId ? null : docId);
-                                                                    }}
-                                                                    style={{
-                                                                        display: 'flex', alignItems: 'center', gap: '4px',
-                                                                        padding: '4px 10px', borderRadius: '6px',
-                                                                        border: '1px solid rgba(168,85,247,0.3)',
-                                                                        background: showShareDropdown === docId ? 'rgba(168,85,247,0.1)' : 'none',
-                                                                        color: '#a855f7', fontSize: '0.72rem',
-                                                                        fontWeight: '600', cursor: 'pointer'
-                                                                    }}
-                                                                >
-                                                                    <UserPlus size={12} /> Share
-                                                                </button>
-                                                                {showShareDropdown === docId && (
-                                                                    <div style={{
-                                                                        position: 'absolute', top: '100%', right: 0, marginTop: '4px',
-                                                                        minWidth: '200px', backgroundColor: 'var(--bg-surface)',
-                                                                        border: '1px solid var(--border)', borderRadius: '10px',
-                                                                        boxShadow: '0 8px 24px rgba(0,0,0,0.35)', zIndex: 200,
-                                                                        overflow: 'hidden'
-                                                                    }}>
-                                                                        <div style={{
-                                                                            padding: '8px 12px', fontSize: '0.68rem', fontWeight: '600',
-                                                                            color: 'var(--text-dim)', textTransform: 'uppercase',
-                                                                            borderBottom: '1px solid var(--border)', letterSpacing: '0.5px'
-                                                                        }}>
-                                                                            Select family member
-                                                                        </div>
-                                                                        {unsharedMembers.map(sp => (
-                                                                            <div
-                                                                                key={sp.id}
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    handleShareMember(docId, sp.id, sp.name);
-                                                                                }}
-                                                                                style={{
-                                                                                    padding: '10px 14px', cursor: 'pointer',
-                                                                                    fontSize: '0.85rem', color: 'var(--text-primary)',
-                                                                                    borderBottom: '1px solid var(--border)',
-                                                                                    display: 'flex', alignItems: 'center', gap: '8px',
-                                                                                    transition: 'background 100ms'
-                                                                                }}
-                                                                                onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(168,85,247,0.06)'}
-                                                                                onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-                                                                            >
-                                                                                <div style={{
-                                                                                    width: '26px', height: '26px', borderRadius: '50%',
-                                                                                    background: 'linear-gradient(135deg, rgba(168,85,247,0.15), rgba(168,85,247,0.05))',
-                                                                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                                                    fontSize: '0.7rem', fontWeight: '700', color: '#a855f7'
-                                                                                }}>
-                                                                                    {sp.name?.charAt(0) || '?'}
-                                                                                </div>
-                                                                                <div>
-                                                                                    <div style={{ fontWeight: '600', fontSize: '0.82rem' }}>{sp.name}</div>
-                                                                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{sp.relation?.toLowerCase()}</div>
-                                                                                </div>
-                                                                            </div>
-                                                                        ))}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </div>
-
-                                                    {sharedConns.length === 0 ? (
-                                                        <div style={{
-                                                            fontSize: '0.78rem', color: 'var(--text-muted)',
-                                                            padding: '6px 0', fontStyle: 'italic'
-                                                        }}>
-                                                            Only treating you directly — no family members shared yet
-                                                        </div>
-                                                    ) : (
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                                            {sharedConns.map(sc => (
-                                                                <div key={sc.id} style={{
-                                                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                                                                    padding: '8px 10px', borderRadius: '8px',
-                                                                    backgroundColor: 'rgba(168,85,247,0.06)',
-                                                                    border: '1px solid rgba(168,85,247,0.1)'
-                                                                }}>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                                        <div style={{
-                                                                            width: '28px', height: '28px', borderRadius: '50%',
-                                                                            background: 'linear-gradient(135deg, rgba(168,85,247,0.18), rgba(168,85,247,0.06))',
-                                                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                                            fontSize: '0.72rem', fontWeight: '700', color: '#a855f7'
-                                                                        }}>
-                                                                            {sc.subprofile?.name?.charAt(0) || '?'}
-                                                                        </div>
-                                                                        <div>
-                                                                            <div style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-primary)' }}>
-                                                                                {sc.subprofile?.name}
-                                                                            </div>
-                                                                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                                                                                {sc.subprofile?.relation?.toLowerCase()}
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                    <button
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            handleRevokeMember(sc.subprofileId, docId, sc.subprofile?.name);
-                                                                        }}
-                                                                        style={{
-                                                                            padding: '3px 8px', borderRadius: '5px',
-                                                                            border: '1px solid rgba(239,68,68,0.2)',
-                                                                            background: 'none', color: '#ef4444',
-                                                                            fontSize: '0.68rem', fontWeight: '600',
-                                                                            cursor: 'pointer', opacity: 0.7,
-                                                                            transition: 'opacity 150ms'
-                                                                        }}
-                                                                        onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                                                                        onMouseLeave={e => e.currentTarget.style.opacity = '0.7'}
-                                                                    >
-                                                                        Revoke
-                                                                    </button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })()}
-
-                                        {isPhysician && (
-                                            <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
-                                                {[
-                                                    ...(!isClinicMode ? [{ icon: ClipboardList, label: 'Visit', color: '#22c55e', path: '/visits' }] : []),
-                                                    ...(!isClinicMode ? [{ icon: MessageSquare, label: 'Message', color: '#3b82f6', path: `/messages?userId=${conn.patientUserId}` }] : []),
-                                                    { icon: Calendar, label: 'Appt', color: '#E0AA3E', path: '/appointments' },
-                                                    ...(!isClinicMode ? [{ icon: Pill, label: 'Rx', color: '#a855f7', path: '/prescriptions' }] : []),
-                                                ].map((qa, qi) => (
-                                                    <button key={qi} onClick={(e) => { e.stopPropagation(); navigate(qa.path); }} style={{
-                                                        display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px',
-                                                        border: `1px solid ${qa.color}25`, background: `${qa.color}08`,
-                                                        color: qa.color, fontSize: '0.7rem', fontWeight: '600', cursor: 'pointer'
-                                                    }}><qa.icon size={12} /> {qa.label}</button>
-                                                ))}
-                                            </div>
+                                {/* Name + info */}
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <span style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-primary)' }}>
+                                            {conn.subprofile ? conn.subprofile.name : other?.displayName}
+                                        </span>
+                                        {conn.subprofile && (
+                                            <span style={{
+                                                fontSize: '0.62rem', padding: '1px 7px', borderRadius: 8,
+                                                background: 'rgba(168,85,247,0.1)', color: '#a855f7', fontWeight: 600,
+                                            }}>{conn.subprofile.relation}</span>
                                         )}
                                     </div>
-                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', flexShrink: 0 }}>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{conn.connectedAt && new Date(conn.connectedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' })}</div>
-                                        {confirmRemoveId === conn.id ? (
-                                            <div style={{ display: 'flex', gap: 4 }}>
-                                                <button onClick={(e) => { e.stopPropagation(); handleRemove(conn.id); }} style={{ padding: '3px 10px', borderRadius: 6, border: 'none', background: '#ef4444', color: '#fff', fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer' }}>Remove</button>
-                                                <button onClick={(e) => { e.stopPropagation(); setConfirmRemoveId(null); }} style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontSize: '0.7rem', cursor: 'pointer' }}>Cancel</button>
-                                            </div>
-                                        ) : (
-                                            !isClinicMode && <button onClick={(e) => { e.stopPropagation(); handleRemove(conn.id); }} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px', opacity: 0.4 }} title="Disconnect"><Trash2 size={14} /></button>
-                                        )}
-                                    </div>
+                                    {isPhysician && (
+                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                            {conn.subprofile
+                                                ? `via ${other?.displayName} · ${other?.phone || other?.email || ''}`
+                                                : (other?.phone || other?.email)}
+                                        </div>
+                                    )}
+                                    {!isPhysician && other?.physicianProfile?.specialty && (
+                                        <div style={{ fontSize: '0.72rem', color: '#3b82f6', marginTop: 2 }}>
+                                            {other.physicianProfile.specialty}
+                                        </div>
+                                    )}
                                 </div>
+
+                                {/* Right side — visit count + last visit */}
+                                {isPhysician && (
+                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                        <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                            {cs.visitCount || 0} visits
+                                        </div>
+                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: 2 }}>
+                                            {cs.lastVisitDate
+                                                ? new Date(cs.lastVisitDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                                                : 'No visits'
+                                            }
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Start Visit button */}
+                                {isPhysician && (
+                                    <button
+                                        onClick={async (e) => {
+                                            e.stopPropagation();
+                                            const clinic = activeClinic;
+                                            if (!clinic?.id) { toast.error('Select a clinic first'); return; }
+                                            setStartingVisitId(conn.id);
+                                            try {
+                                                const res = await api.post('/visits', {
+                                                    clinicId: clinic.id,
+                                                    patientUserId: conn.patientUserId,
+                                                    subprofileId: conn.subprofileId || undefined,
+                                                });
+                                                navigate(`/visits/${res.data.id}`);
+                                            } catch (err) {
+                                                toast.error(err.response?.data?.error || 'Failed to start visit');
+                                            } finally {
+                                                setStartingVisitId(null);
+                                            }
+                                        }}
+                                        title="Start Visit"
+                                        style={{
+                                            width: 32, height: 32, borderRadius: '8px',
+                                            border: '1.5px solid #E0AA3E',
+                                            backgroundColor: 'rgba(224,170,62,0.08)',
+                                            color: '#E0AA3E', cursor: 'pointer',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            flexShrink: 0, transition: 'all 150ms',
+                                        }}
+                                        onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.2)'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.08)'; }}
+                                    >
+                                        {startingVisitId === conn.id
+                                            ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                                            : <Play size={14} />}
+                                    </button>
+                                )}
+                                {/* Billing */}
+                                {isPhysician && (
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); navigate(`/patients/${conn.patientUserId}/billing`); }}
+                                        title="Billing"
+                                        style={{
+                                            width: 32, height: 32, borderRadius: '8px',
+                                            border: '1px solid var(--border)',
+                                            backgroundColor: 'var(--bg-page)',
+                                            color: '#22c55e', cursor: 'pointer',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            flexShrink: 0, transition: 'all 150ms',
+                                        }}
+                                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#22c55e'; e.currentTarget.style.backgroundColor = 'rgba(34,197,94,0.08)'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.backgroundColor = 'var(--bg-page)'; }}
+                                    >
+                                        <DollarSign size={14} />
+                                    </button>
+                                )}
+                                {/* Remove Patient */}
+                                {isPhysician && (
+                                    <button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setConfirmModal({
+                                                isOpen: true,
+                                                title: 'Remove Patient',
+                                                message: `Remove ${other?.displayName || 'this patient'} from your patient list? Their records will remain but you will no longer have access.`,
+                                                onConfirm: async () => {
+                                                    try {
+                                                        await api.delete(`/connections/${conn.id}`);
+                                                        fetchConnections();
+                                                    } catch (err) { setError(err?.response?.data?.error || 'Failed to remove'); }
+                                                    setConfirmModal(m => ({ ...m, isOpen: false }));
+                                                }
+                                            });
+                                        }}
+                                        title="Remove Patient"
+                                        style={{
+                                            width: 32, height: 32, borderRadius: '8px',
+                                            border: '1px solid rgba(239,68,68,0.2)',
+                                            backgroundColor: 'transparent',
+                                            color: '#ef4444', cursor: 'pointer',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            flexShrink: 0, transition: 'all 150ms',
+                                            opacity: 0.5,
+                                        }}
+                                        onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.backgroundColor = 'rgba(239,68,68,0.08)'; }}
+                                        onMouseLeave={e => { e.currentTarget.style.opacity = '0.5'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                                    >
+                                        <Trash2 size={14} />
+                                    </button>
+                                )}
+
+                                {/* Arrow */}
+                                <ChevronRight size={16} color="var(--text-dim)" />
                             </div>
                         );
                     })}
@@ -1795,6 +1644,14 @@ const ConnectionsPage = () => {
                 onConfirm={confirmModal.onConfirm}
                 onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
             />
+
+            {/* Add Patient Modal (physician) */}
+            {showAddPatient && (
+                <AddPatientFlow
+                    onClose={() => setShowAddPatient(false)}
+                    onPatientAdded={() => fetchData()}
+                />
+            )}
         </div>
     );
 };

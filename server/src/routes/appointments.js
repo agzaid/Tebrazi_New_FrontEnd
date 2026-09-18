@@ -11,6 +11,7 @@ const router = express.Router();
 const { authCheck } = require('../middleware/auth');
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 
 
@@ -177,6 +178,76 @@ router.post('/slots/bulk', async (req, res) => {
 });
 
 // ============================================================================
+// SYNC SLOTS FROM STRUCTURED HOURS
+// ============================================================================
+router.post('/slots/sync-from-hours', async (req, res) => {
+    try {
+        const { clinicId, schedule } = req.body;
+        if (!clinicId || !schedule || !Array.isArray(schedule)) {
+            return res.status(400).json({ error: 'clinicId and a schedule array are required' });
+        }
+
+        const userId = req.user.id;
+        const physician = await prisma.physicianProfile.findUnique({
+            where: { userId }
+        });
+        if (!physician) return res.status(400).json({ error: 'Physician profile required' });
+
+        const clinic = await prisma.clinic.findFirst({
+            where: { id: clinicId, physicianId: physician.id }
+        });
+        if (!clinic) return res.status(403).json({ error: 'Not your clinic' });
+
+        await prisma.timeSlot.deleteMany({
+            where: { physicianId: physician.id, clinicId }
+        });
+
+        const allSlots = [];
+        for (const entry of schedule) {
+            const { dayOfWeek, startTime, endTime, slotDuration } = entry;
+            if (dayOfWeek === undefined || !startTime || !endTime) continue;
+            
+            const duration = slotDuration || 15;
+            const [startH, startM] = startTime.split(':').map(Number);
+            const [endH, endM] = endTime.split(':').map(Number);
+            let currentMinutes = startH * 60 + startM;
+            const endMinutes = endH * 60 + endM;
+
+            while (currentMinutes + duration <= endMinutes) {
+                const sH = String(Math.floor(currentMinutes / 60)).padStart(2, '0');
+                const sM = String(currentMinutes % 60).padStart(2, '0');
+                const eMin = currentMinutes + duration;
+                const eH = String(Math.floor(eMin / 60)).padStart(2, '0');
+                const eM = String(eMin % 60).padStart(2, '0');
+                allSlots.push({
+                    clinicId, physicianId: physician.id,
+                    dayOfWeek: parseInt(dayOfWeek),
+                    startTime: `${sH}:${sM}`, endTime: `${eH}:${eM}`,
+                    slotDuration: duration
+                });
+                currentMinutes += duration;
+            }
+        }
+
+        let createdCount = 0;
+        if (allSlots.length > 0) {
+            const created = await prisma.timeSlot.createMany({ data: allSlots });
+            createdCount = created.count;
+        }
+
+        await prisma.clinic.update({
+            where: { id: clinicId },
+            data: { workingHours: JSON.stringify(schedule) }
+        });
+
+        return res.status(200).json({ count: createdCount, message: `${createdCount} slots created` });
+    } catch (error) {
+        logger.error({ err: error }, '[Appointments] Sync from hours error');
+        return res.status(500).json({ error: 'Failed to sync slots' });
+    }
+});
+
+// ============================================================================
 // AVAILABLE SLOTS — Patient views doctor availability for a date
 // ============================================================================
 
@@ -196,6 +267,29 @@ router.get('/available', async (req, res) => {
             where: { userId: physicianUserId }
         });
         if (!physician) return res.json([]);
+
+        // Check if clinic allows patient booking
+        if (clinicId) {
+            const clinic = await prisma.clinic.findUnique({
+                where: { id: clinicId },
+                select: { allowPatientBooking: true, physicianId: true }
+            });
+            if (clinic && !clinic.allowPatientBooking) {
+                // Allow if requester is the physician or their staff
+                const requesterId = req.user?.id;
+                const isOwner = requesterId === physicianUserId;
+                let isStaff = false;
+                if (!isOwner && requesterId) {
+                    const staff = await prisma.clinicStaff.findFirst({
+                        where: { clinicId, userId: requesterId, isActive: true }
+                    });
+                    isStaff = !!staff;
+                }
+                if (!isOwner && !isStaff) {
+                    return res.json([]); // Patient cannot see slots
+                }
+            }
+        }
 
         const targetDate = new Date(date + 'T12:00:00');
         const dayOfWeek = targetDate.getDay(); // 0=Sun, 6=Sat
@@ -255,7 +349,7 @@ router.get('/available', async (req, res) => {
  * Lists appointments. Physician: their appointments. Patient: their bookings.
  * Query: ?status=PENDING&date=2026-03-10
  */
-router.get('/', async (req, res) => {
+router.get('/', cacheMiddleware(15), async (req, res) => {
     try {
         const userId = req.user.id;
         const userType = req.user.userType;
@@ -303,18 +397,21 @@ router.get('/', async (req, res) => {
                 },
                 subprofile: { select: { name: true, relation: true } }
             },
-            orderBy: { appointmentDate: 'asc' }
+            orderBy: { appointmentDate: 'asc' },
+            take: 200
         });
 
-        // Enrich with patient name for physicians and clinic staff
+        // Batch-enrich with patient names (single query instead of N+1)
         if (userType === 'PHYSICIAN' || where.clinicId) {
-            const enriched = await Promise.all(appointments.map(async (a) => {
-                const patient = await prisma.user.findUnique({
-                    where: { id: a.patientUserId },
-                    select: { displayName: true, phone: true }
-                });
-                return { ...a, patientUser: patient };
-            }));
+            const patientIds = [...new Set(appointments.map(a => a.patientUserId).filter(Boolean))];
+            const patients = patientIds.length > 0
+                ? await prisma.user.findMany({
+                    where: { id: { in: patientIds } },
+                    select: { id: true, displayName: true, phone: true }
+                })
+                : [];
+            const patientMap = Object.fromEntries(patients.map(p => [p.id, p]));
+            const enriched = appointments.map(a => ({ ...a, patientUser: patientMap[a.patientUserId] || null }));
             return res.json(enriched);
         }
 
@@ -411,7 +508,7 @@ router.post('/', async (req, res) => {
 // TODAY'S SCHEDULE (G8)
 // ============================================================================
 
-router.get('/today', async (req, res) => {
+router.get('/today', cacheMiddleware(15), async (req, res) => {
     try {
         const userId = req.user.id;
         const physician = await prisma.physicianProfile.findUnique({ where: { userId } });
@@ -434,12 +531,16 @@ router.get('/today', async (req, res) => {
             orderBy: { startTime: 'asc' }
         });
 
-        const enriched = await Promise.all(appointments.map(async (a) => {
-            const patient = await prisma.user.findUnique({
-                where: { id: a.patientUserId }, select: { displayName: true }
-            });
-            return { ...a, patientUser: patient };
-        }));
+        // Batch-enrich with patient names (single query instead of N+1)
+        const patientIds = [...new Set(appointments.map(a => a.patientUserId).filter(Boolean))];
+        const patients = patientIds.length > 0
+            ? await prisma.user.findMany({
+                where: { id: { in: patientIds } },
+                select: { id: true, displayName: true }
+            })
+            : [];
+        const patientMap = Object.fromEntries(patients.map(p => [p.id, p]));
+        const enriched = appointments.map(a => ({ ...a, patientUser: patientMap[a.patientUserId] || null }));
 
         return res.json(enriched);
     } catch (error) {
@@ -455,7 +556,7 @@ router.get('/today', async (req, res) => {
 router.post('/walk-in', async (req, res) => {
     try {
         const userId = req.user.id;
-        const { clinicId, patientUserId, reason, appointmentDate, startTime, endTime } = req.body;
+        const { clinicId, patientUserId, reason, appointmentDate, startTime, endTime, subprofileId } = req.body;
 
         if (!clinicId || !patientUserId) {
             return res.status(400).json({ error: 'clinicId and patientUserId are required' });
@@ -491,6 +592,7 @@ router.post('/walk-in', async (req, res) => {
         const appointment = await prisma.appointment.create({
             data: {
                 clinicId, physicianId, patientUserId,
+                subprofileId: subprofileId || null,
                 appointmentDate: resolvedDate, startTime: resolvedStart, endTime: resolvedEnd,
                 reason: reason || 'Walk-in', status: 'CONFIRMED',
                 confirmedAt: now, notes: 'WALK_IN', appointmentType: 'WALK_IN'
@@ -518,6 +620,71 @@ router.post('/walk-in', async (req, res) => {
                 });
             }
         } catch (e) { logger.warn({ err: e }, '[WalkIn] Notification error'); }
+
+        // ── Auto-check-in: add patient to waiting room queue ──
+        try {
+            const today = new Date();
+            const queueDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            const queueEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+
+            // Check if patient already in today's queue
+            const existingQueue = await prisma.waitingQueue.findFirst({
+                where: {
+                    clinicId, patientUserId,
+                    queueDate: { gte: queueDate, lte: queueEnd },
+                    status: { in: ['WAITING', 'BEING_SEEN'] }
+                }
+            });
+
+            if (!existingQueue) {
+                // Get next queue number
+                const lastInQueue = await prisma.waitingQueue.findFirst({
+                    where: { clinicId, queueDate: { gte: queueDate, lte: queueEnd } },
+                    orderBy: { queueNumber: 'desc' },
+                    select: { queueNumber: true }
+                });
+                const queueNumber = (lastInQueue?.queueNumber || 0) + 1;
+
+                const patient = await prisma.user.findUnique({
+                    where: { id: patientUserId }, select: { displayName: true }
+                });
+
+                // Resolve physicianUserId for the queue entry
+                const physicianProfile = await prisma.physicianProfile.findUnique({
+                    where: { id: physicianId }, select: { userId: true }
+                });
+
+                // Resolve subprofile name if booking for a family member
+                let queuePatientName = patient?.displayName || 'Patient';
+                let subprofileName = null;
+                if (subprofileId) {
+                    const sub = await prisma.familySubprofile.findUnique({
+                        where: { id: subprofileId }, select: { name: true }
+                    });
+                    if (sub) {
+                        queuePatientName = sub.name;
+                        subprofileName = sub.name;
+                    }
+                }
+
+                await prisma.waitingQueue.create({
+                    data: {
+                        clinicId,
+                        physicianUserId: physicianProfile?.userId || userId,
+                        patientUserId,
+                        subprofileId: subprofileId || null,
+                        subprofileName,
+                        patientName: queuePatientName,
+                        queueNumber,
+                        source: 'APPOINTMENT',
+                        appointmentId: appointment.id,
+                        reason: reason || 'Walk-in',
+                        queueDate
+                    }
+                });
+                logger.info(`[WalkIn] Auto-checked-in patient ${patientUserId} as #${queueNumber}`);
+            }
+        } catch (e) { logger.warn({ err: e }, '[WalkIn] Auto-check-in error'); }
 
         return res.status(201).json(appointment);
     } catch (error) {

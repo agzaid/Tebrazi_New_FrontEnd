@@ -52,6 +52,16 @@ const ClinicDetailPage = () => {
     const [savingSettings, setSavingSettings] = useState(false);
     const [settingsSaved, setSettingsSaved] = useState(false);
 
+    // Structured Working Hours state
+    const [schedule, setSchedule] = useState([]);
+    const [savingSchedule, setSavingSchedule] = useState(false);
+    const [scheduleSaved, setScheduleSaved] = useState(false);
+    
+    const [selectedDays, setSelectedDays] = useState([]);
+    const [startTime, setStartTime] = useState('09:00');
+    const [endTime, setEndTime] = useState('17:00');
+    const [slotDuration, setSlotDuration] = useState(15);
+
     // C1: Fetch today's appointments for this clinic
     useEffect(() => {
         api.get('/appointments/today')
@@ -66,6 +76,27 @@ const ClinicDetailPage = () => {
         try {
             const response = await api.get(`/clinics/${id}`);
             setClinic(response.data);
+            
+            let parsedSchedule = [];
+            try {
+                parsedSchedule = response.data.workingHours ? JSON.parse(response.data.workingHours) : [];
+            } catch(e) {}
+            
+            const sch = Array.isArray(parsedSchedule) ? parsedSchedule : [];
+            setSchedule(sch);
+            
+            if (sch.length > 0) {
+                setSelectedDays(sch.map(s => s.dayOfWeek));
+                setStartTime(sch[0].startTime || '09:00');
+                setEndTime(sch[0].endTime || '17:00');
+                setSlotDuration(sch[0].slotDuration || 15);
+            } else {
+                setSelectedDays([]);
+                setStartTime('09:00');
+                setEndTime('17:00');
+                setSlotDuration(15);
+            }
+
             setSettingsForm({
                 name: response.data.name || '',
                 specialty: response.data.specialty || '',
@@ -74,7 +105,6 @@ const ClinicDetailPage = () => {
                 country: response.data.country || '',
                 phone: response.data.phone || '',
                 email: response.data.email || '',
-                workingHours: typeof response.data.workingHours === 'string' ? response.data.workingHours : (response.data.workingHours ? JSON.stringify(response.data.workingHours) : ''),
                 consultationFee: response.data.consultationFee ?? 300,
                 followUpFee: response.data.followUpFee ?? 200,
             });
@@ -188,6 +218,32 @@ const ClinicDetailPage = () => {
             setError(err.response?.data?.error || 'Failed to save settings');
         } finally {
             setSavingSettings(false);
+        }
+    };
+
+    // B1: Save structured schedule
+    const handleSaveSchedule = async () => {
+        setSavingSchedule(true);
+        setScheduleSaved(false);
+        try {
+            const newSchedule = selectedDays.map(dayOfWeek => ({
+                dayOfWeek,
+                startTime,
+                endTime,
+                slotDuration: Number(slotDuration)
+            }));
+            
+            await api.post('/appointments/slots/sync-from-hours', {
+                clinicId: id,
+                schedule: newSchedule
+            });
+            setScheduleSaved(true);
+            fetchClinic();
+            setTimeout(() => setScheduleSaved(false), 3000);
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to save schedule');
+        } finally {
+            setSavingSchedule(false);
         }
     };
 
@@ -591,7 +647,6 @@ const ClinicDetailPage = () => {
                             { label: 'Address', key: 'address', icon: MapPin },
                             { label: 'City', key: 'city', icon: MapPin },
                             { label: 'Country', key: 'country', icon: MapPin },
-                            { label: 'Working Hours', key: 'workingHours', icon: Clock, placeholder: 'e.g. Mon–Fri 9am–5pm' },
                         ].map(field => (
                             <div key={field.key} style={{ gridColumn: field.fullWidth ? 'span 2' : undefined }}>
                                 <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
@@ -608,6 +663,106 @@ const ClinicDetailPage = () => {
                                 />
                             </div>
                         ))}
+                    </div>
+
+                    {/* ── Structured Working Hours Section ── */}
+                    <div style={{ marginTop: '24px', borderTop: '1px solid var(--border)', paddingTop: '20px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                            <div>
+                                <h4 style={{ margin: '0 0 4px 0', fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <Clock size={16} color="#E0AA3E" /> Working Hours & Appointments
+                                </h4>
+                                <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: 0 }}>
+                                    Configure your schedule to automatically generate bookable slots.
+                                </p>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                {scheduleSaved && (
+                                    <span style={{ fontSize: '0.78rem', color: '#22c55e', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                        <CheckCircle size={13} /> Saved
+                                    </span>
+                                )}
+                                <button onClick={handleSaveSchedule} disabled={savingSchedule} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 16px', borderRadius: '8px', border: '1px solid #E0AA3E', backgroundColor: 'transparent', color: '#E0AA3E', fontWeight: '600', cursor: savingSchedule ? 'not-allowed' : 'pointer', opacity: savingSchedule ? 0.7 : 1 }}>
+                                    {savingSchedule ? 'Saving...' : 'Save Schedule'}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                            {/* Days Selection */}
+                            <div>
+                                <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8, display: 'block' }}>Active Days</label>
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, idx) => {
+                                        const isSelected = selectedDays.includes(idx);
+                                        return (
+                                            <button
+                                                key={idx}
+                                                onClick={() => setSelectedDays(prev => isSelected ? prev.filter(d => d !== idx) : [...prev, idx].sort())}
+                                                style={{
+                                                    padding: '6px 12px',
+                                                    borderRadius: '6px',
+                                                    border: `1px solid ${isSelected ? '#E0AA3E' : 'var(--border)'}`,
+                                                    backgroundColor: isSelected ? 'rgba(224,170,62,0.1)' : 'var(--bg-input)',
+                                                    color: isSelected ? '#E0AA3E' : 'var(--text-primary)',
+                                                    cursor: 'pointer',
+                                                    fontSize: '0.85rem',
+                                                    fontWeight: 500,
+                                                    transition: 'all 0.2s'
+                                                }}
+                                            >
+                                                {day}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Time & Duration */}
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
+                                <div>
+                                    <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, display: 'block' }}>Start Time</label>
+                                    <input
+                                        type="time"
+                                        value={startTime}
+                                        onChange={e => setStartTime(e.target.value)}
+                                        style={inputStyle}
+                                    />
+                                </div>
+                                <div>
+                                    <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, display: 'block' }}>End Time</label>
+                                    <input
+                                        type="time"
+                                        value={endTime}
+                                        onChange={e => setEndTime(e.target.value)}
+                                        style={inputStyle}
+                                    />
+                                </div>
+                                <div>
+                                    <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, display: 'block' }}>Slot Duration</label>
+                                    <select
+                                        value={slotDuration}
+                                        onChange={e => setSlotDuration(e.target.value)}
+                                        style={inputStyle}
+                                    >
+                                        {[5, 10, 15, 20, 30, 45, 60].map(min => (
+                                            <option key={min} value={min}>{min} minutes</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Preview */}
+                            <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-input)', border: '1px solid var(--border)', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                                {selectedDays.length === 0 ? (
+                                    <span>Select days to preview schedule</span>
+                                ) : (
+                                    <span>
+                                        Will generate slots for <strong style={{ color: '#E0AA3E' }}>{selectedDays.length} days</strong> every week, from <strong style={{ color: 'var(--text-primary)' }}>{startTime}</strong> to <strong style={{ color: 'var(--text-primary)' }}>{endTime}</strong> ({slotDuration}m each).
+                                    </span>
+                                )}
+                            </div>
+                        </div>
                     </div>
 
                     {/* ── Consultation Fees Section ── */}

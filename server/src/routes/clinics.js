@@ -11,6 +11,7 @@ const router = express.Router();
 const { authCheck } = require('../middleware/auth');
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 const { ROLE_PERMISSIONS, getPermissions, getPermissionKeys, getAvailableRoles } = require('../services/clinicPermissions');
 
@@ -238,7 +239,7 @@ router.get('/directory', async (req, res) => {
  * Lists all clinics owned by the current physician,
  * or clinics where the user is staff.
  */
-router.get('/', async (req, res) => {
+router.get('/', cacheMiddleware(30), async (req, res) => {
     try {
         const userId = req.user.id;
         const userType = req.user.userType;
@@ -341,7 +342,7 @@ router.get('/mine', async (req, res) => {
 router.get('/my-context', async (req, res) => {
     try {
         const userId = req.user.id;
-        const contexts = [{ mode: 'personal', label: 'Personal Health', icon: '🏠', active: true }];
+        const contexts = [];
 
         const physician = await prisma.physicianProfile.findUnique({
             where: { userId },
@@ -379,6 +380,11 @@ router.get('/my-context', async (req, res) => {
                 permissions: getPermissions(staffRole.role, staffRole.permissions),
                 physicianName: staffRole.clinic.physician?.user?.displayName
             });
+        }
+
+        // Only non-physicians get the "Personal Health" context
+        if (!physician) {
+            contexts.unshift({ mode: 'personal', label: 'Personal Health', icon: '🏠', active: true });
         }
 
         return res.json({ userId, userType: req.user.userType, contexts, hasClinicAccess: contexts.length > 1 });
@@ -1072,7 +1078,7 @@ router.put('/:id', async (req, res) => {
             return res.status(403).json({ error: 'Only the clinic owner can edit' });
         }
 
-        const { name, address, city, country, phone, email, specialty, workingHours, logo, isActive, consultationFee, followUpFee } = req.body;
+        const { name, address, city, country, phone, email, specialty, workingHours, logo, isActive, consultationFee, followUpFee, allowPatientBooking } = req.body;
         const updateData = {};
 
         if (name !== undefined) updateData.name = name;
@@ -1087,6 +1093,7 @@ router.put('/:id', async (req, res) => {
         if (isActive !== undefined) updateData.isActive = isActive;
         if (consultationFee !== undefined) updateData.consultationFee = parseFloat(consultationFee) || 0;
         if (followUpFee !== undefined) updateData.followUpFee = parseFloat(followUpFee) || 0;
+        if (allowPatientBooking !== undefined) updateData.allowPatientBooking = !!allowPatientBooking;
 
         const updated = await prisma.clinic.update({
             where: { id },

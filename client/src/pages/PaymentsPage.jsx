@@ -433,6 +433,7 @@ const PaymentsPage = () => {
                     <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ ...inputStyle, width: 'auto', fontSize: '0.82rem' }}>
                         <option value="">All Status</option>
                         <option value="PENDING">⏳ Pending</option>
+                        <option value="HAS_BALANCE">💰 Has Balance</option>
                         <option value="COMPLETED">✅ Completed</option>
                         <option value="REFUNDED">↩️ Refunded</option>
                         <option value="FAILED">❌ Failed</option>
@@ -465,7 +466,11 @@ const PaymentsPage = () => {
                 {/* ===== Payments List ===== */}
                 {(() => {
                     const filtered = payments.filter(p => {
-                        if (filterStatus && p.status !== filterStatus) return false;
+                        if (filterStatus === 'HAS_BALANCE') {
+                            if (p.status !== 'PENDING') return false;
+                            const paid = p.amountPaid || 0;
+                            if (paid <= 0) return false; // Only show partial-paid ones
+                        } else if (filterStatus && p.status !== filterStatus) return false;
                         if (filterMethod && p.method !== filterMethod) return false;
                         if (filterSearch) {
                             const q = filterSearch.toLowerCase();
@@ -519,6 +524,14 @@ const PaymentsPage = () => {
                                 <div style={{ flex: 1 }}>
                                     <div style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-primary)' }}>
                                         {formatCurrency(p.amount, p.currency)}
+                                        {(() => {
+                                            const paid = p.amountPaid || 0;
+                                            const remaining = p.amount - paid;
+                                            if (paid > 0 && remaining > 0) {
+                                                return <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#f59e0b', marginLeft: 6 }}>Paid {formatCurrency(paid, p.currency)} · Owes {formatCurrency(remaining, p.currency)}</span>;
+                                            }
+                                            return null;
+                                        })()}
                                         <span style={{ fontWeight: '400', color: 'var(--text-muted)', marginLeft: '8px' }}>— {p.description}</span>
                                     </div>
                                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
@@ -530,7 +543,14 @@ const PaymentsPage = () => {
                                         {new Date(p.createdAt).toLocaleDateString()}
                                     </div>
                                 </div>
-                                <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '0.7rem', fontWeight: '700', backgroundColor: sc.bg, border: `1px solid ${sc.border}`, color: sc.text }}>{p.status}</span>
+                                {(() => {
+                                    const paid = p.amountPaid || 0;
+                                    const hasPartial = paid > 0 && paid < p.amount && p.status === 'PENDING';
+                                    if (hasPartial) {
+                                        return <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '0.7rem', fontWeight: '700', backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)', color: '#f59e0b' }}>PARTIAL</span>;
+                                    }
+                                    return <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '0.7rem', fontWeight: '700', backgroundColor: sc.bg, border: `1px solid ${sc.border}`, color: sc.text }}>{p.status}</span>;
+                                })()}
 
                                 {/* Pay button — Cash only (Phase 1) */}
                                 {isPhysician && p.status === 'PENDING' && (

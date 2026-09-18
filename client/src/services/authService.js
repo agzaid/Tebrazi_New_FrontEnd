@@ -1,7 +1,7 @@
 import api from './api';
 
-const login = async (username, password, twoFactorToken = null) => {
-    const response = await api.post('/auth/login', { username, password, twoFactorToken });
+const login = async (username, password, twoFactorToken = null, loginAs = null) => {
+    const response = await api.post('/auth/login', { username, password, twoFactorToken, loginAs });
 
     // If 2FA is required, return the response without storing token
     if (response.data.requires2FA) {

@@ -100,7 +100,7 @@ model Invitation {
 
 model User {
   id                    String    @id @default(uuid())
-  email                 String?   @unique  // Optional for phone-first patients
+  email                 String?   // Optional for phone-first patients
   passwordHash          String
   displayName           String
   phone                 String?   @unique  // Primary identifier for Egyptian users
@@ -134,6 +134,7 @@ model User {
   @@index([role])
   @@index([userType])
   @@index([currentOrganizationId])
+  @@unique([email, userType])
   @@map("users")
 }
 
@@ -312,6 +313,7 @@ model Clinic {
   specialty         String?
   logo              String?
   isActive          Boolean  @default(true)
+  allowPatientBooking Boolean @default(true)  // When false, only physician/staff can book
   
   // Twilio per-clinic messaging
   twilioPhoneNumber    String?   // SMS number e.g. "+12025551234"
@@ -390,6 +392,8 @@ model PatientProfile {
   bloodType         String?
   emergencyContact  String?
   emergencyPhone    String?
+  address           String?
+  whatsappNumber    String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -511,6 +515,9 @@ model DoctorPatientConnection {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
+  // ⚠️ SAFETY: These cascade on User hard-delete. The app ONLY soft-deletes users
+  // (active=false). NEVER hard-delete a User or all connections + clinical record
+  // links will be lost. See DELETE /api/auth/delete-account.
   physicianUser     User             @relation("PhysicianConnections", fields: [physicianUserId], references: [id], onDelete: Cascade)
   patientUser       User             @relation("PatientConnections", fields: [patientUserId], references: [id], onDelete: Cascade)
   subprofile        FamilySubprofile? @relation(fields: [subprofileId], references: [id], onDelete: SetNull)
@@ -520,6 +527,22 @@ model DoctorPatientConnection {
   @@index([patientUserId])
   @@index([status])
   @@map("doctor_patient_connections")
+}
+
+// OTP codes — SMS-based verification for account claiming
+model OtpCode {
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  purpose   String   @default("CLAIM_ACCOUNT")  // CLAIM_ACCOUNT, VERIFY_PHONE
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([phone, purpose])
+  @@index([expiresAt])
+  @@map("otp_codes")
 }
 
 // Connection PIN — short-lived 4-digit codes for instant doctor-patient pairing
@@ -1291,6 +1314,7 @@ model Payment {
   status            PaymentStatus @default(PENDING)
   method            PaymentMethod?
   amount            Float
+  amountPaid        Float         @default(0)   // Tracks partial payments
   currency          String        @default("EGP")
   description       String?
   stripePaymentId   String?       // Stripe payment intent ID
@@ -1818,6 +1842,21 @@ model WaitingQueue {
   @@index([patientUserId, queueDate])
   @@index([physicianUserId, queueDate])
   @@map("waiting_queues")
+}
+
+// ─── PATIENT INTAKE FORM REQUESTS ────────────────────────
+model IntakeFormRequest {
+  id              String    @id @default(uuid())
+  physicianUserId String
+  patientUserId   String
+  status          String    @default("PENDING")  // PENDING, COMPLETED, EXPIRED
+  token           String    @unique @default(uuid())
+  sentAt          DateTime  @default(now())
+  completedAt     DateTime?
+
+  @@index([patientUserId, status])
+  @@index([token])
+  @@map("intake_form_requests")
 }
 
 // ─── AI AUDIT LOG (Phase 1 — Compliance Tracking) ───────────

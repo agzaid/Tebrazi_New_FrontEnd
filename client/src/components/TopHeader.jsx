@@ -57,9 +57,8 @@ const TopHeader = ({ onOpenSidebar, researchMode }) => {
     useEffect(() => {
         const fetchUnread = async () => {
             try {
-                const res = await api.get('/messages/conversations');
-                const total = (res.data || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0);
-                setUnreadMessages(total);
+                const res = await api.get('/messages/unread-count');
+                setUnreadMessages(res.data?.count || 0);
             } catch {}
         };
         fetchUnread();

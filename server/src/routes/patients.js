@@ -158,38 +158,21 @@ router.get('/:userId/family-members', async (req, res) => {
             return res.json(allSubprofiles);
         }
 
-        // For physicians: filter to only subprofiles they have access to
-        // Access = active connection OR previous visit with that subprofile
-        const [connections, visitedSubprofileIds] = await Promise.all([
-            // 1. Active connections for specific subprofiles
-            prisma.doctorPatientConnection.findMany({
-                where: {
-                    physicianUserId: requestingUserId,
-                    patientUserId: targetPatientUserId,
-                    status: 'ACCEPTED',
-                    subprofileId: { not: null }
-                },
-                select: { subprofileId: true }
-            }),
-            // 2. Subprofiles this physician has previously visited
-            prisma.visit.findMany({
-                where: {
-                    patientUserId: targetPatientUserId,
-                    physician: { userId: requestingUserId },
-                    subprofileId: { not: null }
-                },
-                select: { subprofileId: true },
-                distinct: ['subprofileId']
-            })
-        ]);
+        // For physicians: if connected to the parent account, show all family members
+        const hasConnection = await prisma.doctorPatientConnection.findFirst({
+            where: {
+                physicianUserId: requestingUserId,
+                patientUserId: targetPatientUserId,
+                status: 'ACCEPTED'
+            }
+        });
 
-        const allowedIds = new Set([
-            ...connections.map(c => c.subprofileId),
-            ...visitedSubprofileIds.map(v => v.subprofileId)
-        ]);
+        if (hasConnection) {
+            return res.json(allSubprofiles);
+        }
 
-        const filtered = allSubprofiles.filter(sp => allowedIds.has(sp.id));
-        return res.json(filtered);
+        // No connection: return empty (physician has no access)
+        return res.json([]);
     } catch (error) {
         logger.error({ err: error }, '[Patients] Fetch family members error');
         return res.status(500).json({ error: 'Failed to load family members' });
@@ -788,21 +771,31 @@ router.get('/dashboard', async (req, res) => {
         ];
 
 
-        // 4. Upcoming appointments (graceful if model not populated)
+        // 4. Upcoming appointments.
+        //
+        // This query used to be dead code: it filtered on `date` and ordered by `date` (the
+        // column is `appointmentDate`) and matched status 'SCHEDULED' (not a member of
+        // AppointmentStatus — the pending state is 'PENDING'). Every one of those raises a
+        // PrismaClientValidationError, and the trailing .catch(() => []) swallowed it, so
+        // `upcomingAppointments` was ALWAYS [] and the dashboard widget never rendered.
+        // The clinic name and start time are selected because PatientDashboardPage.jsx reads
+        // them. The .catch stays: it is now genuine graceful degradation for a transient
+        // failure rather than a permanent mask.
         const appointments = await prisma.appointment.findMany({
             where: {
                 patientUserId: userId,
-                date: { gte: new Date() },
-                status: { in: ['SCHEDULED', 'CONFIRMED'] }
+                appointmentDate: { gte: new Date() },
+                status: { in: ['PENDING', 'CONFIRMED'] }
             },
             include: {
                 physician: {
                     select: {
                         user: { select: { displayName: true } }
                     }
-                }
+                },
+                clinic: { select: { name: true } }
             },
-            orderBy: { date: 'asc' },
+            orderBy: { appointmentDate: 'asc' },
             take: 5
         }).catch(() => []);
 
@@ -878,11 +871,19 @@ router.get('/dashboard', async (req, res) => {
             },
             doctors,
             medications,
+            // Keys match what PatientDashboardPage.jsx actually reads: appointmentDate,
+            // startTime, clinicName, doctorName and type. The previous mapping emitted `date`
+            // and `type` from `a.date` / `a.type`, neither of which is a column — but the
+            // query above always failed, so no client ever received an element to notice.
             upcomingAppointments: appointments.map(a => ({
                 id: a.id,
-                date: a.date,
+                appointmentDate: a.appointmentDate,
+                startTime: a.startTime,
+                endTime: a.endTime,
+                clinicName: a.clinic?.name || null,
                 doctorName: a.physician?.user?.displayName || 'Doctor',
-                type: a.type || 'In-Person'
+                type: a.appointmentType || 'IN_PERSON',
+                status: a.status
             })),
             recentVisits: recentVisits.map(v => ({
                 id: v.id,

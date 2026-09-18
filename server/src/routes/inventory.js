@@ -10,6 +10,7 @@ const router = express.Router();
 const { authCheck } = require('../middleware/auth');
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 
 
@@ -102,7 +103,7 @@ router.get('/', async (req, res) => {
  * GET /api/inventory/summary?clinicId=
  * Dashboard widget data: total items, low stock, expiring soon, total value.
  */
-router.get('/summary', async (req, res) => {
+router.get('/summary', cacheMiddleware(30), async (req, res) => {
     try {
         const userId = req.user.id;
         const { clinicId } = req.query;

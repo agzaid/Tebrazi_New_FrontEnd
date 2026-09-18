@@ -48,13 +48,16 @@ const SpecialtyClubsPage = lazy(() => import('./pages/SpecialtyClubsPage'));
 const VisitInboxPage = lazy(() => import('./pages/VisitInboxPage'));
 const HealthChatPage = lazy(() => import('./pages/HealthChatPage'));
 const PatientFilePage = lazy(() => import('./pages/PatientFilePage'));
+const PatientBillingPage = lazy(() => import('./pages/PatientBillingPage'));
 const DrugScreeningsPage = lazy(() => import('./pages/DrugScreeningsPage'));
 const DoctorProfilePage = lazy(() => import('./pages/DoctorProfilePage'));
 const DoctorSchedulePage = lazy(() => import('./pages/DoctorSchedulePage'));
 const WaitingRoomPage = lazy(() => import('./pages/WaitingRoomPage'));
+const WaitingRoomTVPage = lazy(() => import('./pages/WaitingRoomTVPage'));
 const QRConnectPage = lazy(() => import('./pages/QRConnectPage'));
 const ClinicalReferencePage = lazy(() => import('./pages/ClinicalReferencePage'));
 const JoinClinicPage = lazy(() => import('./pages/JoinClinicPage'));
+const IntakeFormPage = lazy(() => import('./pages/IntakeFormPage'));
 
 
 // Branded loading fallback with Tebrazi logo + golden spinner
@@ -154,6 +157,8 @@ function App() {
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
                 <Route path="/connect/:physicianId" element={<QRConnectPage />} />
+                <Route path="/intake/:token" element={<IntakeFormPage />} />
+                <Route path="/waiting-room/tv/:clinicId" element={<WaitingRoomTVPage />} />
 
                 {/* Protected Routes */}
                 <Route element={<ProtectedRoute />} errorElement={<RouteErrorBoundary />}>
@@ -163,6 +168,7 @@ function App() {
                         </ClinicProvider>
                     }>
                         <Route path="/" element={<HomePage />} />
+                        <Route path="/dashboard" element={<HomePage dashboardMode />} />
                         <Route path="/copilots" element={<CoPilotsPage />} />
                         <Route path="/documents" element={<DocumentsLibrary />} />
                         <Route path="/analytics/dashboards" element={<DashboardsPage />} />
@@ -186,6 +192,7 @@ function App() {
                         {/* Tebrazi — Social Graph */}
                         <Route path="/connections" element={<ConnectionsPage />} />
                         <Route path="/patients/:id" element={<PatientFilePage />} />
+                        <Route path="/patients/:id/billing" element={<PatientBillingPage />} />
 
                         {/* Tebrazi — Clinical Visits */}
                         <Route path="/visits" element={<VisitsPage />} />

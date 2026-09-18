@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from './LanguageSwitcher';
-import ClinicSwitcher from './ClinicSwitcher';
 import ContextSwitcher from './ContextSwitcher';
 import { useUserContext } from '../contexts/UserContextProvider';
 import {
@@ -52,7 +51,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
     const physicianNav = [
         // TODAY — what the doctor sees first when they open the app
         { type: 'section', label: t('nav.today', 'Today') },
-        { id: 'home', label: t('nav.dashboard', 'Dashboard'), path: '/', icon: Home },
+        { id: 'home', label: t('nav.dashboard', 'Dashboard'), path: '/dashboard', icon: Home },
         { id: 'appointments', label: t('nav.appointments', 'Appointments'), path: '/appointments', icon: Calendar },
         { id: 'waiting-room', label: t('nav.waitingRoom', 'Waiting Room'), path: '/waiting-room', icon: Clock },
 
@@ -83,7 +82,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
     const patientNav = [
         // HOME — overview
         { type: 'section', label: t('nav.care', 'Care') },
-        { id: 'home', label: t('nav.dashboard', 'Dashboard'), path: '/', icon: Home },
+        { id: 'home', label: t('nav.dashboard', 'Dashboard'), path: '/dashboard', icon: Home },
         { id: 'appointments', label: t('nav.appointments', 'Appointments'), path: '/appointments', icon: Calendar },
         { id: 'waiting-room', label: t('nav.waitingRoom', 'Waiting Room'), path: '/waiting-room', icon: Clock },
         { id: 'visits', label: t('nav.visitHistory', 'Visit Inbox'), path: '/visit-inbox', icon: FileText },
@@ -114,7 +113,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
 
     const assistantNav = [
         { type: 'section', label: 'Clinic' },
-        { id: 'home', label: 'Dashboard', path: '/', icon: Home },
+        { id: 'home', label: 'Dashboard', path: '/dashboard', icon: Home },
         { id: 'waiting-room', label: 'Waiting Room', path: '/waiting-room', icon: Clock },
         { id: 'appointments', label: 'Appointments', path: '/appointments', icon: Calendar },
         { id: 'patients', label: 'Patients', path: '/connections', icon: Users },
@@ -125,9 +124,7 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
     const getNavItems = () => {
         // Clinic/assistant context → show assistant nav
         if (isClinicMode) return assistantNav;
-        // Physician in PERSONAL HEALTH mode → show personal/patient nav
-        if (userType === 'PHYSICIAN' && isPersonalMode) return patientNav;
-        // Physician in physician context (or no context set yet) → physician nav
+        // Physician → physician nav
         if (userType === 'PHYSICIAN') return physicianNav;
         // PATIENT with a physician context
         if (isPhysicianMode) return physicianNav;
@@ -162,8 +159,6 @@ const Sidebar = ({ isOpen, onClose, onToggleResearch }) => {
             {/* Context Switcher — shown when user has clinic access */}
             <ContextSwitcher />
 
-            {/* Clinic Switcher — physicians only, when in physician context */}
-            {userType === 'PHYSICIAN' && isPhysicianMode && <ClinicSwitcher />}
 
             {/* Navigation */}
             <nav className="sidebar-nav">

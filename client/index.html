@@ -60,12 +60,36 @@
   </noscript>
 
   <script type="module" src="/src/main.jsx"></script>
-  <script>
-    // Register Service Worker (N2: PWA Support)
+  <script type="module">
+    // Register Service Worker (N2: PWA Support) — PRODUCTION ONLY.
+    //
+    // The SW must never run against the Vite dev server. Its network-first branch tests
+    // pathname.endsWith('.js'), and "App.jsx".endsWith(".js") is FALSE, so every .jsx source
+    // module fell through to the cache-first branch and was served from cache forever — edits
+    // to any component simply never appeared. A production build emits hashed .js bundles, so
+    // this only ever bit development.
+    //
+    // In dev we also tear down anything already installed: skipping registration alone would
+    // leave a previously-installed worker in control, still serving stale modules.
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
-      });
+      if (import.meta.env.PROD) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      } else {
+        navigator.serviceWorker.getRegistrations()
+          .then((rs) => Promise.all(rs.map((r) => r.unregister())))
+          .then((removed) => {
+            if (removed.length && 'caches' in window) {
+              return caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))))
+                .then(() => {
+                  console.info('[dev] Removed service worker + caches; reloading for fresh modules.');
+                  window.location.reload();
+                });
+            }
+          })
+          .catch(() => {});
+      }
     }
   </script>
 </body>

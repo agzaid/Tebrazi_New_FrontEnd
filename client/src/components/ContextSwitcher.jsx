@@ -1,31 +1,16 @@
 /**
  * ContextSwitcher Component
  * 
- * Displays the active context (Personal / Clinic) and lets the user switch.
- * Shown in the Sidebar below the search bar.
- * Only visible when the user has clinic access (is staff somewhere).
+ * For physicians with multiple clinics: shows the active clinic and lets them switch.
+ * Simple clinic-only switcher — no mode switching needed since accounts are separate.
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, CheckCircle2, User, Stethoscope, Building2 } from 'lucide-react';
-import { useUserContext } from '../contexts/UserContextProvider';
-
-const ROLE_LABELS = {
-    PHYSICIAN: 'Physician',
-    ASSISTANT: 'Assistant',
-    RECEPTIONIST: 'Receptionist',
-    NURSE: 'Nurse',
-    ADMIN: 'Admin',
-};
-
-const ModeIcon = ({ mode, role, size = 16 }) => {
-    if (mode === 'personal') return <User size={size} />;
-    if (role === 'PHYSICIAN') return <Stethoscope size={size} />;
-    return <Building2 size={size} />;
-};
+import { ChevronDown, Building2, Check } from 'lucide-react';
+import { useClinic } from '../contexts/ClinicContext';
 
 const ContextSwitcher = () => {
-    const { contexts, activeContext, switchContext, hasClinicAccess, loading } = useUserContext();
+    const { clinics, activeClinic, switchClinic, loading } = useClinic();
     const [open, setOpen] = useState(false);
     const dropdownRef = useRef(null);
 
@@ -40,16 +25,12 @@ const ContextSwitcher = () => {
         return () => document.removeEventListener('mousedown', handler);
     }, []);
 
-    // Don't render if user only has personal context
-    if (!hasClinicAccess || contexts.length <= 1) return null;
-    if (loading) return null;
-
-    const isPersonal = activeContext.mode === 'personal';
-    const activeColor = isPersonal ? '#22c55e' : activeContext.role === 'PHYSICIAN' ? '#E0AA3E' : '#3b82f6';
+    // Don't render if loading or only one clinic (no need to switch)
+    if (loading || clinics.length <= 1) return null;
 
     return (
         <div ref={dropdownRef} style={{ position: 'relative', margin: '4px 12px 8px' }}>
-            {/* Active context pill / trigger */}
+            {/* Active clinic card */}
             <button
                 onClick={() => setOpen(!open)}
                 style={{
@@ -59,35 +40,33 @@ const ContextSwitcher = () => {
                     gap: '10px',
                     padding: '10px 12px',
                     borderRadius: '12px',
-                    border: `1px solid ${activeColor}30`,
-                    background: `${activeColor}10`,
+                    border: '1px solid rgba(224,170,62,0.3)',
+                    background: 'rgba(224,170,62,0.08)',
                     cursor: 'pointer',
                     textAlign: 'left',
                     transition: 'all 150ms ease',
                 }}
-                onMouseEnter={e => e.currentTarget.style.background = `${activeColor}18`}
-                onMouseLeave={e => e.currentTarget.style.background = `${activeColor}10`}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(224,170,62,0.14)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'rgba(224,170,62,0.08)'}
             >
-                {/* Icon */}
                 <div style={{
                     width: '32px', height: '32px', borderRadius: '8px',
-                    background: `${activeColor}20`,
+                    background: 'rgba(224,170,62,0.15)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: activeColor, flexShrink: 0
+                    color: '#E0AA3E', flexShrink: 0
                 }}>
-                    <ModeIcon mode={activeContext.mode} role={activeContext.role} size={15} />
+                    <Building2 size={15} />
                 </div>
 
-                {/* Label */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {activeContext.label}
+                        {activeClinic?.name || 'Select Clinic'}
                     </div>
-                    <div style={{ fontSize: '0.62rem', color: activeColor, fontWeight: 600, marginTop: '1px' }}>
-                        {activeContext.mode === 'personal' ? 'Personal Health' :
-                            activeContext.role ? ROLE_LABELS[activeContext.role] || activeContext.role : 'Clinic'}
-                        {activeContext.physicianName && ` · ${activeContext.physicianName}`}
-                    </div>
+                    {activeClinic?.specialty && (
+                        <div style={{ fontSize: '0.62rem', color: '#E0AA3E', fontWeight: 600, marginTop: '1px' }}>
+                            {activeClinic.specialty}
+                        </div>
+                    )}
                 </div>
 
                 <ChevronDown
@@ -106,26 +85,16 @@ const ContextSwitcher = () => {
                     backgroundColor: 'var(--bg-surface)',
                     border: '1px solid var(--border)',
                     borderRadius: '12px',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
                     overflow: 'hidden',
                     zIndex: 200,
                 }}>
-                    {/* Header */}
-                    <div style={{ padding: '8px 12px 6px', borderBottom: '1px solid var(--border)' }}>
-                        <div style={{ fontSize: '0.6rem', fontWeight: '700', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                            Switch Context
-                        </div>
-                    </div>
-
-                    {/* Context options */}
-                    {contexts.map((ctx, i) => {
-                        const isActive = ctx.mode === activeContext.mode && ctx.clinicId === activeContext.clinicId;
-                        const color = ctx.mode === 'personal' ? '#22c55e' : ctx.role === 'PHYSICIAN' ? '#E0AA3E' : '#3b82f6';
-
+                    {clinics.map((clinic, i) => {
+                        const isCurrent = clinic.id === activeClinic?.id;
                         return (
                             <button
-                                key={`${ctx.mode}-${ctx.clinicId || i}`}
-                                onClick={() => { switchContext(ctx); setOpen(false); }}
+                                key={clinic.id}
+                                onClick={() => { switchClinic(clinic.id); setOpen(false); }}
                                 style={{
                                     width: '100%',
                                     display: 'flex',
@@ -134,35 +103,37 @@ const ContextSwitcher = () => {
                                     padding: '10px 12px',
                                     border: 'none',
                                     cursor: 'pointer',
-                                    backgroundColor: isActive ? `${color}08` : 'transparent',
-                                    borderBottom: i < contexts.length - 1 ? '1px solid var(--border)' : 'none',
+                                    backgroundColor: isCurrent ? 'rgba(224,170,62,0.06)' : 'transparent',
+                                    borderBottom: i < clinics.length - 1 ? '1px solid var(--border)' : 'none',
                                     transition: 'background 100ms',
                                     textAlign: 'left',
                                 }}
-                                onMouseEnter={e => !isActive && (e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.03)')}
-                                onMouseLeave={e => !isActive && (e.currentTarget.style.backgroundColor = 'transparent')}
+                                onMouseEnter={e => !isCurrent && (e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.03)')}
+                                onMouseLeave={e => (e.currentTarget.style.backgroundColor = isCurrent ? 'rgba(224,170,62,0.06)' : 'transparent')}
                             >
                                 <div style={{
                                     width: '30px', height: '30px', borderRadius: '8px',
-                                    background: `${color}15`,
+                                    background: isCurrent ? 'rgba(224,170,62,0.15)' : 'rgba(255,255,255,0.04)',
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    color: color, flexShrink: 0
+                                    color: isCurrent ? '#E0AA3E' : 'var(--text-dim)', flexShrink: 0
                                 }}>
-                                    <ModeIcon mode={ctx.mode} role={ctx.role} size={14} />
+                                    <Building2 size={14} />
                                 </div>
-
                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                        {ctx.label}
+                                    <div style={{
+                                        fontSize: '0.8rem', fontWeight: isCurrent ? '600' : '500',
+                                        color: 'var(--text-primary)',
+                                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                                    }}>
+                                        {clinic.name}
                                     </div>
-                                    <div style={{ fontSize: '0.62rem', color, fontWeight: 500, marginTop: '1px' }}>
-                                        {ctx.mode === 'personal' ? 'Your health records' :
-                                            ctx.role ? ROLE_LABELS[ctx.role] || ctx.role : 'Clinic'}
-                                        {ctx.physicianName && ` · ${ctx.physicianName}`}
-                                    </div>
+                                    {clinic.specialty && (
+                                        <div style={{ fontSize: '0.62rem', color: 'var(--text-dim)', marginTop: '1px' }}>
+                                            {clinic.specialty}
+                                        </div>
+                                    )}
                                 </div>
-
-                                {isActive && <CheckCircle2 size={14} color={color} style={{ flexShrink: 0 }} />}
+                                {isCurrent && <Check size={14} color="#E0AA3E" style={{ flexShrink: 0 }} />}
                             </button>
                         );
                     })}

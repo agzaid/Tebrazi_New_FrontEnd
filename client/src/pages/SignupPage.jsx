@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { register } from '../services/organizationService';
 import { useUserContext } from '../contexts/UserContextProvider';
-import { User, Lock, Mail, Building2, ArrowRight, Crown, Sparkles, Check, Phone, Users, Stethoscope, Heart, Shield } from 'lucide-react';
+import { User, Lock, Mail, Building2, ArrowRight, Crown, Sparkles, Check, Phone, Users, Stethoscope, Heart, Shield, Loader2, KeyRound } from 'lucide-react';
+import api from '../services/api';
 
 // ─── Plan display config (mirrors server planConfig.js) ─────────────────────
 const PLAN_DISPLAY = {
@@ -100,6 +101,97 @@ const SignupPage = () => {
 
     const handleChange = (field) => (e) => {
         setForm(prev => ({ ...prev, [field]: e.target.value }));
+    };
+
+    // ── Account Claiming State ─────────────────────────────────────────
+    const [claimMode, setClaimMode] = useState(false); // true = claiming a stub account
+    const [claimStep, setClaimStep] = useState('phone'); // 'phone' | 'otp' | 'credentials'
+    const [claimInfo, setClaimInfo] = useState(null); // { displayName, stubAccount }
+    const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
+    const [otpSending, setOtpSending] = useState(false);
+    const [otpSent, setOtpSent] = useState(false);
+    const [mockCode, setMockCode] = useState('');
+    const [claiming, setClaiming] = useState(false);
+    const otpRefs = useRef([]);
+
+    // Check phone for existing stub account (patient only)
+    const handlePhoneBlur = async () => {
+        if (form.userType !== 'PATIENT' || !form.phone || form.phone.length < 8) return;
+        try {
+            const res = await api.post('/auth/check-phone', { phone: form.phone });
+            if (res.data.exists && res.data.stubAccount) {
+                setClaimInfo(res.data);
+                setClaimMode(true);
+                setClaimStep('phone');
+                setError('');
+            } else {
+                setClaimMode(false);
+                setClaimInfo(null);
+            }
+        } catch {
+            // Silently fail — normal signup continues
+        }
+    };
+
+    // Request OTP
+    const handleRequestOTP = async () => {
+        setOtpSending(true);
+        setError('');
+        try {
+            const res = await api.post('/auth/request-otp', { phone: form.phone });
+            setOtpSent(true);
+            setClaimStep('otp');
+            if (res.data.mockCode) setMockCode(res.data.mockCode);
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to send OTP');
+        } finally {
+            setOtpSending(false);
+        }
+    };
+
+    // OTP digit input handler
+    const handleOtpChange = (index, value) => {
+        if (!/^\d*$/.test(value)) return;
+        const newOtp = [...otpCode];
+        newOtp[index] = value.slice(-1);
+        setOtpCode(newOtp);
+        if (value && index < 5) otpRefs.current[index + 1]?.focus();
+    };
+    const handleOtpKeyDown = (index, e) => {
+        if (e.key === 'Backspace' && !otpCode[index] && index > 0) {
+            otpRefs.current[index - 1]?.focus();
+        }
+    };
+
+    // Claim account
+    const handleClaimAccount = async (e) => {
+        e.preventDefault();
+        const code = otpCode.join('');
+        if (code.length !== 6) return setError('Please enter the 6-digit code');
+        if (!form.email) return setError('Email is required');
+        if (!form.password) return setError('Password is required');
+        if (form.password !== form.confirmPassword) return setError('Passwords do not match');
+        if (form.password.length < 8) return setError('Password must be at least 8 characters');
+
+        setClaiming(true);
+        setError('');
+        try {
+            const res = await api.post('/auth/claim-account', {
+                phone: form.phone,
+                otpCode: code,
+                email: form.email,
+                password: form.password,
+                displayName: form.displayName || undefined,
+            });
+            // Auto-login
+            localStorage.setItem('token', res.data.token);
+            localStorage.setItem('user', JSON.stringify(res.data.user));
+            navigate('/');
+        } catch (err) {
+            setError(err.response?.data?.error || 'Failed to claim account');
+        } finally {
+            setClaiming(false);
+        }
     };
 
     const handleSubmit = async (e) => {
@@ -460,7 +552,11 @@ const SignupPage = () => {
                         <div style={{ marginBottom: '1rem' }}>
                             <label style={labelStyle}>
                                 Phone Number
-                                <span style={{ fontWeight: '400', color: 'var(--text-dim)' }}> (optional)</span>
+                                {form.userType === 'PATIENT' ? (
+                                    <span style={{ fontWeight: '400', color: '#E0AA3E' }}> *</span>
+                                ) : (
+                                    <span style={{ fontWeight: '400', color: 'var(--text-dim)' }}> (optional)</span>
+                                )}
                             </label>
                             <div style={{ position: 'relative' }}>
                                 <Phone size={18} color="var(--text-muted)" style={iconStyle} />
@@ -468,13 +564,139 @@ const SignupPage = () => {
                                     type="tel"
                                     value={form.phone}
                                     onChange={handleChange('phone')}
+                                    onBlur={handlePhoneBlur}
                                     placeholder="e.g. +20 10X XXX XXXX"
                                     autoComplete="tel"
+                                    required={form.userType === 'PATIENT'}
                                     style={inputStyle}
                                     onFocus={(e) => e.target.style.borderColor = '#E0AA3E'}
-                                    onBlur={(e) => e.target.style.borderColor = 'var(--border)'}
                                 />
                             </div>
+
+                            {/* Claim Account Banner */}
+                            {claimMode && claimInfo && (
+                                <div style={{
+                                    marginTop: 10, padding: '14px 16px', borderRadius: 10,
+                                    background: 'rgba(224,170,62,0.08)', border: '1px solid rgba(224,170,62,0.25)',
+                                }}>
+                                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#E0AA3E', marginBottom: 4 }}>
+                                        Account found for {claimInfo.displayName}
+                                    </div>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+                                        Your doctor has already created an account for you. Verify your phone to claim it.
+                                    </div>
+
+                                    {claimStep === 'phone' && (
+                                        <button
+                                            type="button"
+                                            onClick={handleRequestOTP}
+                                            disabled={otpSending}
+                                            style={{
+                                                width: '100%', padding: '10px', borderRadius: 8,
+                                                border: 'none', backgroundColor: '#E0AA3E', color: '#000',
+                                                fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer',
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                                            }}
+                                        >
+                                            {otpSending ? (
+                                                <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Sending code...</>
+                                            ) : (
+                                                <><KeyRound size={16} /> Send Verification Code</>
+                                            )}
+                                        </button>
+                                    )}
+
+                                    {claimStep === 'otp' && (
+                                        <div>
+                                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+                                                Enter the 6-digit code sent to your phone
+                                                {mockCode && (
+                                                    <span style={{ color: '#22c55e', fontWeight: 700 }}> (Dev: {mockCode})</span>
+                                                )}
+                                            </div>
+                                            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 14 }}>
+                                                {otpCode.map((digit, i) => (
+                                                    <input
+                                                        key={i}
+                                                        ref={el => otpRefs.current[i] = el}
+                                                        type="text"
+                                                        inputMode="numeric"
+                                                        maxLength={1}
+                                                        value={digit}
+                                                        onChange={e => handleOtpChange(i, e.target.value)}
+                                                        onKeyDown={e => handleOtpKeyDown(i, e)}
+                                                        style={{
+                                                            width: 42, height: 48, textAlign: 'center',
+                                                            fontSize: '1.3rem', fontWeight: 700,
+                                                            borderRadius: 8, border: '1px solid var(--border)',
+                                                            backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)',
+                                                            outline: 'none',
+                                                        }}
+                                                        onFocus={e => e.target.style.borderColor = '#E0AA3E'}
+                                                        onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                                    />
+                                                ))}
+                                            </div>
+
+                                            {/* Email + Password for claiming */}
+                                            <div style={{ marginBottom: 10 }}>
+                                                <input
+                                                    type="email"
+                                                    value={form.email}
+                                                    onChange={handleChange('email')}
+                                                    placeholder="Your email address"
+                                                    required
+                                                    style={{ ...inputStyle, paddingLeft: 14 }}
+                                                    onFocus={e => e.target.style.borderColor = '#E0AA3E'}
+                                                    onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                                />
+                                            </div>
+                                            <div style={{ marginBottom: 10 }}>
+                                                <input
+                                                    type="password"
+                                                    value={form.password}
+                                                    onChange={handleChange('password')}
+                                                    placeholder="Create password (8+ chars)"
+                                                    required
+                                                    style={{ ...inputStyle, paddingLeft: 14 }}
+                                                    onFocus={e => e.target.style.borderColor = '#E0AA3E'}
+                                                    onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                                />
+                                            </div>
+                                            <div style={{ marginBottom: 14 }}>
+                                                <input
+                                                    type="password"
+                                                    value={form.confirmPassword}
+                                                    onChange={handleChange('confirmPassword')}
+                                                    placeholder="Confirm password"
+                                                    required
+                                                    style={{ ...inputStyle, paddingLeft: 14 }}
+                                                    onFocus={e => e.target.style.borderColor = '#E0AA3E'}
+                                                    onBlur={e => e.target.style.borderColor = 'var(--border)'}
+                                                />
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                onClick={handleClaimAccount}
+                                                disabled={claiming}
+                                                style={{
+                                                    width: '100%', padding: '12px', borderRadius: 8,
+                                                    border: 'none', backgroundColor: '#22c55e', color: '#000',
+                                                    fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer',
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                                                }}
+                                            >
+                                                {claiming ? (
+                                                    <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Claiming...</>
+                                                ) : (
+                                                    <><Check size={16} /> Claim My Account</>
+                                                )}
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
 
                         {/* Physician-Only Fields */}

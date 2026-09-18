@@ -53,7 +53,7 @@ const profilePicUpload = multer({
  */
 router.post('/login', async (req, res) => {
     try {
-        const { username, password, email: bodyEmail } = req.body;
+        const { username, password, email: bodyEmail, loginAs } = req.body;
         const identifier = (bodyEmail || username || '').trim();
 
         if (!identifier || !password) {
@@ -78,8 +78,13 @@ router.post('/login', async (req, res) => {
         }
         // If not found by phone (or wasn't a phone), try by email (case-insensitive)
         if (!user && normalizedEmail) {
+            const emailWhere = { email: { equals: normalizedEmail, mode: 'insensitive' } };
+            // If loginAs is specified, filter by userType to support dual accounts
+            if (loginAs) {
+                emailWhere.userType = loginAs;
+            }
             user = await prisma.user.findFirst({
-                where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+                where: emailWhere,
                 include: { memberships: { include: { organization: true } } }
             });
         }
@@ -290,11 +295,11 @@ router.post('/register', async (req, res) => {
 
         // Check if email already exists (if provided)
         if (email) {
-            const existingByEmail = await prisma.user.findUnique({ where: { email } });
+            const existingByEmail = await prisma.user.findFirst({ where: { email, userType } });
             if (existingByEmail) {
                 return res.status(409).json({
                     error: 'Conflict',
-                    message: 'An account with this email already exists'
+                    message: `A ${userType.toLowerCase()} account with this email already exists`
                 });
             }
         }
@@ -997,13 +1002,252 @@ router.get('/export-data', async (req, res) => {
 });
 
 // ============================================================================
+// OTP — PHONE VERIFICATION & ACCOUNT CLAIMING
+// ============================================================================
+
+/**
+ * POST /api/auth/check-phone
+ * Public — checks if a stub patient account exists for a given phone number.
+ */
+router.post('/check-phone', async (req, res) => {
+    try {
+        const { phone } = req.body;
+        if (!phone) return res.status(400).json({ error: 'Phone number is required' });
+
+        const normalizedPhone = phone.replace(/[\s\-]/g, '');
+
+        const user = await prisma.user.findFirst({
+            where: {
+                phone: normalizedPhone,
+                userType: 'PATIENT',
+                active: true,
+            },
+            select: { id: true, displayName: true, email: true }
+        });
+
+        if (!user) {
+            return res.json({ exists: false });
+        }
+
+        // Check if this is a stub account (placeholder email from physician-created)
+        const isStub = user.email?.endsWith('@tebrazi.local') || false;
+
+        return res.json({
+            exists: true,
+            stubAccount: isStub,
+            displayName: user.displayName,
+            // Don't expose real email for security
+        });
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] Check phone error');
+        return res.status(500).json({ error: 'Failed to check phone' });
+    }
+});
+
+/**
+ * POST /api/auth/request-otp
+ * Public — sends a 6-digit OTP to the phone number for account claiming.
+ * Rate-limited: max 3 requests per phone per 10 minutes.
+ */
+router.post('/request-otp', async (req, res) => {
+    try {
+        const { phone } = req.body;
+        if (!phone) return res.status(400).json({ error: 'Phone number is required' });
+
+        const normalizedPhone = phone.replace(/[\s\-]/g, '');
+
+        // Rate limit: max 3 OTPs per phone per 10 minutes
+        const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
+        const recentCount = await prisma.otpCode.count({
+            where: {
+                phone: normalizedPhone,
+                createdAt: { gt: tenMinAgo }
+            }
+        });
+        if (recentCount >= 3) {
+            return res.status(429).json({ error: 'Too many OTP requests. Please wait 10 minutes.' });
+        }
+
+        // Generate and store OTP
+        const { generateOTP, sendOTP, IS_MOCK } = require('../services/smsService');
+        const code = generateOTP();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+        await prisma.otpCode.create({
+            data: {
+                phone: normalizedPhone,
+                code,
+                purpose: 'CLAIM_ACCOUNT',
+                expiresAt,
+            }
+        });
+
+        // Send OTP via SMS
+        const result = await sendOTP(normalizedPhone, code);
+
+        const response = {
+            success: true,
+            message: 'OTP sent to your phone',
+            expiresInSeconds: 300,
+        };
+
+        // In mock mode, include the code for dev testing
+        if (IS_MOCK) {
+            response.mockCode = code;
+            response.note = 'MOCK MODE — code shown for development only';
+        }
+
+        return res.json(response);
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] Request OTP error');
+        return res.status(500).json({ error: 'Failed to send OTP' });
+    }
+});
+
+/**
+ * POST /api/auth/claim-account
+ * Public — verifies OTP and upgrades a stub account with real credentials.
+ * Body: { phone, otpCode, email, password, displayName? }
+ */
+router.post('/claim-account', async (req, res) => {
+    try {
+        const { phone, otpCode, email, password, displayName } = req.body;
+        if (!phone || !otpCode || !email || !password) {
+            return res.status(400).json({ error: 'Phone, OTP code, email, and password are required' });
+        }
+
+        const normalizedPhone = phone.replace(/[\s\-]/g, '');
+
+        // Find the latest valid OTP for this phone
+        const otp = await prisma.otpCode.findFirst({
+            where: {
+                phone: normalizedPhone,
+                purpose: 'CLAIM_ACCOUNT',
+                verified: false,
+                expiresAt: { gt: new Date() },
+            },
+            orderBy: { createdAt: 'desc' }
+        });
+
+        if (!otp) {
+            return res.status(400).json({ error: 'No valid OTP found. Please request a new code.' });
+        }
+
+        // Check max attempts
+        if (otp.attempts >= 5) {
+            return res.status(400).json({ error: 'Too many attempts. Please request a new code.' });
+        }
+
+        // Increment attempts
+        await prisma.otpCode.update({
+            where: { id: otp.id },
+            data: { attempts: { increment: 1 } }
+        });
+
+        // Verify code
+        if (otp.code !== otpCode) {
+            const remaining = 4 - otp.attempts;
+            return res.status(400).json({
+                error: `Invalid code. ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining.`
+            });
+        }
+
+        // Mark OTP as verified
+        await prisma.otpCode.update({
+            where: { id: otp.id },
+            data: { verified: true }
+        });
+
+        // Find the stub patient account
+        const stubUser = await prisma.user.findFirst({
+            where: {
+                phone: normalizedPhone,
+                userType: 'PATIENT',
+                active: true,
+            }
+        });
+
+        if (!stubUser) {
+            return res.status(404).json({ error: 'No account found for this phone number' });
+        }
+
+        // Check email isn't already taken by another account
+        const emailTaken = await prisma.user.findFirst({
+            where: {
+                email: email.toLowerCase().trim(),
+                userType: 'PATIENT',
+                id: { not: stubUser.id }
+            }
+        });
+        if (emailTaken) {
+            return res.status(409).json({ error: 'This email is already registered' });
+        }
+
+        // Upgrade the stub account with real credentials
+        const bcrypt = require('bcrypt');
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        const updatedUser = await prisma.user.update({
+            where: { id: stubUser.id },
+            data: {
+                email: email.toLowerCase().trim(),
+                passwordHash,
+                displayName: displayName || stubUser.displayName,
+            }
+        });
+
+        // Generate JWT token (auto-login)
+        const token = jwt.sign(
+            { id: updatedUser.id, email: updatedUser.email, userType: updatedUser.userType },
+            process.env.JWT_SECRET,
+            { expiresIn: '7d' }
+        );
+
+        // Create session
+        await prisma.session.create({
+            data: {
+                userId: updatedUser.id,
+                token,
+                expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            }
+        }).catch(() => {}); // Non-critical
+
+        logger.info({ userId: updatedUser.id, phone: normalizedPhone }, '[Auth] Account claimed successfully');
+
+        return res.json({
+            success: true,
+            message: 'Account claimed successfully! Welcome to Tebrazi.',
+            token,
+            user: {
+                id: updatedUser.id,
+                displayName: updatedUser.displayName,
+                email: updatedUser.email,
+                phone: updatedUser.phone,
+                userType: updatedUser.userType,
+                role: updatedUser.role,
+            }
+        });
+    } catch (error) {
+        logger.error({ err: error }, '[Auth] Claim account error');
+        return res.status(500).json({ error: 'Failed to claim account' });
+    }
+});
+
+// ============================================================================
 // ACCOUNT DELETION (M6)
 // ============================================================================
 
 /**
  * DELETE /api/auth/delete-account
- * Soft-deletes the authenticated user's account.
+ * SOFT-deletes the authenticated user's account.
  * Requires { confirmation: "DELETE MY ACCOUNT" } in body.
+ *
+ * IMPORTANT — Clinical data safety:
+ *   - The User row is NOT hard-deleted (just active=false + PII anonymized).
+ *   - All Visit, Prescription, and clinical records reference the User by ID and
+ *     remain intact, so physicians retain their documentation.
+ *   - DoctorPatientConnections are preserved (the row stays, the physician can
+ *     still see historical records for "Deleted User").
  */
 router.delete('/delete-account', async (req, res) => {
     try {
@@ -1017,17 +1261,22 @@ router.delete('/delete-account', async (req, res) => {
             return res.status(400).json({ error: 'Please type "DELETE MY ACCOUNT" to confirm' });
         }
 
+        // Soft-delete: anonymize PII, deactivate, but preserve the row
         await prisma.user.update({
             where: { id: userId },
             data: {
                 active: false,
                 displayName: 'Deleted User',
                 email: `deleted_${userId}@tebrazi.local`,
-                phone: null
+                phone: null,
+                profilePictureUrl: null,
             }
         });
 
-        logger.info({ userId }, '[Auth] Account soft-deleted');
+        // Invalidate all active sessions
+        await prisma.session.deleteMany({ where: { userId } }).catch(() => {});
+
+        logger.info({ userId }, '[Auth] Account soft-deleted — clinical records preserved');
         return res.json({ message: 'Account deleted successfully' });
     } catch (error) {
         logger.error({ err: error }, '[Auth] Delete account error');

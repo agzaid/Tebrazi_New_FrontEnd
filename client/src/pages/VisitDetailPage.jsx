@@ -7,7 +7,7 @@ import {
     ClipboardList, Activity, BookOpen, Target,
     LayoutTemplate, Hash, Printer, Heart, Thermometer, Wind, Weight,
     Eye, EyeOff, Lock, Shield, MessageCircle,
-    Lightbulb, Sparkles, X, AlertTriangle, ChevronDown, ChevronUp, Trash2
+    Lightbulb, Sparkles, X, AlertTriangle, ChevronDown, ChevronUp, Trash2, Package
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -69,6 +69,12 @@ const VisitDetailPage = () => {
 
     // Phase C — Complete confirmation modal
     const [showCompleteModal, setShowCompleteModal] = useState(false);
+
+    // Inventory usage popup (after visit completion)
+    const [showInventoryPopup, setShowInventoryPopup] = useState(false);
+    const [inventoryItems, setInventoryItems] = useState([]);
+    const [inventoryUsage, setInventoryUsage] = useState({}); // { itemId: quantity }
+    const [inventorySaving, setInventorySaving] = useState(false);
 
     // M1.7 — Selective note sharing
     const [shareSelections, setShareSelections] = useState({
@@ -277,8 +283,41 @@ const VisitDetailPage = () => {
                 .map(([k]) => k);
             await api.put(`/visits/${id}/complete`, { sharedSections });
             fetchVisit();
+
+            // After completion, fetch clinic inventory and show usage popup
+            if (visit?.clinicId) {
+                try {
+                    const invRes = await api.get(`/inventory?clinicId=${visit.clinicId}`);
+                    const items = invRes.data || [];
+                    if (items.length > 0) {
+                        setInventoryItems(items);
+                        setInventoryUsage({});
+                        setShowInventoryPopup(true);
+                    }
+                } catch {}
+            }
         } catch (err) {
             setError(err.response?.data?.error || 'Failed to complete');
+        }
+    };
+
+    // Handle inventory usage submission
+    const handleInventorySubmit = async () => {
+        const entries = Object.entries(inventoryUsage).filter(([, qty]) => qty > 0);
+        if (entries.length === 0) { setShowInventoryPopup(false); return; }
+        setInventorySaving(true);
+        try {
+            await Promise.all(entries.map(([itemId, quantity]) =>
+                api.post(`/inventory/${itemId}/stock-out`, {
+                    quantity,
+                    notes: `Used during visit #${id.slice(0, 8)} — ${visit?.patientName || 'Patient'}`
+                })
+            ));
+            setShowInventoryPopup(false);
+        } catch {
+            setShowInventoryPopup(false);
+        } finally {
+            setInventorySaving(false);
         }
     };
 
@@ -1219,6 +1258,87 @@ const VisitDetailPage = () => {
                             <button onClick={() => setShowCompleteModal(false)} style={{ padding: '10px 20px', borderRadius: 9, border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Go Back</button>
                             <button onClick={confirmComplete} style={{ padding: '10px 24px', borderRadius: 9, border: 'none', backgroundColor: '#22c55e', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <Send size={14} /> Complete &amp; Share
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Inventory Usage Popup — after visit completion */}
+            {showInventoryPopup && (
+                <div style={{ position: 'fixed', inset: 0, zIndex: 1200, backgroundColor: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                    <div style={{ width: '100%', maxWidth: 520, backgroundColor: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)', padding: '24px', boxShadow: '0 24px 64px rgba(0,0,0,0.5)', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+                            <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(168,85,247,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <Package size={20} color="#a855f7" />
+                            </div>
+                            <div>
+                                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>Record Inventory Usage</h3>
+                                <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>Did you use any items during this visit?</p>
+                            </div>
+                        </div>
+
+                        <div style={{ overflowY: 'auto', flex: 1, margin: '14px 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {inventoryItems.map(item => {
+                                const qty = inventoryUsage[item.id] || 0;
+                                const isSelected = qty > 0;
+                                return (
+                                    <div key={item.id} style={{
+                                        display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 10,
+                                        border: isSelected ? '1.5px solid rgba(168,85,247,0.4)' : '1px solid var(--border)',
+                                        backgroundColor: isSelected ? 'rgba(168,85,247,0.05)' : 'transparent',
+                                        transition: 'all 0.15s'
+                                    }}>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>
+                                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                                {item.category || 'General'} · {item.currentStock} in stock{item.unit ? ` (${item.unit})` : ''}
+                                            </div>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                            <button
+                                                onClick={() => setInventoryUsage(p => ({ ...p, [item.id]: Math.max((p[item.id] || 0) - 1, 0) }))}
+                                                disabled={qty === 0}
+                                                style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-page)', color: qty === 0 ? 'var(--text-dim)' : 'var(--text-primary)', cursor: qty === 0 ? 'default' : 'pointer', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                            >−</button>
+                                            <span style={{ width: 28, textAlign: 'center', fontSize: '0.9rem', fontWeight: 700, color: isSelected ? '#a855f7' : 'var(--text-dim)' }}>{qty}</span>
+                                            <button
+                                                onClick={() => setInventoryUsage(p => ({ ...p, [item.id]: Math.min((p[item.id] || 0) + 1, item.currentStock) }))}
+                                                disabled={qty >= item.currentStock}
+                                                style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-page)', color: qty >= item.currentStock ? 'var(--text-dim)' : 'var(--text-primary)', cursor: qty >= item.currentStock ? 'default' : 'pointer', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                            >+</button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                            {inventoryItems.length === 0 && (
+                                <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)', fontSize: '0.85rem' }}>No inventory items found for this clinic.</div>
+                            )}
+                        </div>
+
+                        {Object.values(inventoryUsage).some(q => q > 0) && (
+                            <div style={{ padding: '8px 12px', borderRadius: 8, backgroundColor: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.15)', marginBottom: 12, fontSize: '0.78rem', color: '#a855f7', fontWeight: 600 }}>
+                                {Object.entries(inventoryUsage).filter(([,q]) => q > 0).map(([itemId, q]) => {
+                                    const item = inventoryItems.find(i => i.id === itemId);
+                                    return item ? `${item.name} ×${q}` : null;
+                                }).filter(Boolean).join(' · ')}
+                            </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                            <button onClick={() => setShowInventoryPopup(false)} style={{ padding: '10px 20px', borderRadius: 9, border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Skip</button>
+                            <button
+                                onClick={handleInventorySubmit}
+                                disabled={inventorySaving || !Object.values(inventoryUsage).some(q => q > 0)}
+                                style={{
+                                    padding: '10px 24px', borderRadius: 9, border: 'none',
+                                    backgroundColor: Object.values(inventoryUsage).some(q => q > 0) ? '#a855f7' : 'var(--border)',
+                                    color: Object.values(inventoryUsage).some(q => q > 0) ? '#fff' : 'var(--text-dim)',
+                                    fontWeight: 700, cursor: Object.values(inventoryUsage).some(q => q > 0) ? 'pointer' : 'default',
+                                    display: 'flex', alignItems: 'center', gap: 6
+                                }}
+                            >
+                                <Package size={14} /> {inventorySaving ? 'Saving...' : 'Deduct Stock'}
                             </button>
                         </div>
                     </div>

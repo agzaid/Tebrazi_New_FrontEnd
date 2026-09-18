@@ -322,63 +322,71 @@ router.post('/', async (req, res) => {
 
 /**
  * PUT /api/payments/:id/pay
- * Mark payment as completed. Creates an invoice automatically.
- * Body: { method?, stripePaymentId? }
+ * Collect payment (supports partial). Creates invoice only when fully paid.
+ * Body: { method?, stripePaymentId?, payAmount? }
  */
 router.put('/:id/pay', async (req, res) => {
     try {
         const { id } = req.params;
-        const { method, stripePaymentId } = req.body;
+        const { method, stripePaymentId, payAmount } = req.body;
 
         const payment = await prisma.payment.findUnique({ where: { id } });
         if (!payment) return res.status(404).json({ error: 'Payment not found' });
 
-        // Authorization: only the physician who created this payment can mark it as paid
         const physician = await prisma.physicianProfile.findUnique({ where: { userId: req.user.id } });
         if (!physician || payment.physicianId !== physician.id) {
             return res.status(403).json({ error: 'Not authorized to modify this payment' });
         }
 
-        // Update payment
+        const previouslyPaid = payment.amountPaid || 0;
+        const remaining = payment.amount - previouslyPaid;
+        const paying = payAmount != null ? Math.min(parseFloat(payAmount) || 0, remaining) : remaining;
+        if (paying <= 0) return res.status(400).json({ error: 'Nothing to collect' });
+
+        const newAmountPaid = previouslyPaid + paying;
+        const isFullyPaid = newAmountPaid >= payment.amount;
+
         const updated = await prisma.payment.update({
             where: { id },
             data: {
-                status: 'COMPLETED',
+                amountPaid: newAmountPaid,
+                status: isFullyPaid ? 'COMPLETED' : 'PENDING',
                 method: method || payment.method || 'CASH',
-                paidAt: new Date(),
-                stripePaymentId: stripePaymentId || null
+                paidAt: isFullyPaid ? new Date() : payment.paidAt,
+                stripePaymentId: stripePaymentId || payment.stripePaymentId || null
             }
         });
 
-        // Auto-create invoice (serializable transaction prevents duplicate invoice numbers)
-        const invoice = await prisma.$transaction(async (tx) => {
-            const invoiceNumber = await generateInvoiceNumber(tx);
-            return tx.invoice.create({
-                data: {
-                    paymentId: id,
-                    invoiceNumber,
-                    lineItems: [{ description: payment.description || 'Consultation', quantity: 1, unitPrice: payment.amount, total: payment.amount }],
-                    subtotal: payment.amount,
-                    tax: 0,
-                    total: payment.amount
-                }
-            });
-        }, { isolationLevel: 'Serializable' });
+        let invoice = null;
+        if (isFullyPaid) {
+            invoice = await prisma.$transaction(async (tx) => {
+                const invoiceNumber = await generateInvoiceNumber(tx);
+                return tx.invoice.create({
+                    data: {
+                        paymentId: id,
+                        invoiceNumber,
+                        lineItems: [{ description: payment.description || 'Consultation', quantity: 1, unitPrice: payment.amount, total: payment.amount }],
+                        subtotal: payment.amount,
+                        tax: 0,
+                        total: payment.amount
+                    }
+                });
+            }, { isolationLevel: 'Serializable' });
 
-        // Notify patient (K5: email wired)
-        try {
-            const { createNotification } = require('../services/notificationService');
-            await createNotification({
-                userId: payment.patientUserId,
-                type: 'PAYMENT_RECEIVED',
-                title: 'Payment Received',
-                message: `Payment of ${payment.currency} ${payment.amount} has been processed. Invoice: ${invoiceNumber}`,
-                data: { paymentId: id, invoiceNumber },
-                sendEmail: true
-            });
-        } catch (e) { logger.error({ err: e }, '[Payments] Notification error'); }
+            try {
+                const { createNotification } = require('../services/notificationService');
+                await createNotification({
+                    userId: payment.patientUserId,
+                    type: 'PAYMENT_RECEIVED',
+                    title: 'Payment Received',
+                    message: `Payment of ${payment.currency} ${payment.amount} has been fully settled.`,
+                    data: { paymentId: id, invoiceNumber: invoice.invoiceNumber },
+                    sendEmail: true
+                });
+            } catch (e) { logger.error({ err: e }, '[Payments] Notification error'); }
+        }
 
-        return res.json({ ...updated, invoice });
+        return res.json({ ...updated, invoice, paying, remaining: payment.amount - newAmountPaid });
     } catch (error) {
         logger.error({ err: error }, '[Payments] Pay error');
         return res.status(500).json({ error: 'Failed to process payment' });

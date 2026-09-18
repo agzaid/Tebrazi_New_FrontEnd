@@ -6,6 +6,7 @@ const router = express.Router();
 const { authCheck } = require('../middleware/auth');
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 router.use(authCheck);
 const physicianOnly = (req, res, next) => {
@@ -346,7 +347,7 @@ router.get('/campaigns/:id/deliveries', async (req, res) => {
 // ============================================================================
 
 /** GET /api/crm/overview */
-router.get('/overview', async (req, res) => {
+router.get('/overview', cacheMiddleware(30), async (req, res) => {
     try {
         const uid = req.user.id;
         const [totalPatients, totalSegments, activeCampaigns, completedCampaigns, inactivePatients] = await Promise.all([

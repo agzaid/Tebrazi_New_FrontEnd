@@ -11,6 +11,7 @@ const router = express.Router();
 const { authCheck } = require('../middleware/auth');
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 
 
@@ -27,7 +28,7 @@ router.use(authCheck);
  *        ?search=<name> — filter by patient/physician name
  * Staff users with X-Clinic-Id see the physician's patients instead.
  */
-router.get('/', async (req, res) => {
+router.get('/', cacheMiddleware(15), async (req, res) => {
     try {
         const userId = req.user.id;
         const userType = req.user.userType;
@@ -516,6 +517,95 @@ router.get('/search', async (req, res) => {
 });
 
 // ============================================================================
+// QUICK ADD BY PHONE (Physician-initiated, auto-accept)
+// ============================================================================
+
+/**
+ * POST /api/connections/add-by-phone
+ * Physician enters a phone number:
+ *   - If a PATIENT account exists → auto-create ACCEPTED connection
+ *   - If not found → return { found: false } so client shows create form
+ */
+router.post('/add-by-phone', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        if (req.user.userType !== 'PHYSICIAN') {
+            return res.status(403).json({ error: 'Only physicians can add patients' });
+        }
+
+        const { phone } = req.body;
+        if (!phone) return res.status(400).json({ error: 'Phone number is required' });
+
+        const normalizedPhone = phone.replace(/[\s\-]/g, '');
+
+        // Look up existing PATIENT account by phone
+        const patient = await prisma.user.findFirst({
+            where: {
+                phone: normalizedPhone,
+                userType: 'PATIENT',
+                active: true,
+            },
+            select: { id: true, displayName: true, email: true, phone: true, profilePictureUrl: true }
+        });
+
+        if (!patient) {
+            return res.json({ found: false, phone: normalizedPhone });
+        }
+
+        // Check if already connected
+        const existingConn = await prisma.doctorPatientConnection.findFirst({
+            where: { physicianUserId: userId, patientUserId: patient.id }
+        });
+
+        if (existingConn) {
+            return res.json({
+                found: true,
+                alreadyConnected: true,
+                patient,
+                connectionStatus: existingConn.status,
+                message: `${patient.displayName} is already in your patient list`
+            });
+        }
+
+        // Auto-create ACCEPTED connection (no approval needed)
+        const connection = await prisma.doctorPatientConnection.create({
+            data: {
+                physicianUserId: userId,
+                patientUserId: patient.id,
+                status: 'ACCEPTED',
+                initiatedBy: userId,
+                connectedAt: new Date(),
+            }
+        });
+
+        // Notify patient
+        const { createNotification } = require('../services/notificationService');
+        const physician = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { displayName: true }
+        });
+        await createNotification({
+            userId: patient.id,
+            type: 'CONNECTION_ACCEPTED',
+            title: 'New Doctor Connection',
+            message: `Dr. ${physician?.displayName || 'Your Doctor'} has added you as a patient.`,
+            data: { physicianUserId: userId },
+        }).catch(() => {}); // Non-blocking
+
+        return res.json({
+            found: true,
+            alreadyConnected: false,
+            patient,
+            connection: { id: connection.id, status: connection.status },
+            message: `${patient.displayName} added to your patient list`
+        });
+    } catch (error) {
+        logger.error({ err: error }, '[Connections] Add by phone error');
+        return res.status(500).json({ error: 'Failed to add patient' });
+    }
+});
+
+// ============================================================================
 // CREATE PATIENT (Physician-initiated, no app required)
 // ============================================================================
 
@@ -548,7 +638,7 @@ router.post('/create-patient', async (req, res) => {
             physicianUserId = clinic.physician.userId;
         }
 
-        const { name, phone, email, dateOfBirth, gender } = req.body;
+        const { name, phone, email, dateOfBirth, gender, address, whatsappNumber } = req.body;
         if (!name) return res.status(400).json({ error: 'Patient name is required' });
         if (!phone && !email) return res.status(400).json({ error: 'Phone or email is required' });
 
@@ -564,7 +654,7 @@ router.post('/create-patient', async (req, res) => {
         }
 
         // Create patient account with random password (they'll reset later)
-        const bcrypt = require('bcryptjs');
+        const bcrypt = require('bcrypt');
         const crypto = require('crypto');
         const tempPassword = crypto.randomBytes(16).toString('hex');
         const passwordHash = await bcrypt.hash(tempPassword, 10);
@@ -589,7 +679,11 @@ router.post('/create-patient', async (req, res) => {
 
         // Create patient profile (required by FamilySubprofile relation)
         const patientProfile = await prisma.patientProfile.create({
-            data: { userId: newPatient.id }
+            data: {
+                userId: newPatient.id,
+                address: address || null,
+                whatsappNumber: whatsappNumber || null,
+            }
         });
 
         // Create SELF subprofile
@@ -1098,6 +1192,11 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
         } else {
             visitWhere.patientUserId = patientUserId;
         }
+        // Filter by subprofile (family member) if specified
+        const { subprofileId } = req.query;
+        if (subprofileId) {
+            visitWhere.subprofileId = subprofileId;
+        }
 
         // Fetch visits with prescriptions and investigations
         const visits = await prisma.visit.findMany({
@@ -1238,6 +1337,28 @@ router.get('/clinic-patients/:id/full-chart', async (req, res) => {
                 chronicConditions: (profile?.conditions || []).filter(c => c.isActive).map(c => c.condition),
                 isClinicPatient: false,
             };
+
+            // Override with subprofile (family member) info if viewing a subprofile
+            if (subprofileId) {
+                const subprofile = await prisma.familySubprofile.findUnique({
+                    where: { id: subprofileId },
+                    include: { allergies: true, conditions: true }
+                });
+                if (subprofile) {
+                    demographics = {
+                        ...demographics,
+                        name: subprofile.name,
+                        dateOfBirth: subprofile.dateOfBirth,
+                        gender: subprofile.gender,
+                        bloodType: subprofile.bloodType,
+                        allergies: (subprofile.allergies || []).map(a => a.allergen),
+                        chronicConditions: (subprofile.conditions || []).filter(c => c.isActive).map(c => c.condition),
+                        isClinicPatient: false,
+                        parentName: user?.displayName,
+                        subprofile: { id: subprofile.id, name: subprofile.name, relation: subprofile.relation },
+                    };
+                }
+            }
         }
 
         return res.json({

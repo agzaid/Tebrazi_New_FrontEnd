@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import authService from '../services/authService';
-import { User, Lock, ArrowRight, Phone } from 'lucide-react';
+import { User, Lock, ArrowRight, Phone, Stethoscope, Heart } from 'lucide-react';
 
 const LoginScreen = () => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const [loginAs, setLoginAs] = useState('PHYSICIAN');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
@@ -18,7 +19,7 @@ const LoginScreen = () => {
         setLoading(true);
 
         try {
-            await authService.login(username, password);
+            await authService.login(username, password, null, loginAs);
             const user = authService.getCurrentUser();
 
             // Check for pending staff invite (set by StaffInviteAcceptPage)
@@ -116,13 +117,53 @@ const LoginScreen = () => {
                     padding: '2rem'
                 }}>
                     <h2 style={{
-                        margin: '0 0 1.5rem 0',
+                        margin: '0 0 1.25rem 0',
                         fontSize: '1.25rem',
                         fontWeight: '600',
                         color: 'var(--text-primary)'
                     }}>
                         Welcome Back
                     </h2>
+
+                    {/* Login As Toggle */}
+                    <div style={{
+                        display: 'flex',
+                        gap: '8px',
+                        marginBottom: '1.5rem',
+                        padding: '4px',
+                        borderRadius: '10px',
+                        backgroundColor: 'var(--bg-input)',
+                        border: '1px solid var(--border)'
+                    }}>
+                        {[{ key: 'PHYSICIAN', label: 'Doctor', Icon: Stethoscope, color: '#E0AA3E' },
+                          { key: 'PATIENT', label: 'Patient', Icon: Heart, color: '#22c55e' }].map(({ key, label, Icon, color }) => (
+                            <button
+                                key={key}
+                                type="button"
+                                onClick={() => setLoginAs(key)}
+                                style={{
+                                    flex: 1,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '6px',
+                                    padding: '10px 12px',
+                                    borderRadius: '8px',
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    fontSize: '0.85rem',
+                                    fontWeight: loginAs === key ? '700' : '500',
+                                    color: loginAs === key ? color : 'var(--text-muted)',
+                                    backgroundColor: loginAs === key ? `${color}15` : 'transparent',
+                                    boxShadow: loginAs === key ? `0 0 0 1px ${color}40` : 'none',
+                                    transition: 'all 200ms ease'
+                                }}
+                            >
+                                <Icon size={16} />
+                                {label}
+                            </button>
+                        ))}
+                    </div>
 
                     <form onSubmit={handleLogin}>
                         {/* Username Field */}

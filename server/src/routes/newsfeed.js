@@ -55,7 +55,7 @@ router.get('/discover-doctors', async (req, res) => {
                         verified: true,
                         yearsOfExperience: true,
                         clinics: {
-                            select: { id: true, name: true, city: true, country: true, address: true, phone: true, specialty: true },
+                            select: { id: true, name: true, city: true, country: true, address: true, phone: true, specialty: true, allowPatientBooking: true, workingHours: true },
                             where: { isActive: true }
                         }
                     }

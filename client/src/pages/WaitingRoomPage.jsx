@@ -26,9 +26,6 @@ const WaitingRoomPage = () => {
     const [clinicName, setClinicName] = useState('');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
-    const [showAddModal, setShowAddModal] = useState(false);
-    const [addForm, setAddForm] = useState({ patientName: '', reason: '' });
-    const [adding, setAdding] = useState(false);
 
     // ── Patient State ──
     const [myPosition, setMyPosition] = useState(null);
@@ -78,13 +75,7 @@ const WaitingRoomPage = () => {
     const handleRefresh = () => { setRefreshing(true); fetchData(); };
 
     // ── Physician Actions ──
-    const handleAutoPopulate = async () => {
-        try {
-            const r = await api.post(`/waiting-room/${selectedClinic}/auto-populate`);
-            toast.success(`Added ${r.data.added} patients from today's appointments`);
-            fetchData();
-        } catch (err) { toast.error(err.response?.data?.error || 'Failed'); }
-    };
+
 
     const handleCallNext = async () => {
         try {
@@ -102,22 +93,7 @@ const WaitingRoomPage = () => {
         } catch (err) { toast.error(err.response?.data?.error || 'Failed'); }
     };
 
-    const handleAddWalkIn = async () => {
-        if (!addForm.patientName.trim()) return;
-        setAdding(true);
-        try {
-            await api.post(`/waiting-room/${selectedClinic}/add`, {
-                patientName: addForm.patientName.trim(),
-                reason: addForm.reason.trim() || null,
-                source: 'WALK_IN'
-            });
-            toast.success('Patient added to queue');
-            setAddForm({ patientName: '', reason: '' });
-            setShowAddModal(false);
-            fetchData();
-        } catch (err) { toast.error(err.response?.data?.error || 'Failed'); }
-        finally { setAdding(false); }
-    };
+
 
     if (loading) return <LoadingSpinner message="Loading waiting room..." />;
 
@@ -268,17 +244,14 @@ const WaitingRoomPage = () => {
 
             {/* Action Bar */}
             <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-                <button onClick={handleAutoPopulate} style={{ ...S.actionBtn, borderColor: 'rgba(59,130,246,0.3)', background: 'rgba(59,130,246,0.06)', color: '#3b82f6' }}>
-                    <Calendar size={15} /> Auto-populate from Appointments
-                </button>
-                <button onClick={() => setShowAddModal(true)} style={{ ...S.actionBtn, borderColor: 'rgba(224,170,62,0.3)', background: 'rgba(224,170,62,0.06)', color: '#E0AA3E' }}>
-                    <UserPlus size={15} /> Add Walk-in
-                </button>
                 {hasWaiting && (
                     <button onClick={handleCallNext} style={{ ...S.actionBtn, borderColor: 'rgba(34,197,94,0.3)', background: '#22c55e', color: '#fff', fontWeight: 700 }}>
                         <Phone size={15} /> Call Next Patient
                     </button>
                 )}
+                <button onClick={() => navigate('/appointments')} style={{ ...S.actionBtn, borderColor: 'rgba(59,130,246,0.3)', background: 'rgba(59,130,246,0.06)', color: '#3b82f6' }}>
+                    <Calendar size={15} /> Book Appointment
+                </button>
             </div>
 
             {/* Queue List */}
@@ -287,7 +260,7 @@ const WaitingRoomPage = () => {
                     <Clock size={36} color="var(--text-dim)" style={{ opacity: 0.3, marginBottom: 12 }} />
                     <h3 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>Queue is empty</h3>
                     <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                        Auto-populate from today's appointments or add walk-in patients.
+                        Check in patients from Today's Appointments on the Dashboard, or add walk-in patients.
                     </p>
                 </div>
             ) : (
@@ -371,40 +344,6 @@ const WaitingRoomPage = () => {
                             </div>
                         );
                     })}
-                </div>
-            )}
-
-            {/* Add Walk-in Modal */}
-            {showAddModal && (
-                <div style={S.overlay} onClick={() => setShowAddModal(false)}>
-                    <div style={S.modal} onClick={e => e.stopPropagation()}>
-                        <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <UserPlus size={18} color="#E0AA3E" /> Add Walk-in Patient
-                        </h3>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
-                            <input
-                                value={addForm.patientName}
-                                onChange={e => setAddForm(p => ({ ...p, patientName: e.target.value }))}
-                                placeholder="Patient name *"
-                                style={S.input}
-                                autoFocus
-                            />
-                            <input
-                                value={addForm.reason}
-                                onChange={e => setAddForm(p => ({ ...p, reason: e.target.value }))}
-                                placeholder="Reason / complaint (optional)"
-                                style={S.input}
-                            />
-                        </div>
-                        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-                            <button onClick={() => setShowAddModal(false)} style={S.ghostBtn}>Cancel</button>
-                            <button onClick={handleAddWalkIn} disabled={!addForm.patientName.trim() || adding} style={{
-                                ...S.primaryBtn, opacity: addForm.patientName.trim() ? 1 : 0.5
-                            }}>
-                                {adding ? 'Adding...' : 'Add to Queue'}
-                            </button>
-                        </div>
-                    </div>
                 </div>
             )}
         </div>

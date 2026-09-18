@@ -1,17 +1,17 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { MMCard } from '@sdk';
-import { TrendingUp, Users, FileText, Activity } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Clock, CalendarPlus, UserPlus } from 'lucide-react';
 import PatientDashboardPage from './PatientDashboardPage';
 import PhysicianDashboardPage from './PhysicianDashboardPage';
 import AssistantDashboardPage from './AssistantDashboardPage';
+import AddPatientFlow from '../components/AddPatientFlow';
 import { useUserContext } from '../contexts/UserContextProvider';
 
-function HomePage() {
-    const { t } = useTranslation();
-    const { isClinicMode, isPersonalMode } = useUserContext();
+function HomePage({ dashboardMode = false }) {
+    const navigate = useNavigate();
+    const { isClinicMode } = useUserContext();
+    const [showAddPatient, setShowAddPatient] = useState(false);
 
-    // Read synchronously so routing is correct on first render (no flash)
     const [user] = useState(() => {
         try {
             const stored = localStorage.getItem('user');
@@ -23,148 +23,157 @@ function HomePage() {
 
     const userType = user?.userType;
 
-    // 1. Clinic/assistant context → assistant queue dashboard
-    if (isClinicMode) return <AssistantDashboardPage />;
-
-    // 2. Physician explicitly in Personal Health mode → personal health view
-    if (userType === 'PHYSICIAN' && isPersonalMode) return <PatientDashboardPage />;
-
-    // 3. Physician in physician context (or context not yet set) → clinical dashboard
-    if (userType === 'PHYSICIAN') {
-        return <PhysicianDashboardPage />;
+    // ── Dashboard Mode: render the full dashboard ──
+    if (dashboardMode) {
+        if (isClinicMode) return <AssistantDashboardPage />;
+        if (userType === 'PHYSICIAN') return <PhysicianDashboardPage />;
+        if (userType === 'PATIENT') return <PatientDashboardPage />;
     }
 
-    // 4. Patient users → personal health dashboard
+    // ── Patient landing: go straight to their dashboard ──
     if (userType === 'PATIENT') {
         return <PatientDashboardPage />;
     }
 
-    const kpis = [
+    // ── Physician / Staff Landing: Quick Action Hub ──
+    const greeting = () => {
+        const h = new Date().getHours();
+        if (h < 12) return 'Good morning';
+        if (h < 17) return 'Good afternoon';
+        return 'Good evening';
+    };
+
+    const actions = [
         {
-            label: t('home.kpis.totalUsers'),
-            value: '1,234',
-            icon: Users,
-            trend: '+12%',
-            color: 'var(--primary)'
+            label: 'Waiting Room',
+            subtitle: 'See who\'s waiting',
+            icon: Clock,
+            color: '#E0AA3E',
+            path: '/waiting-room',
         },
         {
-            label: t('home.kpis.activeSessions'),
-            value: '89',
-            icon: Activity,
-            trend: '+5%',
-            color: 'var(--success)'
+            label: 'New Appointment',
+            subtitle: 'Schedule a visit',
+            icon: CalendarPlus,
+            color: '#3b82f6',
+            path: '/appointments',
         },
         {
-            label: t('home.kpis.documents'),
-            value: '456',
-            icon: FileText,
-            trend: '+23%',
-            color: 'var(--info)'
+            label: 'New Patient',
+            subtitle: 'Register a patient',
+            icon: UserPlus,
+            color: '#22c55e',
+            onClick: () => setShowAddPatient(true),
         },
-        {
-            label: t('home.kpis.systemHealth'),
-            value: '98%',
-            icon: TrendingUp,
-            trend: t('home.kpis.stable'),
-            color: 'var(--primary)'
-        }
     ];
 
     return (
-        <div style={{ padding: '2rem' }}>
-            <div style={{ marginBottom: '2rem' }}>
-                <h1 style={{ fontSize: '2rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
-                    {t('home.welcome')}{user ? `, ${user.displayName || user.name}` : ''}
+        <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 'calc(100vh - 64px)',
+            padding: '2rem',
+        }}>
+            {/* Greeting */}
+            <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
+                <h1 style={{
+                    fontSize: '2rem',
+                    fontWeight: '700',
+                    color: 'var(--text-primary)',
+                    marginBottom: '0.5rem',
+                }}>
+                    {greeting()}, {user?.displayName?.split(' ')[0] || 'Doctor'} 👋
                 </h1>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '1rem' }}>
-                    {t('home.subtitle')}
+                <p style={{
+                    fontSize: '1rem',
+                    color: 'var(--text-muted)',
+                    fontWeight: '400',
+                }}>
+                    What would you like to do?
                 </p>
             </div>
 
-            {/* KPI Cards */}
+            {/* Action Buttons */}
             <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                display: 'flex',
                 gap: '1.5rem',
-                marginBottom: '2rem'
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                maxWidth: '720px',
+                width: '100%',
             }}>
-                {kpis.map((kpi, index) => {
-                    const Icon = kpi.icon;
-                    return (
-                        <MMCard key={index} className="kpi-card">
-                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                                <div>
-                                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '0.5rem' }}>
-                                        {kpi.label}
-                                    </div>
-                                    <div style={{ fontSize: '2rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-                                        {kpi.value}
-                                    </div>
-                                    <div style={{ fontSize: '0.875rem', color: kpi.color }}>
-                                        {kpi.trend}
-                                    </div>
-                                </div>
-                                <div style={{
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '12px',
-                                    background: `${kpi.color}15`,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center'
-                                }}>
-                                    <Icon size={24} style={{ color: kpi.color }} />
-                                </div>
+                {actions.map(({ label, subtitle, icon: Icon, color, path, onClick }) => (
+                    <button
+                        key={label}
+                        onClick={onClick || (() => navigate(path))}
+                        style={{
+                            flex: '1 1 200px',
+                            maxWidth: '220px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '14px',
+                            padding: '2rem 1.5rem',
+                            borderRadius: '16px',
+                            border: `1px solid ${color}25`,
+                            backgroundColor: `${color}08`,
+                            cursor: 'pointer',
+                            transition: 'all 250ms cubic-bezier(0.4, 0, 0.2, 1)',
+                        }}
+                        onMouseEnter={e => {
+                            e.currentTarget.style.transform = 'translateY(-6px)';
+                            e.currentTarget.style.boxShadow = `0 12px 32px ${color}20`;
+                            e.currentTarget.style.borderColor = `${color}50`;
+                            e.currentTarget.style.backgroundColor = `${color}12`;
+                        }}
+                        onMouseLeave={e => {
+                            e.currentTarget.style.transform = 'translateY(0)';
+                            e.currentTarget.style.boxShadow = 'none';
+                            e.currentTarget.style.borderColor = `${color}25`;
+                            e.currentTarget.style.backgroundColor = `${color}08`;
+                        }}
+                    >
+                        <div style={{
+                            width: '56px',
+                            height: '56px',
+                            borderRadius: '14px',
+                            background: `${color}18`,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                        }}>
+                            <Icon size={28} color={color} strokeWidth={1.8} />
+                        </div>
+                        <div style={{ textAlign: 'center' }}>
+                            <div style={{
+                                fontSize: '1rem',
+                                fontWeight: '700',
+                                color: 'var(--text-primary)',
+                                marginBottom: '4px',
+                            }}>
+                                {label}
                             </div>
-                        </MMCard>
-                    );
-                })}
+                            <div style={{
+                                fontSize: '0.78rem',
+                                color: 'var(--text-muted)',
+                                fontWeight: '400',
+                            }}>
+                                {subtitle}
+                            </div>
+                        </div>
+                    </button>
+                ))}
             </div>
 
-            {/* Quick Actions */}
-            <MMCard style={{ marginTop: '2rem' }}>
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '1rem', color: 'var(--text-primary)' }}>
-                    {t('home.quickActions.title')}
-                </h2>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                    <button className="quick-action-btn">
-                        📊 {t('home.quickActions.viewDashboards')}
-                    </button>
-                    <button className="quick-action-btn">
-                        📄 {t('home.quickActions.uploadDocument')}
-                    </button>
-                    <button className="quick-action-btn">
-                        🤖 {t('home.quickActions.askCopilot')}
-                    </button>
-                    <button className="quick-action-btn">
-                        📈 {t('home.quickActions.generateReport')}
-                    </button>
-                </div>
-            </MMCard>
-
-            <style>{`
-        .kpi-card {
-          transition: transform 0.2s ease;
-        }
-        .kpi-card:hover {
-          transform: translateY(-2px);
-        }
-        .quick-action-btn {
-          padding: 1rem;
-          background: var(--bg-surface);
-          border: 1px solid var(--border-color);
-          border-radius: 8px;
-          color: var(--text-primary);
-          font-size: 0.9375rem;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-        .quick-action-btn:hover {
-          background: var(--bg-hover);
-          border-color: var(--primary);
-          transform: translateY(-2px);
-        }
-      `}</style>
+            {/* Add Patient Modal */}
+            {showAddPatient && (
+                <AddPatientFlow
+                    onClose={() => setShowAddPatient(false)}
+                    onPatientAdded={() => {}}
+                />
+            )}
         </div>
     );
 }

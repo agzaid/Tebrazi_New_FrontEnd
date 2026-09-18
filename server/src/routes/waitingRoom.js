@@ -13,6 +13,55 @@ const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
 
 
+// ============================================================================
+// PUBLIC: TV Display Board (no auth required)
+// ============================================================================
+
+/**
+ * GET /api/waiting-room/:clinicId/tv
+ * Public endpoint for waiting room TV displays. No authentication needed.
+ * Returns today's active queue with clinic branding.
+ */
+router.get('/:clinicId/tv', async (req, res) => {
+    try {
+        const { clinicId } = req.params;
+        const now = new Date();
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+        const clinic = await prisma.clinic.findUnique({
+            where: { id: clinicId },
+            select: { name: true, specialty: true, physician: { select: { user: { select: { displayName: true } } } } }
+        });
+        if (!clinic) return res.status(404).json({ error: 'Clinic not found' });
+
+        const queue = await prisma.waitingQueue.findMany({
+            where: { clinicId, queueDate: { gte: start, lte: end } },
+            orderBy: { queueNumber: 'asc' },
+            select: {
+                id: true, queueNumber: true, patientName: true,
+                status: true, source: true, reason: true,
+                subprofileName: true, checkedInAt: true, calledAt: true
+            }
+        });
+
+        const waiting = queue.filter(q => q.status === 'WAITING');
+        const beingSeen = queue.filter(q => q.status === 'BEING_SEEN');
+        const completed = queue.filter(q => q.status === 'COMPLETED');
+
+        res.json({
+            clinicName: clinic.name,
+            specialty: clinic.specialty,
+            physicianName: clinic.physician?.user?.displayName || 'Doctor',
+            queue: queue.filter(q => ['WAITING', 'BEING_SEEN'].includes(q.status)),
+            currentlyBeingSeen: beingSeen[0] || null,
+            stats: { total: queue.length, waiting: waiting.length, beingSeen: beingSeen.length, completed: completed.length }
+        });
+    } catch (err) {
+        logger.error({ err }, '[WaitingRoom] TV endpoint error');
+        res.status(500).json({ error: 'Failed to load queue' });
+    }
+});
 
 router.use(authCheck);
 

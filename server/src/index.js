@@ -225,6 +225,8 @@ app.use('/api/newsfeed', newsfeedRoutes);
 app.use('/api/reminders', reminderRoutes);
 const waitingRoomRoutes = require('./routes/waitingRoom');
 app.use('/api/waiting-room', waitingRoomRoutes);
+const intakeFormRoutes = require('./routes/intakeForm');
+app.use('/api/intake-form', intakeFormRoutes);
 
 // Phase V1 — Physician Enhancement Routes
 const notificationRoutes = require('./routes/notifications');

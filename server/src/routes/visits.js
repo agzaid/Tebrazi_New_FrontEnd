@@ -14,6 +14,7 @@ const { auditLog } = require('../middleware/audit');
 const prisma = require('../lib/prisma');
 const { softDeleteFilter, parsePagination } = require('../lib/queryHelpers');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 
 
@@ -95,6 +96,10 @@ router.get('/', async (req, res) => {
             if (!physician) return res.json({ data: [], pagination: { total: 0, page, limit, pages: 0 } });
             where.physicianId = physician.id;
             if (clinicId) where.clinicId = clinicId;
+            // Filter by specific patient if requested (for timeline view)
+            if (req.query.patientUserId) where.patientUserId = req.query.patientUserId;
+            // Filter by subprofile (family member)
+            if (req.query.subprofileId) where.subprofileId = req.query.subprofileId;
             // Physicians never see ARCHIVED visits (soft-deleted)
             if (status) {
                 where.status = status;
@@ -1236,7 +1241,7 @@ router.delete('/:id/investigations/:invId', async (req, res) => {
  * Returns visits with follow-up dates that are today, overdue, or in next 7 days.
  * Also auto-sends FOLLOW_UP_REMINDER notifications for overdue patients.
  */
-router.get('/follow-ups-due', async (req, res) => {
+router.get('/follow-ups-due', cacheMiddleware(30), async (req, res) => {
     try {
         const userId = req.user.id;
         const physician = await prisma.physicianProfile.findUnique({ where: { userId } });

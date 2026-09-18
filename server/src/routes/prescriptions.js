@@ -12,6 +12,7 @@ const { auditLog } = require('../middleware/audit');
 const prisma = require('../lib/prisma');
 const { generateRxPDFHtml } = require('../services/pdfService');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 const { parseFrequency, getDefaultDoseTimes } = require('../utils/medicationScheduleUtils');
 
 
@@ -27,7 +28,7 @@ router.use(authCheck);
  * Physician: their prescriptions. Patient: prescriptions sent to them.
  * Query: ?visitId=xxx to filter by visit
  */
-router.get('/', async (req, res) => {
+router.get('/', cacheMiddleware(15), async (req, res) => {
     try {
         const userId = req.user.id;
         const userType = req.user.userType;
@@ -140,7 +141,7 @@ router.post('/', auditLog('CREATE', 'prescription'), async (req, res) => {
  * GET /api/prescriptions/summary
  * Lightweight status counts for the physician dashboard badge.
  */
-router.get('/summary', async (req, res) => {
+router.get('/summary', cacheMiddleware(30), async (req, res) => {
     try {
         const userId = req.user.id;
         const physician = await prisma.physicianProfile.findUnique({ where: { userId } });

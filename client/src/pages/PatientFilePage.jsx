@@ -1,583 +1,771 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-    ArrowLeft, Phone, Mail, Calendar, Heart, AlertTriangle, Pill,
-    Stethoscope, ClipboardList, FileText, ChevronDown, ChevronRight,
-    Clock, Plus, Upload, Tag as TagIcon, X, Pin, Activity,
-    ExternalLink, MessageSquare, Beaker, Save, Check,
-    Download, Eye, Image as ImageIcon
+    ArrowLeft, Phone, Mail, Calendar, Pill, Stethoscope,
+    ClipboardList, FileText, ChevronRight, Clock, Beaker,
+    MessageSquare, Image as ImageIcon, Activity, Loader2,
+    ExternalLink, Eye, Download, Send, Check, Play, DollarSign,
+    Trash2
 } from 'lucide-react';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
-
-// Age calculator
-const calcAge = (dob) => {
-    if (!dob) return null;
-    const d = new Date(dob);
-    const diff = Date.now() - d.getTime();
-    return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
-};
+import { useClinic } from '../contexts/ClinicContext';
 
 const fmtDate = (d, opts) => d ? new Date(d).toLocaleDateString('en-US', opts || { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 const fmtDateTime = (d) => d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
-
-// Section header component
-const SectionHeader = ({ icon: Icon, title, count, color = '#E0AA3E', children }) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-        <h3 style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Icon size={15} color={color} />
-            {title} {count !== undefined && <span style={{ color, fontWeight: '700' }}>({count})</span>}
-        </h3>
-        {children}
-    </div>
-);
+const toDiagnosisArray = (d) => {
+    if (!d) return [];
+    if (Array.isArray(d)) return d.map(item => typeof item === 'object' ? (item.description || item.code || '') : String(item)).filter(Boolean);
+    if (typeof d === 'string') return [d];
+    if (typeof d === 'object') return [d.description || d.code || ''].filter(Boolean);
+    return [String(d)];
+};
 
 const PatientFilePage = () => {
     const { id } = useParams();
+    const patientId = id;
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const subprofileId = searchParams.get('subprofileId');
     const [chart, setChart] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [expandedVisit, setExpandedVisit] = useState(null);
-    const [newNote, setNewNote] = useState('');
-    const [savingNote, setSavingNote] = useState(false);
-    const [noteSaved, setNoteSaved] = useState(false);
 
-    // Document preview
-    const [selectedDoc, setSelectedDoc] = useState(null);
+    // Active filter: 'visits' | 'rx' | 'lab' | 'images'
+    const [activeFilter, setActiveFilter] = useState('visits');
 
-    // Tag management
-    const [addingTag, setAddingTag] = useState(false);
-    const [newTagText, setNewTagText] = useState('');
-    const [newTagColor, setNewTagColor] = useState('#E0AA3E');
-    const [localTags, setLocalTags] = useState(null); // null = use chart.tags
+    // Selected visit for detail view (only used in 'visits' filter)
+    const [selectedVisitId, setSelectedVisitId] = useState(null);
+    const [visitDetail, setVisitDetail] = useState(null);
+    const [loadingDetail, setLoadingDetail] = useState(false);
 
-    const TAG_COLORS = ['#E0AA3E','#22c55e','#3b82f6','#ef4444','#a855f7','#f97316','#14b8a6','#ec4899'];
+    // Intake form
+    const [intakeSent, setIntakeSent] = useState(false);
+    const [sendingIntake, setSendingIntake] = useState(false);
+
+    // Start visit
+    const { activeClinic } = useClinic();
+    const [startingVisit, setStartingVisit] = useState(false);
+
+    // Remove patient
+    const [showRemovePatient, setShowRemovePatient] = useState(false);
+    const [removingPatient, setRemovingPatient] = useState(false);
+
+    const handleRemovePatient = async () => {
+        setRemovingPatient(true);
+        try {
+            await api.delete(`/connections/${patientId}`);
+            navigate('/connections');
+        } catch (err) {
+            console.error('Failed to remove patient:', err);
+        } finally {
+            setRemovingPatient(false);
+            setShowRemovePatient(false);
+        }
+    };
 
     useEffect(() => {
-        api.get(`/connections/clinic-patients/${id}/full-chart`)
-            .then(r => { setChart(r.data); setNewNote(r.data.notes?.[0]?.content || ''); })
+        const url = subprofileId
+            ? `/connections/clinic-patients/${id}/full-chart?subprofileId=${subprofileId}`
+            : `/connections/clinic-patients/${id}/full-chart`;
+        api.get(url)
+            .then(r => setChart(r.data))
             .catch(e => setError(e.response?.data?.error || 'Failed to load patient chart'))
             .finally(() => setLoading(false));
-    }, [id]);
+    }, [id, subprofileId]);
+
+    // Auto-select the first visit
+    useEffect(() => {
+        if (chart?.visits?.length > 0 && !selectedVisitId) {
+            handleSelectVisit(chart.visits[0]);
+        }
+    }, [chart]);
+
+    const handleSelectVisit = async (visit) => {
+        setSelectedVisitId(visit.id);
+        setLoadingDetail(true);
+        try {
+            const res = await api.get(`/visits/${visit.id}`);
+            setVisitDetail(res.data);
+        } catch {
+            setVisitDetail(visit);
+        } finally {
+            setLoadingDetail(false);
+        }
+    };
 
     if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><LoadingSpinner /></div>;
     if (error) return (
-        <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary, #9ca3af)' }}>
+        <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
             <p style={{ fontSize: '1.1rem', marginBottom: '16px' }}>{error}</p>
-            <button onClick={() => { setError(''); setLoading(true); api.get(`/connections/clinic-patients/${id}/full-chart`).then(r => { setChart(r.data); setNewNote(r.data.notes?.[0]?.content || ''); }).catch(e => setError(e.response?.data?.error || 'Failed to load patient chart')).finally(() => setLoading(false)); }} style={{
-                padding: '10px 24px',
-                background: 'var(--primary, #667eea)',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontSize: '0.95rem'
-            }}>Try Again</button>
+            <button onClick={() => navigate(-1)} style={{ padding: '10px 24px', background: '#E0AA3E', color: '#000', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 }}>Go Back</button>
         </div>
     );
     if (!chart) return null;
 
-    const { demographics: d, visits, medications, investigations, conditions, followUp, notes, tags: chartTags, documents, stats } = chart;
-    const displayTags = localTags !== null ? localTags : (chartTags || []);
-    const age = calcAge(d.dateOfBirth);
-    const hasAllergies = d.allergies && d.allergies.length > 0;
+    const { demographics: d, visits, medications, investigations, documents } = chart;
 
-    // Note save handler
-    const handleSaveNote = async () => {
-        if (!newNote.trim()) return;
-        setSavingNote(true);
-        try {
-            if (d.linkedUserId) {
-                await api.post(`/patient-notes/${d.linkedUserId}`, { content: newNote });
-            } else {
-                // Clinic-only patient — use clinic-patient note endpoint
-                await api.put(`/connections/clinic-patients/${id}/notes`, { content: newNote });
-            }
-            setNoteSaved(true);
-            setTimeout(() => setNoteSaved(false), 2500);
-        } catch { /* silent */ }
-        finally { setSavingNote(false); }
+    // Derive imaging data: documents with IMAGING category + investigations with imaging types
+    const imagingTypes = ['IMAGING', 'X-RAY', 'CT', 'MRI', 'ULTRASOUND', 'OCT'];
+    const imagingDocs = (documents || []).filter(doc => doc.category === 'IMAGING');
+    const imagingInvestigations = (investigations || []).filter(inv => imagingTypes.includes(inv.type?.toUpperCase()));
+    const allImages = [
+        ...imagingDocs.map(doc => ({ ...doc, source: 'document' })),
+        ...imagingInvestigations.filter(inv => inv.resultUrl).map(inv => ({ ...inv, source: 'investigation', title: inv.name, fileUrl: inv.resultUrl, category: 'IMAGING' })),
+    ];
+
+    // Group medications by prescriptionId for the Rx view
+    const rxGrouped = {};
+    (medications || []).forEach(m => {
+        const key = m.prescriptionId || m.visitDate;
+        if (!rxGrouped[key]) rxGrouped[key] = { visitDate: m.visitDate, status: m.status, meds: [] };
+        rxGrouped[key].meds.push(m);
+    });
+    const rxList = Object.values(rxGrouped).sort((a, b) => new Date(b.visitDate) - new Date(a.visitDate));
+
+    // Feature filter icons
+    const filters = [
+        { key: 'visits', icon: Stethoscope, label: 'Visits', color: '#22c55e', count: visits.length },
+        { key: 'rx', icon: Pill, label: 'Rx', color: '#3b82f6', count: medications?.length || 0 },
+        { key: 'lab', icon: Beaker, label: 'Lab', color: '#f59e0b', count: investigations?.length || 0 },
+        { key: 'images', icon: ImageIcon, label: 'Images', color: '#a855f7', count: allImages.length },
+    ];
+
+    const statusDot = (status) => {
+        switch (status) {
+            case 'COMPLETED': return '#22c55e';
+            case 'IN_PROGRESS': return '#3b82f6';
+            case 'CANCELLED': return '#ef4444';
+            default: return '#9ca3af';
+        }
     };
 
-    // Tag handlers
-    const handleAddTag = async () => {
-        if (!newTagText.trim()) return;
-        try {
-            let res;
-            if (d.linkedUserId) {
-                res = await api.post(`/patient-notes/${d.linkedUserId}/tags`, { tag: newTagText.trim(), color: newTagColor });
-            } else {
-                res = await api.post(`/connections/clinic-patients/${id}/tags`, { tag: newTagText.trim(), color: newTagColor });
-            }
-            setLocalTags([...(localTags || chartTags || []), res.data]);
-            setNewTagText(''); setAddingTag(false);
-        } catch { /* silent */ }
-    };
-
-    const handleRemoveTag = async (tagId) => {
-        try {
-            if (d.linkedUserId) {
-                await api.delete(`/patient-notes/${d.linkedUserId}/tags/${tagId}`);
-            } else {
-                await api.delete(`/connections/clinic-patients/${id}/tags/${tagId}`);
-            }
-            setLocalTags((localTags || chartTags || []).filter(t => t.id !== tagId));
-        } catch { /* silent */ }
-    };
+    const isFullWidth = activeFilter !== 'visits';
 
     return (
-        <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '24px' }}>
-            {/* Back button */}
-            <button onClick={() => navigate(-1)} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.85rem', marginBottom: '16px', padding: 0 }}>
-                <ArrowLeft size={16} /> Back to My Patients
+        <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '20px 24px' }}>
+            {/* Back */}
+            <button onClick={() => navigate(-1)} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.82rem', marginBottom: '14px', padding: 0 }}>
+                <ArrowLeft size={16} /> Back
             </button>
 
-            {/* ============================================================= */}
-            {/* CLINICAL SUMMARY HEADER */}
-            {/* ============================================================= */}
-            <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '16px', border: '1px solid var(--border)', padding: '24px', marginBottom: '20px' }}>
-                <div style={{ display: 'flex', gap: '18px', alignItems: 'flex-start' }}>
-                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'linear-gradient(135deg, rgba(224,170,62,0.15), rgba(224,170,62,0.05))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.6rem', fontWeight: '800', color: '#E0AA3E', flexShrink: 0 }}>{d.name?.charAt(0) || '?'}</div>
-                    <div style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                            <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>{d.name}</h1>
-                            {d.isClinicPatient && <span style={{ fontSize: '0.6rem', padding: '2px 8px', borderRadius: 8, background: 'rgba(59,130,246,0.1)', color: '#3b82f6', fontWeight: 700 }}>Local</span>}
-                            {d.linkedUserId && <span style={{ fontSize: '0.6rem', padding: '2px 8px', borderRadius: 8, background: 'rgba(34,197,94,0.1)', color: '#22c55e', fontWeight: 700 }}>Linked</span>}
-                        </div>
-                        <div style={{ display: 'flex', gap: '16px', fontSize: '0.82rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                            {age && <span>{age}y</span>}
-                            {d.gender && <span>{d.gender === 'MALE' ? '♂' : '♀'} {d.gender}</span>}
-                            {d.bloodType && <span style={{ color: '#ef4444' }}>🩸 {d.bloodType}</span>}
-                            {d.phone && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Phone size={12} /> {d.phone}</span>}
-                            {d.email && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Mail size={12} /> {d.email}</span>}
-                            {d.dateOfBirth && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Calendar size={12} /> {fmtDate(d.dateOfBirth)}</span>}
-                        </div>
+            {/* ── Patient Header ── */}
+            <div style={{
+                backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)',
+                padding: '20px 24px', marginBottom: '16px',
+                display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap',
+            }}>
+                {/* Avatar */}
+                <div style={{
+                    width: 52, height: 52, borderRadius: '50%',
+                    background: 'linear-gradient(135deg, rgba(224,170,62,0.15), rgba(224,170,62,0.05))',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '1.4rem', fontWeight: '800', color: '#E0AA3E', flexShrink: 0,
+                }}>{d.name?.charAt(0) || '?'}</div>
+
+                {/* Name + info */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <h1 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '700', color: 'var(--text-primary)' }}>{d.name}</h1>
+                        {d.subprofile && (
+                            <span style={{
+                                fontSize: '0.68rem', padding: '2px 10px', borderRadius: 8,
+                                background: 'rgba(168,85,247,0.1)', color: '#a855f7', fontWeight: 600,
+                            }}>{d.subprofile.relation}</span>
+                        )}
+                        {/* Send Intake Form */}
+                        {!d.isClinicPatient && (
+                            <button
+                                onClick={async () => {
+                                    setSendingIntake(true);
+                                    try {
+                                        await api.post('/intake-form/send', { patientUserId: id });
+                                        setIntakeSent(true);
+                                        setTimeout(() => setIntakeSent(false), 4000);
+                                    } catch (e) {
+                                        alert(e.response?.data?.error || 'Failed to send');
+                                    } finally {
+                                        setSendingIntake(false);
+                                    }
+                                }}
+                                disabled={sendingIntake || intakeSent}
+                                title="Send intake form to patient"
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: 4,
+                                    padding: '3px 10px', borderRadius: 8,
+                                    border: intakeSent ? '1px solid rgba(34,197,94,0.3)' : '1px solid var(--border)',
+                                    background: intakeSent ? 'rgba(34,197,94,0.08)' : 'none',
+                                    color: intakeSent ? '#22c55e' : 'var(--text-muted)',
+                                    fontSize: '0.68rem', fontWeight: 600, cursor: sendingIntake ? 'wait' : 'pointer',
+                                    transition: 'all 150ms',
+                                }}
+                            >
+                                {intakeSent ? <><Check size={11} /> Sent!</> : <><Send size={11} /> Intake Form</>}
+                            </button>
+                        )}
+                        {/* Remove Patient */}
+                        <button
+                            onClick={() => setShowRemovePatient(true)}
+                            title="Remove Patient"
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: 4,
+                                padding: '3px 10px', borderRadius: 8,
+                                border: '1px solid rgba(239,68,68,0.25)',
+                                background: 'rgba(239,68,68,0.06)',
+                                color: '#ef4444',
+                                fontSize: '0.68rem', fontWeight: 600, cursor: 'pointer',
+                                transition: 'all 150ms',
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(239,68,68,0.12)'; e.currentTarget.style.borderColor = 'rgba(239,68,68,0.4)'; }}
+                            onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'rgba(239,68,68,0.06)'; e.currentTarget.style.borderColor = 'rgba(239,68,68,0.25)'; }}
+                        >
+                            <Trash2 size={11} /> Remove Patient
+                        </button>
                     </div>
-                    {/* Stats pills */}
-                    <div style={{ display: 'flex', gap: '10px', flexShrink: 0, flexWrap: 'wrap' }}>
-                        {[
-                            { label: 'Visits', value: stats.totalVisits, color: '#E0AA3E' },
-                            { label: 'Meds', value: stats.activeMedications, color: '#3b82f6' },
-                            { label: 'Pending Labs', value: stats.pendingInvestigations, color: '#f59e0b' },
-                        ].map(s => (
-                            <div key={s.label} style={{ textAlign: 'center', padding: '8px 14px', borderRadius: 10, background: `${s.color}10`, border: `1px solid ${s.color}25` }}>
-                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: s.color }}>{s.value}</div>
-                                <div style={{ fontSize: '0.65rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>{s.label}</div>
-                            </div>
-                        ))}
+                    <div style={{ display: 'flex', gap: '14px', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px', flexWrap: 'wrap' }}>
+                        {d.subprofile && (
+                            <span style={{ color: '#a855f7' }}>via {d.parentName}</span>
+                        )}
+                        {d.phone && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Phone size={12} /> {d.phone}</span>}
+                        {d.email && <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}><Mail size={12} /> {d.email}</span>}
+                        {d.gender && <span>{d.gender === 'MALE' ? '♂' : '♀'} {d.gender}</span>}
                     </div>
                 </div>
 
-                {/* Allergy alert */}
-                {hasAllergies && (
-                    <div style={{ marginTop: '14px', padding: '10px 14px', borderRadius: '10px', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <AlertTriangle size={16} color="#ef4444" />
-                        <span style={{ fontSize: '0.82rem', fontWeight: '600', color: '#ef4444' }}>Allergies: {d.allergies.join(', ')}</span>
-                    </div>
-                )}
-
-                {/* Tags */}
-                {displayTags.length > 0 && (
-                    <div style={{ marginTop: '10px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        {displayTags.map(t => (
-                            <span key={t.id} style={{ padding: '3px 10px', borderRadius: 12, fontSize: '0.72rem', fontWeight: 600, background: `${t.color}20`, color: t.color, border: `1px solid ${t.color}30` }}>{t.tag}</span>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
-                {[
-                    { label: 'Start Visit', icon: Stethoscope, primary: true, action: () => {
-                        // Pass clinicPatientId if local; otherwise patient name for search
-                        if (d.isClinicPatient) navigate(`/visits`, { state: { openNewVisit: true, clinicPatientId: id, clinicPatientName: d.name } });
-                        else navigate(`/visits?patient=${encodeURIComponent(d.name || '')}`);
-                    }},
-                    { label: 'New Prescription', icon: Pill, action: () => navigate('/prescriptions') },
-                    { label: 'Order Lab', icon: Beaker, action: () => navigate(`/visits?patient=${encodeURIComponent(d.name || '')}`) },
-                    { label: 'Message', icon: MessageSquare, action: () => navigate('/messages') },
-                ].map(a => (
-                    <button key={a.label} onClick={a.action} style={{
-                        padding: '10px 18px', borderRadius: '10px',
-                        border: a.primary ? 'none' : '1px solid var(--border)',
-                        cursor: 'pointer',
-                        backgroundColor: a.primary ? '#E0AA3E' : 'var(--bg-surface)',
-                        color: a.primary ? '#000' : 'var(--text-primary)',
-                        fontSize: '0.82rem', fontWeight: a.primary ? '700' : '500',
-                        display: 'flex', alignItems: 'center', gap: '6px', transition: 'all 120ms'
-                    }}
-                        onMouseEnter={e => { if (!a.primary) { e.currentTarget.style.borderColor = '#E0AA3E'; e.currentTarget.style.color = '#E0AA3E'; } }}
-                        onMouseLeave={e => { if (!a.primary) { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-primary)'; } }}
-                    >
-                        <a.icon size={15} /> {a.label}
-                    </button>
-                ))}
-            </div>
-
-            {/* Main content grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '20px' }}>
-                {/* LEFT COLUMN — Timeline + Visits */}
-                <div>
-                    {/* Follow-Up Tracker */}
-                    {followUp && (
-                        <div style={{
-                            padding: '14px 18px', borderRadius: '12px', marginBottom: '16px',
-                            background: followUp.isOverdue ? 'rgba(239,68,68,0.06)' : 'rgba(34,197,94,0.06)',
-                            border: `1px solid ${followUp.isOverdue ? 'rgba(239,68,68,0.2)' : 'rgba(34,197,94,0.2)'}`,
-                            display: 'flex', justifyContent: 'space-between', alignItems: 'center'
-                        }}>
-                            <div>
-                                <div style={{ fontSize: '0.82rem', fontWeight: '600', color: followUp.isOverdue ? '#ef4444' : '#22c55e', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <Clock size={14} /> Follow-Up {followUp.isOverdue ? 'Overdue' : 'Scheduled'}
-                                </div>
-                                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>{fmtDate(followUp.date)} {followUp.notes && `· ${followUp.notes}`}</div>
-                            </div>
+                {/* Filter icons + Message */}
+                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                    {filters.map(f => {
+                        const isActive = activeFilter === f.key;
+                        return (
                             <button
-                                onClick={() => navigate('/appointments', { state: { openNew: true, patientName: d.name } })}
-                                style={{ padding: '6px 14px', borderRadius: '8px', border: 'none', background: '#E0AA3E', color: '#000', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer' }}
-                            >Schedule</button>
-                        </div>
-                    )}
+                                key={f.key}
+                                onClick={() => setActiveFilter(f.key)}
+                                title={`${f.label} (${f.count})`}
+                                style={{
+                                    width: 48, height: 48, borderRadius: '12px',
+                                    border: isActive ? `2px solid ${f.color}` : '1px solid var(--border)',
+                                    backgroundColor: isActive ? `${f.color}15` : 'var(--bg-page)',
+                                    color: f.color, cursor: 'pointer',
+                                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                                    gap: 1, transition: 'all 150ms', position: 'relative',
+                                }}
+                                onMouseEnter={e => { if (!isActive) { e.currentTarget.style.borderColor = f.color; e.currentTarget.style.backgroundColor = `${f.color}08`; } }}
+                                onMouseLeave={e => { if (!isActive) { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.backgroundColor = 'var(--bg-page)'; } }}
+                            >
+                                <f.icon size={18} />
+                                <span style={{ fontSize: '0.5rem', fontWeight: 700 }}>{f.label}</span>
+                                {f.count > 0 && (
+                                    <span style={{
+                                        position: 'absolute', top: -4, right: -4,
+                                        minWidth: 16, height: 16, borderRadius: 8,
+                                        backgroundColor: f.color, color: '#fff',
+                                        fontSize: '0.58rem', fontWeight: 700,
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        padding: '0 4px',
+                                    }}>{f.count}</span>
+                                )}
+                            </button>
+                        );
+                    })}
+                    {/* Start Visit — instant action */}
+                    <button
+                        onClick={async () => {
+                            if (!activeClinic?.id) { alert('Please select a clinic first'); return; }
+                            setStartingVisit(true);
+                            try {
+                                const res = await api.post('/visits', {
+                                    clinicId: activeClinic.id,
+                                    patientUserId: d.isClinicPatient ? undefined : id,
+                                    clinicPatientId: d.isClinicPatient ? id : undefined,
+                                    subprofileId: subprofileId || undefined,
+                                });
+                                navigate(`/visits/${res.data.id}`);
+                            } catch (e) {
+                                alert(e.response?.data?.error || 'Failed to start visit');
+                            } finally {
+                                setStartingVisit(false);
+                            }
+                        }}
+                        disabled={startingVisit}
+                        title="Start Visit"
+                        style={{
+                            width: 48, height: 48, borderRadius: '12px',
+                            border: '2px solid #E0AA3E',
+                            backgroundColor: 'rgba(224,170,62,0.1)',
+                            color: '#E0AA3E', cursor: startingVisit ? 'wait' : 'pointer',
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                            gap: 1, transition: 'all 150ms',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.2)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.1)'; }}
+                    >
+                        {startingVisit ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Play size={18} />}
+                        <span style={{ fontSize: '0.5rem', fontWeight: 700 }}>Visit</span>
+                    </button>
+                    {/* Billing */}
+                    <button
+                        onClick={() => navigate(`/patients/${id}/billing`)}
+                        title="Billing"
+                        style={{
+                            width: 48, height: 48, borderRadius: '12px',
+                            border: '1px solid var(--border)',
+                            backgroundColor: 'var(--bg-page)',
+                            color: '#22c55e', cursor: 'pointer',
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                            gap: 1, transition: 'all 150ms',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#22c55e'; e.currentTarget.style.backgroundColor = 'rgba(34,197,94,0.08)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.backgroundColor = 'var(--bg-page)'; }}
+                    >
+                        <DollarSign size={18} />
+                        <span style={{ fontSize: '0.5rem', fontWeight: 700 }}>Billing</span>
+                    </button>
+                    {/* Message — stays as navigation */}
+                    <button
+                        onClick={() => navigate('/messages')}
+                        title="Message"
+                        style={{
+                            width: 48, height: 48, borderRadius: '12px',
+                            border: '1px solid var(--border)',
+                            backgroundColor: 'var(--bg-page)',
+                            color: '#14b8a6', cursor: 'pointer',
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                            gap: 1, transition: 'all 150ms',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#14b8a6'; e.currentTarget.style.backgroundColor = 'rgba(20,184,166,0.08)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.backgroundColor = 'var(--bg-page)'; }}
+                    >
+                        <MessageSquare size={18} />
+                        <span style={{ fontSize: '0.5rem', fontWeight: 700 }}>Message</span>
+                    </button>
+                </div>
+            </div>
 
-                    {/* Visit Timeline */}
-                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '20px', marginBottom: '16px' }}>
-                        <SectionHeader icon={ClipboardList} title="Visit History" count={visits.length} />
+            {/* ── Content Area ── */}
+            <div style={{
+                display: 'grid',
+                gridTemplateColumns: isFullWidth ? '1fr' : '340px 1fr',
+                gap: '16px', minHeight: '60vh',
+            }}>
+
+                {/* ══════════ LEFT — Visit Timeline (only in 'visits' mode) ══════════ */}
+                {!isFullWidth && (
+                    <div style={{
+                        backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)',
+                        padding: '16px', overflow: 'auto', maxHeight: 'calc(100vh - 240px)',
+                    }}>
+                        <h3 style={{
+                            fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-muted)',
+                            textTransform: 'uppercase', letterSpacing: '0.5px', margin: '0 0 14px 0',
+                            display: 'flex', alignItems: 'center', gap: '6px',
+                        }}>
+                            <ClipboardList size={14} color="#E0AA3E" /> Visits ({visits.length})
+                        </h3>
+
                         {visits.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-dim)', fontSize: '0.85rem' }}>No visits recorded yet</div>
+                            <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--text-dim)' }}>
+                                <ClipboardList size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
+                                <div style={{ fontSize: '0.85rem' }}>No visits yet</div>
+                            </div>
                         ) : (
                             <div style={{ position: 'relative' }}>
-                                {/* Timeline line */}
-                                <div style={{ position: 'absolute', left: '16px', top: 0, bottom: 0, width: '2px', background: 'var(--border)' }} />
-                                {visits.map((v, i) => {
-                                    const isExpanded = expandedVisit === v.id;
+                                <div style={{ position: 'absolute', left: '7px', top: 8, bottom: 8, width: '2px', background: 'rgba(224,170,62,0.12)', borderRadius: 1 }} />
+                                {visits.map((v) => {
+                                    const isSelected = selectedVisitId === v.id;
                                     return (
-                                        <div key={v.id} style={{ position: 'relative', paddingLeft: '42px', marginBottom: i < visits.length - 1 ? '16px' : 0 }}>
-                                            {/* Timeline dot */}
-                                            <div style={{ position: 'absolute', left: '10px', top: '6px', width: '14px', height: '14px', borderRadius: '50%', background: v.status === 'COMPLETED' ? '#22c55e' : '#E0AA3E', border: '3px solid var(--bg-surface)', zIndex: 1 }} />
-                                            <div
-                                                onClick={() => setExpandedVisit(isExpanded ? null : v.id)}
-                                                style={{ cursor: 'pointer', padding: '12px 14px', borderRadius: '10px', background: 'var(--bg-page)', border: '1px solid var(--border)', transition: 'all 120ms' }}
-                                                onMouseEnter={e => e.currentTarget.style.borderColor = '#E0AA3E40'}
-                                                onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
-                                            >
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                                    <div>
-                                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '2px' }}>{fmtDateTime(v.visitDate)} · {v.clinicName || 'Clinic'}</div>
-                                                        <div style={{ fontSize: '0.88rem', fontWeight: '600', color: 'var(--text-primary)' }}>{v.chiefComplaint || 'Visit'}</div>
-                                                        {v.diagnosis?.length > 0 && (
-                                                            <div style={{ display: 'flex', gap: '4px', marginTop: '4px', flexWrap: 'wrap' }}>
-                                                                {v.diagnosis.map((dx, j) => (
-                                                                    <span key={j} style={{ fontSize: '0.68rem', padding: '2px 8px', borderRadius: 6, background: 'rgba(224,170,62,0.08)', color: '#E0AA3E', fontWeight: 500 }}>{dx}</span>
-                                                                ))}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                                                        {v.rxCount > 0 && <span style={{ fontSize: '0.65rem', color: '#3b82f6' }}>{v.rxCount} Rx</span>}
-                                                        {v.invCount > 0 && <span style={{ fontSize: '0.65rem', color: '#f59e0b' }}>{v.invCount} Lab</span>}
-                                                        {isExpanded ? <ChevronDown size={14} color="var(--text-dim)" /> : <ChevronRight size={14} color="var(--text-dim)" />}
-                                                    </div>
+                                        <div
+                                            key={v.id}
+                                            onClick={() => handleSelectVisit(v)}
+                                            style={{
+                                                display: 'flex', gap: '12px', cursor: 'pointer',
+                                                padding: '10px 12px', marginBottom: '2px',
+                                                borderRadius: '10px', position: 'relative',
+                                                backgroundColor: isSelected ? 'rgba(224,170,62,0.06)' : 'transparent',
+                                                border: isSelected ? '1px solid rgba(224,170,62,0.2)' : '1px solid transparent',
+                                                transition: 'all 120ms',
+                                            }}
+                                            onMouseEnter={e => { if (!isSelected) e.currentTarget.style.backgroundColor = 'rgba(224,170,62,0.03)'; }}
+                                            onMouseLeave={e => { if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent'; }}
+                                        >
+                                            <div style={{ width: 10, height: 10, borderRadius: '50%', backgroundColor: statusDot(v.status), border: '2px solid var(--bg-surface)', flexShrink: 0, marginTop: 4, zIndex: 1 }} />
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>{fmtDateTime(v.visitDate)}</div>
+                                                <div style={{ fontSize: '0.85rem', fontWeight: isSelected ? 700 : 600, color: isSelected ? '#E0AA3E' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                    {v.chiefComplaint || 'Visit'}
                                                 </div>
-                                                {/* Expanded SOAP */}
-                                                {isExpanded && (
-                                                    <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--border)' }}>
-                                                        {['subjective', 'objective', 'assessment', 'plan'].map(key => v[key] && (
-                                                            <div key={key} style={{ marginBottom: '8px' }}>
-                                                                <div style={{ fontSize: '0.68rem', fontWeight: '700', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.3px', marginBottom: '2px' }}>{key}</div>
-                                                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>{v[key]}</div>
-                                                            </div>
-                                                        ))}
-                                                        <button onClick={() => navigate(`/visits/${v.id}`)} style={{ marginTop: '4px', padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'none', color: '#E0AA3E', fontSize: '0.72rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                            <ExternalLink size={11} /> Open Full Visit
-                                                        </button>
-                                                    </div>
-                                                )}
+                                                {(() => {
+                                                    const dxs = toDiagnosisArray(v.diagnosis);
+                                                    if (dxs.length === 0) return null;
+                                                    return (
+                                                        <div style={{ display: 'flex', gap: '3px', marginTop: '3px', flexWrap: 'wrap' }}>
+                                                            {dxs.slice(0, 2).map((dx, j) => (
+                                                                <span key={j} style={{ fontSize: '0.62rem', padding: '1px 6px', borderRadius: 5, background: 'rgba(224,170,62,0.06)', color: '#E0AA3E', fontWeight: 500 }}>{dx}</span>
+                                                            ))}
+                                                            {dxs.length > 2 && <span style={{ fontSize: '0.62rem', color: 'var(--text-dim)' }}>+{dxs.length - 2}</span>}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
+                                            <ChevronRight size={14} color={isSelected ? '#E0AA3E' : 'var(--text-dim)'} style={{ flexShrink: 0, marginTop: 4 }} />
                                         </div>
                                     );
                                 })}
                             </div>
                         )}
                     </div>
+                )}
 
-                    {/* Documents & Labs */}
-                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '20px' }}>
-                        <SectionHeader icon={FileText} title="Documents & Labs" count={documents.length + investigations.length} color="#3b82f6">
-                            <button style={{ padding: '6px 14px', borderRadius: '8px', border: '1px solid var(--border)', background: 'none', color: '#3b82f6', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <Upload size={13} /> Upload
-                            </button>
-                        </SectionHeader>
-                        {documents.length === 0 && investigations.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-dim)', fontSize: '0.85rem' }}>No documents or lab results uploaded yet</div>
-                        ) : (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '10px' }}>
-                                {investigations.map(inv => (
-                                    <div key={inv.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)', transition: 'border-color 120ms' }}
-                                        onMouseEnter={e => e.currentTarget.style.borderColor = '#3b82f640'}
-                                        onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
-                                    >
-                                        <div style={{ fontSize: '0.72rem', color: inv.status === 'COMPLETED' ? '#22c55e' : '#f59e0b', fontWeight: 600, marginBottom: '4px' }}>{inv.status}</div>
-                                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px' }}>{inv.name}</div>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginBottom: '6px' }}>{inv.type} · {fmtDate(inv.visitDate, { month: 'short', day: 'numeric' })}</div>
-                                        {inv.resultUrl && <a href={inv.resultUrl} target="_blank" rel="noreferrer" style={{ fontSize: '0.72rem', color: '#3b82f6', display: 'inline-flex', alignItems: 'center', gap: '3px', textDecoration: 'none' }}><Eye size={11} /> View Result</a>}
-                                    </div>
-                                ))}
-                                {documents.map(doc => (
-                                    <div key={doc.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-page)', position: 'relative', cursor: 'pointer', transition: 'border-color 120ms' }}
-                                        onMouseEnter={e => e.currentTarget.style.borderColor = '#3b82f640'}
-                                        onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
-                                        onClick={() => setSelectedDoc(doc)}
-                                    >
-                                        <div style={{ display: 'flex', gap: 4, marginBottom: '4px', alignItems: 'center' }}>
-                                            <span style={{ fontSize: '0.72rem', color: '#3b82f6', fontWeight: 600 }}>{doc.category?.replace('_', ' ')}</span>
+                {/* ══════════ RIGHT — Content Panel ══════════ */}
+                <div style={{
+                    backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)',
+                    padding: '24px', overflow: 'auto', maxHeight: 'calc(100vh - 240px)',
+                }}>
+
+                    {/* ──── VISITS Detail View ──── */}
+                    {activeFilter === 'visits' && (
+                        <>
+                            {loadingDetail ? (
+                                <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem 0' }}>
+                                    <Loader2 size={28} color="#E0AA3E" style={{ animation: 'spin 1s linear infinite' }} />
+                                </div>
+                            ) : !visitDetail ? (
+                                <EmptyState icon={FileText} title="Select a visit" subtitle="Click on a visit in the timeline to see its details here." />
+                            ) : (
+                                <div>
+                                    {/* Visit header */}
+                                    <div style={{ marginBottom: '20px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                                            <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                                {visitDetail.chiefComplaint || 'Visit'}
+                                            </h2>
+                                            <StatusBadge status={visitDetail.status} />
                                         </div>
-                                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.title}</div>
-                                        <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginBottom: '8px' }}>
-                                            {doc.fileType && <span>{doc.fileType.split('/').pop()?.toUpperCase()} · </span>}
-                                            {fmtDate(doc.createdAt, { month: 'short', day: 'numeric' })}
-                                        </div>
-                                        <div style={{ display: 'flex', gap: '6px' }}>
-                                            <button
-                                                onClick={(e) => { e.stopPropagation(); setSelectedDoc(doc); }}
-                                                style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'none', color: '#3b82f6', fontSize: '0.68rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
-                                            >
-                                                <Eye size={11} /> View
-                                            </button>
-                                            {doc.fileUrl && (
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        window.open(`${api.defaults.baseURL}/health-vault/${doc.id}/download`, '_blank');
-                                                    }}
-                                                    style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'none', color: '#22c55e', fontSize: '0.68rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
-                                                >
-                                                    <Download size={11} /> Save
-                                                </button>
-                                            )}
+                                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                            {fmtDate(visitDetail.visitDate)} · {visitDetail.clinic?.name || visitDetail.clinicName || ''}
                                         </div>
                                     </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </div>
 
-                {/* RIGHT COLUMN — Clinical sidebar */}
-                <div>
-                    {/* Active Conditions */}
-                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '18px', marginBottom: '14px' }}>
-                        <SectionHeader icon={Heart} title="Active Conditions" count={conditions.length + (d.chronicConditions?.length || 0)} color="#ef4444" />
-                        {[...(d.chronicConditions || []).map(c => ({ name: c, source: 'chart' })), ...conditions.map(c => ({ ...c, source: 'visit' }))].length === 0 ? (
-                            <div style={{ fontSize: '0.82rem', color: 'var(--text-dim)' }}>No conditions recorded</div>
-                        ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                {(d.chronicConditions || []).map((c, i) => (
-                                    <div key={`cc-${i}`} style={{ padding: '8px 12px', borderRadius: '8px', background: 'rgba(239,68,68,0.04)', fontSize: '0.82rem', color: 'var(--text-primary)', display: 'flex', justifyContent: 'space-between' }}>
-                                        <span>{c}</span>
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Chart</span>
-                                    </div>
-                                ))}
-                                {conditions.map((c, i) => (
-                                    <div key={`vc-${i}`} style={{ padding: '8px 12px', borderRadius: '8px', background: 'rgba(239,68,68,0.04)', fontSize: '0.82rem', color: 'var(--text-primary)', display: 'flex', justifyContent: 'space-between' }}>
-                                        <span>{c.name}</span>
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{fmtDate(c.diagnosedDate, { month: 'short', year: '2-digit' })}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                                    {/* Diagnosis */}
+                                    {(() => {
+                                        const detailDxs = toDiagnosisArray(visitDetail.diagnosis);
+                                        if (detailDxs.length === 0) return null;
+                                        return (
+                                            <div style={{ marginBottom: '20px' }}>
+                                                <div style={sectionLabel}>Diagnosis</div>
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                                    {detailDxs.map((dx, i) => (
+                                                        <span key={i} style={{ fontSize: '0.78rem', padding: '4px 12px', borderRadius: 8, backgroundColor: 'rgba(224,170,62,0.08)', border: '1px solid rgba(224,170,62,0.2)', color: '#E0AA3E', fontWeight: 600 }}>{dx}</span>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
 
-                    {/* Active Medications */}
-                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '18px', marginBottom: '14px' }}>
-                        <SectionHeader icon={Pill} title="Medications" count={medications.length} color="#3b82f6" />
-                        {medications.length === 0 ? (
-                            <div style={{ fontSize: '0.82rem', color: 'var(--text-dim)' }}>No medications prescribed</div>
-                        ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                {medications.map((m, i) => (
-                                    <div key={i} style={{ padding: '8px 12px', borderRadius: '8px', background: 'rgba(59,130,246,0.04)', fontSize: '0.82rem' }}>
-                                        <div style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{m.drugName || m.name || 'Medication'}</div>
-                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', gap: '8px', marginTop: '2px' }}>
-                                            {m.dosage && <span>{m.dosage}</span>}
-                                            {m.frequency && <span>· {m.frequency}</span>}
-                                            {m.duration && <span>· {m.duration}</span>}
-                                            <span style={{ marginLeft: 'auto', color: 'var(--text-dim)' }}>{fmtDate(m.visitDate, { month: 'short', day: 'numeric' })}</span>
+                                    {/* SOAP Notes */}
+                                    {[
+                                        { key: 'subjective', label: 'Subjective', emoji: '🗣️' },
+                                        { key: 'objective', label: 'Objective', emoji: '🔍' },
+                                        { key: 'assessment', label: 'Assessment', emoji: '📋' },
+                                        { key: 'plan', label: 'Plan', emoji: '📝' },
+                                    ].map(section => {
+                                        const content = visitDetail[section.key];
+                                        if (!content) return null;
+                                        return (
+                                            <div key={section.key} style={{ marginBottom: '18px' }}>
+                                                <div style={sectionLabel}>{section.emoji} {section.label}</div>
+                                                <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', lineHeight: 1.7, padding: '12px 16px', borderRadius: 10, backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)', whiteSpace: 'pre-wrap' }}>{content}</div>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {/* Prescriptions */}
+                                    {visitDetail.prescriptions?.length > 0 && (
+                                        <div style={{ marginBottom: '18px' }}>
+                                            <div style={sectionLabel}><Pill size={14} /> Prescriptions</div>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                {visitDetail.prescriptions.map((rx, i) => (
+                                                    <RxCard key={i} rx={rx} />
+                                                ))}
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                                    )}
 
-                    {/* Physician Notes (Timestamped) */}
-                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '18px', marginBottom: '14px' }}>
-                        <SectionHeader icon={FileText} title="Physician Notes" count={notes.length} color="#8b5cf6" />
-                        <textarea
-                            value={newNote}
-                            onChange={(e) => setNewNote(e.target.value)}
-                            placeholder="Add a note about this patient..."
-                            style={{ width: '100%', height: '80px', padding: '10px', borderRadius: '8px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.82rem', resize: 'vertical', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', marginBottom: '8px' }}
-                            onFocus={e => e.target.style.borderColor = '#8b5cf6'}
-                            onBlur={e => e.target.style.borderColor = 'var(--border)'}
-                        />
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
-                            <button
-                                onClick={handleSaveNote}
-                                disabled={savingNote || !newNote.trim()}
-                                style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '6px 16px', borderRadius: 8, border: 'none', backgroundColor: noteSaved ? '#22c55e' : '#8b5cf6', color: '#fff', fontSize: '0.78rem', fontWeight: 600, cursor: savingNote ? 'not-allowed' : 'pointer', opacity: !newNote.trim() ? 0.5 : 1 }}
-                            >
-                                {noteSaved ? <><Check size={13} /> Saved</> : <><Save size={13} /> {savingNote ? 'Saving...' : 'Save Note'}</>}
-                            </button>
-                        </div>
-                        {notes.map((n, i) => (
-                            <div key={i} style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(139,92,246,0.04)', border: '1px solid rgba(139,92,246,0.1)', marginBottom: '6px' }}>
-                                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'flex', justifyContent: 'space-between' }}>
-                                    <span>{fmtDateTime(n.updatedAt || n.createdAt)}</span>
-                                    {n.isPinned && <Pin size={11} color="#E0AA3E" fill="#E0AA3E" />}
-                                </div>
-                                <div style={{ fontSize: '0.82rem', color: 'var(--text-primary)', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>{n.content}</div>
-                            </div>
-                        ))}
-                    </div>
+                                    {/* Investigations */}
+                                    {visitDetail.investigations?.length > 0 && (
+                                        <div style={{ marginBottom: '18px' }}>
+                                            <div style={sectionLabel}><Beaker size={14} /> Lab & Investigations</div>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                {visitDetail.investigations.map((inv, i) => (
+                                                    <InvCard key={i} inv={inv} />
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
 
-                    {/* Tags */}
-                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: '14px', border: '1px solid var(--border)', padding: '18px' }}>
-                        <SectionHeader icon={TagIcon} title="Tags &amp; Labels" count={displayTags.length} color="#14b8a6">
-                            {d.linkedUserId && (
-                                <button onClick={() => setAddingTag(v => !v)} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'none', color: '#14b8a6', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}>
-                                    <Plus size={12} /> Add Tag
-                                </button>
-                            )}
-                        </SectionHeader>
-                        {addingTag && (
-                            <div style={{ marginBottom: 10, padding: '10px 12px', borderRadius: 9, border: '1px solid rgba(20,184,166,0.2)', background: 'rgba(20,184,166,0.05)' }}>
-                                <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                                    {TAG_COLORS.map(c => (
-                                        <button key={c} onClick={() => setNewTagColor(c)} style={{ width: 18, height: 18, borderRadius: '50%', background: c, border: newTagColor === c ? '2px solid #fff' : '2px solid transparent', cursor: 'pointer', outline: newTagColor === c ? `2px solid ${c}` : 'none' }} />
-                                    ))}
-                                </div>
-                                <div style={{ display: 'flex', gap: 6 }}>
-                                    <input value={newTagText} onChange={e => setNewTagText(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddTag()} placeholder="Tag name..." style={{ flex: 1, padding: '6px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: '0.8rem', outline: 'none' }} />
-                                    <button onClick={handleAddTag} style={{ padding: '6px 12px', borderRadius: 7, border: 'none', background: '#14b8a6', color: '#fff', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}>Add</button>
-                                    <button onClick={() => setAddingTag(false)} style={{ padding: '6px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'none', color: 'var(--text-muted)', fontSize: '0.78rem', cursor: 'pointer' }}>Cancel</button>
-                                </div>
-                            </div>
-                        )}
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            {displayTags.map(t => (
-                                <span key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 12, fontSize: '0.78rem', fontWeight: 600, background: `${t.color}20`, color: t.color, border: `1px solid ${t.color}30` }}>
-                                    {t.tag}
-                                    <button onClick={() => handleRemoveTag(t.id)} style={{ background: 'none', border: 'none', color: t.color, cursor: 'pointer', display: 'flex', padding: 0, marginLeft: 2 }}><X size={11} /></button>
-                                </span>
-                            ))}
-                            {displayTags.length === 0 && <span style={{ fontSize: '0.82rem', color: 'var(--text-dim)' }}>No tags</span>}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* ============================================================= */}
-            {/* DOCUMENT PREVIEW MODAL */}
-            {/* ============================================================= */}
-            {selectedDoc && (
-                <div
-                    style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}
-                    onClick={() => setSelectedDoc(null)}
-                >
-                    <div
-                        style={{ background: 'var(--bg-surface)', borderRadius: '16px', border: '1px solid var(--border)', maxWidth: '700px', width: '100%', maxHeight: '85vh', overflow: 'auto', padding: '0' }}
-                        onClick={e => e.stopPropagation()}
-                    >
-                        {/* Modal Header */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 22px', borderBottom: '1px solid var(--border)' }}>
-                            <div>
-                                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{selectedDoc.title}</h3>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '4px' }}>
-                                    <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: 6, background: 'rgba(59,130,246,0.08)', color: '#3b82f6', fontWeight: 600 }}>{selectedDoc.category?.replace('_', ' ')}</span>
-                                    <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{fmtDate(selectedDoc.createdAt)}</span>
-                                </div>
-                            </div>
-                            <button onClick={() => setSelectedDoc(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}><X size={20} /></button>
-                        </div>
-
-                        {/* File Preview */}
-                        <div style={{ padding: '20px 22px' }}>
-                            {selectedDoc.description && (
-                                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 0, marginBottom: '16px' }}>{selectedDoc.description}</p>
-                            )}
-
-                            {selectedDoc.fileUrl ? (
-                                <div style={{ borderRadius: '12px', border: '1px solid var(--border)', overflow: 'hidden', marginBottom: '16px' }}>
-                                    {selectedDoc.fileType?.startsWith('image/') ? (
-                                        <img
-                                            src={`${api.defaults.baseURL?.replace('/api', '')}${selectedDoc.fileUrl}`}
-                                            alt={selectedDoc.title}
-                                            style={{ width: '100%', maxHeight: '400px', objectFit: 'contain', background: '#111' }}
-                                        />
-                                    ) : selectedDoc.fileType === 'application/pdf' ? (
-                                        <iframe
-                                            src={`${api.defaults.baseURL?.replace('/api', '')}${selectedDoc.fileUrl}`}
-                                            title={selectedDoc.title}
-                                            style={{ width: '100%', height: '400px', border: 'none' }}
-                                        />
-                                    ) : (
-                                        <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-dim)' }}>
-                                            <FileText size={48} style={{ opacity: 0.3, marginBottom: '12px' }} />
-                                            <div style={{ fontSize: '0.85rem' }}>Preview not available for this file type</div>
-                                            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>{selectedDoc.fileType || 'Unknown type'}</div>
+                                    {/* Follow-up */}
+                                    {visitDetail.followUpDate && (
+                                        <div style={{ padding: '12px 16px', borderRadius: 10, backgroundColor: 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.12)' }}>
+                                            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#3b82f6', marginBottom: 3, display: 'flex', alignItems: 'center', gap: 5 }}>
+                                                <Clock size={13} /> Follow-up
+                                            </div>
+                                            <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>{fmtDate(visitDetail.followUpDate)}</div>
+                                            {visitDetail.followUpNotes && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 3 }}>{visitDetail.followUpNotes}</div>}
                                         </div>
                                     )}
                                 </div>
+                            )}
+                        </>
+                    )}
+
+                    {/* ──── RX (Prescriptions) View ──── */}
+                    {activeFilter === 'rx' && (
+                        <div>
+                            <h3 style={{ ...sectionLabel, fontSize: '0.85rem', marginBottom: 16 }}>
+                                <Pill size={16} color="#3b82f6" /> All Prescriptions ({medications?.length || 0} medications)
+                            </h3>
+                            {rxList.length === 0 ? (
+                                <EmptyState icon={Pill} title="No prescriptions" subtitle="No medications have been prescribed for this patient yet." />
                             ) : (
-                                <div style={{ textAlign: 'center', padding: '40px', borderRadius: '12px', border: '1px dashed var(--border)', color: 'var(--text-dim)', marginBottom: '16px' }}>
-                                    <FileText size={40} style={{ opacity: 0.3, marginBottom: '8px' }} />
-                                    <div style={{ fontSize: '0.85rem' }}>No file attached to this document</div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                    {rxList.map((group, gi) => (
+                                        <div key={gi} style={{
+                                            padding: '16px 18px', borderRadius: 12,
+                                            backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)',
+                                        }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                                                    {fmtDate(group.visitDate)}
+                                                </div>
+                                                <StatusBadge status={group.status} />
+                                            </div>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                                {group.meds.map((m, mi) => (
+                                                    <div key={mi} style={{
+                                                        padding: '10px 14px', borderRadius: 10,
+                                                        backgroundColor: 'rgba(59,130,246,0.04)',
+                                                        border: '1px solid rgba(59,130,246,0.1)',
+                                                    }}>
+                                                        <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                            {m.drugName || m.name || 'Medication'}
+                                                        </div>
+                                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                                            {[m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ')}
+                                                        </div>
+                                                        {m.instructions && (
+                                                            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 3, fontStyle: 'italic' }}>
+                                                                {m.instructions}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             )}
+                        </div>
+                    )}
 
-                            {/* Meta info row */}
-                            <div style={{ display: 'flex', gap: '16px', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '16px', flexWrap: 'wrap' }}>
-                                {selectedDoc.fileType && <span>Type: {selectedDoc.fileType.split('/').pop()?.toUpperCase()}</span>}
-                                {selectedDoc.fileSize && <span>Size: {(selectedDoc.fileSize / 1024).toFixed(0)} KB</span>}
-                            </div>
+                    {/* ──── LAB (Investigations) View ──── */}
+                    {activeFilter === 'lab' && (
+                        <div>
+                            <h3 style={{ ...sectionLabel, fontSize: '0.85rem', marginBottom: 16 }}>
+                                <Beaker size={16} color="#f59e0b" /> All Labs & Investigations ({investigations?.length || 0})
+                            </h3>
+                            {(investigations || []).length === 0 ? (
+                                <EmptyState icon={Beaker} title="No investigations" subtitle="No lab tests or investigations have been ordered for this patient yet." />
+                            ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                    {[...(investigations || [])].sort((a, b) => new Date(b.visitDate || b.requestedAt) - new Date(a.visitDate || a.requestedAt)).map((inv, i) => (
+                                        <div key={i} style={{
+                                            padding: '14px 18px', borderRadius: 12,
+                                            backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)',
+                                            display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
+                                        }}>
+                                            <div style={{ flex: 1 }}>
+                                                <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 3 }}>
+                                                    {inv.name}
+                                                </div>
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                                                    {inv.type} · {fmtDate(inv.visitDate || inv.requestedAt, { month: 'short', day: 'numeric' })}
+                                                </div>
+                                                {inv.resultNotes && (
+                                                    <div style={{
+                                                        fontSize: '0.78rem', color: 'var(--text-primary)', lineHeight: 1.5,
+                                                        padding: '8px 12px', marginTop: 6, borderRadius: 8,
+                                                        backgroundColor: 'rgba(34,197,94,0.04)', border: '1px solid rgba(34,197,94,0.12)',
+                                                        whiteSpace: 'pre-wrap',
+                                                    }}>
+                                                        {inv.resultNotes}
+                                                    </div>
+                                                )}
+                                                {inv.resultUrl && (
+                                                    <a href={inv.resultUrl} target="_blank" rel="noreferrer" style={{
+                                                        display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6,
+                                                        fontSize: '0.75rem', color: '#3b82f6', textDecoration: 'none', fontWeight: 600,
+                                                    }}>
+                                                        <Eye size={12} /> View Result
+                                                    </a>
+                                                )}
+                                            </div>
+                                            <StatusBadge status={inv.status} />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
-                            {/* Action buttons */}
-                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                                <button
-                                    onClick={() => setSelectedDoc(null)}
-                                    style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontSize: '0.82rem', cursor: 'pointer' }}
-                                >Close</button>
-                                {selectedDoc.fileUrl && (
-                                    <button
-                                        onClick={() => {
-                                            const token = localStorage.getItem('token');
-                                            const url = `${api.defaults.baseURL}/health-vault/${selectedDoc.id}/download`;
-                                            // Use fetch with auth header then trigger download
-                                            fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-                                                .then(r => r.blob())
-                                                .then(blob => {
-                                                    const a = document.createElement('a');
-                                                    a.href = URL.createObjectURL(blob);
-                                                    a.download = selectedDoc.title + (selectedDoc.fileType ? '.' + selectedDoc.fileType.split('/').pop() : '');
-                                                    document.body.appendChild(a);
-                                                    a.click();
-                                                    a.remove();
-                                                })
-                                                .catch(() => {});
+                    {/* ──── IMAGES View ──── */}
+                    {activeFilter === 'images' && (
+                        <div>
+                            <h3 style={{ ...sectionLabel, fontSize: '0.85rem', marginBottom: 16 }}>
+                                <ImageIcon size={16} color="#a855f7" /> Images & Radiology ({allImages.length})
+                            </h3>
+                            {allImages.length === 0 ? (
+                                <EmptyState icon={ImageIcon} title="No images" subtitle="No imaging records or radiology files found for this patient." />
+                            ) : (
+                                <div style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+                                    gap: '12px',
+                                }}>
+                                    {allImages.map((img, i) => (
+                                        <div key={i} style={{
+                                            padding: '14px', borderRadius: 12,
+                                            backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)',
+                                            transition: 'border-color 150ms', cursor: 'pointer',
                                         }}
-                                        style={{ padding: '8px 20px', borderRadius: '8px', border: 'none', background: '#E0AA3E', color: '#000', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                                    >
-                                        <Download size={14} /> Save to Device
-                                    </button>
-                                )}
+                                            onMouseEnter={e => e.currentTarget.style.borderColor = 'rgba(168,85,247,0.4)'}
+                                            onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
+                                            onClick={() => img.fileUrl && window.open(img.fileUrl.startsWith('http') ? img.fileUrl : `${api.defaults.baseURL?.replace('/api', '')}${img.fileUrl}`, '_blank')}
+                                        >
+                                            {/* Thumbnail area */}
+                                            <div style={{
+                                                width: '100%', height: 100, borderRadius: 8, marginBottom: 10,
+                                                backgroundColor: 'rgba(168,85,247,0.06)',
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                overflow: 'hidden',
+                                            }}>
+                                                {img.fileType?.startsWith('image/') ? (
+                                                    <img
+                                                        src={img.fileUrl?.startsWith('http') ? img.fileUrl : `${api.defaults.baseURL?.replace('/api', '')}${img.fileUrl}`}
+                                                        alt={img.title}
+                                                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                                    />
+                                                ) : (
+                                                    <ImageIcon size={28} color="#a855f7" style={{ opacity: 0.4 }} />
+                                                )}
+                                            </div>
+                                            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {img.title || img.name || 'Image'}
+                                            </div>
+                                            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                                                {img.type && <span>{img.type} · </span>}
+                                                {fmtDate(img.createdAt || img.visitDate || img.requestedAt, { month: 'short', day: 'numeric' })}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Remove Patient Confirmation Modal */}
+            {showRemovePatient && (
+                <div style={{ position: 'fixed', inset: 0, zIndex: 9999, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                    <div style={{ backgroundColor: 'var(--bg-surface)', borderRadius: 16, padding: 28, maxWidth: 420, width: '90%', border: '1px solid var(--border)', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+                            <div style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: 'rgba(239,68,68,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <Trash2 size={20} color="#ef4444" />
                             </div>
+                            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>Remove Patient?</h3>
+                        </div>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: 1.6, margin: '0 0 20px' }}>
+                            This will <strong style={{ color: '#ef4444' }}>remove this patient</strong> from your patient list. Their records will remain but you will no longer have access.
+                        </p>
+                        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                            <button onClick={() => setShowRemovePatient(false)} style={{ padding: '10px 20px', borderRadius: 9, border: '1px solid var(--border)', background: 'none', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+                            <button onClick={handleRemovePatient} disabled={removingPatient} style={{ padding: '10px 24px', borderRadius: 9, border: 'none', backgroundColor: '#ef4444', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <Trash2 size={14} /> {removingPatient ? 'Removing...' : 'Remove Patient'}
+                            </button>
                         </div>
                     </div>
                 </div>
             )}
+
+            <style>{`
+                @keyframes spin {
+                    to { transform: rotate(360deg); }
+                }
+            `}</style>
         </div>
     );
 };
+
+// ── Shared Components ──
+
+const sectionLabel = {
+    fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)',
+    textTransform: 'uppercase', letterSpacing: '0.5px',
+    marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6,
+};
+
+const StatusBadge = ({ status }) => {
+    const colors = {
+        COMPLETED: '#22c55e', SIGNED: '#22c55e', DISPENSED: '#22c55e',
+        IN_PROGRESS: '#3b82f6', DRAFT: '#9ca3af',
+        REQUESTED: '#f59e0b', PENDING: '#f59e0b',
+        CANCELLED: '#ef4444', DENIED: '#ef4444',
+        SENT: '#14b8a6', CONFIRMED: '#14b8a6',
+        ARCHIVED: '#6b7280',
+    };
+    const color = colors[status] || '#9ca3af';
+    return (
+        <span style={{
+            fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: 8,
+            backgroundColor: `${color}15`, color, textTransform: 'uppercase', letterSpacing: '0.3px',
+        }}>{status}</span>
+    );
+};
+
+const EmptyState = ({ icon: Icon, title, subtitle }) => (
+    <div style={{ textAlign: 'center', padding: '4rem 1rem', color: 'var(--text-dim)' }}>
+        <Icon size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
+        <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>{title}</div>
+        <div style={{ fontSize: '0.8rem' }}>{subtitle}</div>
+    </div>
+);
+
+const RxCard = ({ rx }) => {
+    const meds = Array.isArray(rx.medications) ? rx.medications : (typeof rx.medications === 'object' && rx.medications ? [rx.medications] : []);
+    return (
+        <div style={{ padding: '10px 14px', borderRadius: 10, backgroundColor: 'rgba(59,130,246,0.04)', border: '1px solid rgba(59,130,246,0.12)' }}>
+            {meds.map((m, i) => (
+                <div key={i} style={{ marginBottom: i < meds.length - 1 ? 6 : 0 }}>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>{m.drugName || m.name || rx.medication || 'Medication'}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>{[m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ')}</div>
+                </div>
+            ))}
+            {meds.length === 0 && <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>{rx.medication || rx.drugName || rx.name || 'Prescription'}</div>}
+        </div>
+    );
+};
+
+const InvCard = ({ inv }) => (
+    <div style={{
+        padding: '10px 14px', borderRadius: 10,
+        backgroundColor: 'rgba(245,158,11,0.04)', border: '1px solid rgba(245,158,11,0.12)',
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+    }}>
+        <div>
+            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{inv.name}</div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{inv.type}</div>
+        </div>
+        <StatusBadge status={inv.status} />
+    </div>
+);
 
 export default PatientFilePage;

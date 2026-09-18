@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dotnet-api",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "server-dotnet/APIs/Tebrazi.Api/Tebrazi.Api.csproj", "--launch-profile", "http"],
+      "port": 5008
+    },
+    {
+      "name": "react-client",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "cd client && node node_modules/vite/bin/vite.js --port 5173 --strictPort"],
+      "port": 5173
+    }
+  ]
+}

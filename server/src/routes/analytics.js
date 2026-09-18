@@ -15,6 +15,7 @@ const router = express.Router();
 const { authCheck } = require('../middleware/auth');
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
+const { cacheMiddleware } = require('../lib/cacheMiddleware');
 
 
 // ============================================================================
@@ -83,7 +84,7 @@ function visitWhere(physicianId, from, to, clinicId) {
  * GET /api/analytics/overview
  * Returns aggregate counts + trend deltas for the physician's practice.
  */
-router.get('/overview', async (req, res) => {
+router.get('/overview', cacheMiddleware(30), async (req, res) => {
     try {
         const userId = req.user.id;
         const physician = req.physician;
@@ -264,7 +265,7 @@ router.get('/top-diagnoses', async (req, res) => {
  * GET /api/analytics/recent-activity
  * Returns the 10 most recent visits with basic info.
  */
-router.get('/recent-activity', async (req, res) => {
+router.get('/recent-activity', cacheMiddleware(30), async (req, res) => {
     try {
         const userId = req.user.id;
         const physician = req.physician;

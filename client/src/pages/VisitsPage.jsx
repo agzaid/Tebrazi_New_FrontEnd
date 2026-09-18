@@ -26,6 +26,8 @@ const VisitsPage = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
+    const [deleteVisitId, setDeleteVisitId] = useState(null);
+    const [deletingVisit, setDeletingVisit] = useState(false);
 
     // New visit form
     const [showNew, setShowNew] = useState(false);
@@ -246,14 +248,23 @@ const VisitsPage = () => {
         }
     };
 
+    // Safe string extractor for diagnosis (can be string, array of strings, or array of objects)
+    const getDiagString = (d) => {
+        if (!d) return '';
+        if (Array.isArray(d)) return d.map(item => typeof item === 'object' ? (item.description || item.code || '') : String(item)).join(', ');
+        if (typeof d === 'object') return d.description || d.code || '';
+        return String(d);
+    };
+
     // A1: Compute filtered + sorted visits
     const filteredVisits = visits
         .filter(v => {
             const q = searchQuery.toLowerCase();
+            const diagStr = getDiagString(v.diagnosis).toLowerCase();
             const matchesSearch = !q || (
                 (v.chiefComplaint || '').toLowerCase().includes(q) ||
                 (v.patientUser?.displayName || '').toLowerCase().includes(q) ||
-                (v.diagnosis || '').toLowerCase().includes(q) ||
+                diagStr.includes(q) ||
                 (v.clinic?.name || '').toLowerCase().includes(q)
             );
             const matchesClinic = !clinicFilter || v.clinic?.id === clinicFilter;
@@ -308,6 +319,18 @@ const VisitsPage = () => {
         return { filled, total: 4, pct: Math.round((filled / 4) * 100) };
     };
 
+    const handleDeleteVisit = async () => {
+        if (!deleteVisitId) return;
+        setDeletingVisit(true);
+        try {
+            await api.delete(`/visits/${deleteVisitId}`);
+            setDeleteVisitId(null);
+            fetchVisits();
+        } catch (err) {
+            setError(err?.response?.data?.error || 'Failed to delete visit');
+        } finally { setDeletingVisit(false); }
+    };
+
     // B4: renderVisitRow — shared between flat and grouped lists
     const renderVisitRow = (visit) => {
         const st = STATUS_CONFIG[visit.status] || STATUS_CONFIG.IN_PROGRESS;
@@ -339,8 +362,8 @@ const VisitsPage = () => {
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-primary)', marginBottom: 2 }}>
-                        {visit.status === 'COMPLETED' && visit.diagnosis
-                            ? <>{visit.diagnosis} <span style={{ fontWeight: 400, color: 'var(--text-dim)', fontSize: '0.8rem' }}>({visit.chiefComplaint || 'visit'})</span></>
+                        {visit.status === 'COMPLETED' && getDiagString(visit.diagnosis)
+                            ? <>{getDiagString(visit.diagnosis)} <span style={{ fontWeight: 400, color: 'var(--text-dim)', fontSize: '0.8rem' }}>({visit.chiefComplaint || 'visit'})</span></>
                             : visit.chiefComplaint || 'Visit'
                         }
                         {visit.clinic && <span style={{ fontWeight: '400', color: 'var(--text-muted)' }}> · {visit.clinic.name}</span>}
@@ -409,6 +432,14 @@ const VisitsPage = () => {
                 {!isPhysician && visit._count?.prescriptions > 0 && (
                     <button onClick={e => { e.stopPropagation(); setExpandedRow(isExpanded ? null : visit.id); }} style={{ display: 'flex', alignItems: 'center', gap: 3, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(224,170,62,0.25)', background: 'none', color: '#E0AA3E', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer' }}>
                         {isExpanded ? '▲ Hide Rx' : '▼ Show Rx'}
+                    </button>
+                )}
+                {isPhysician && (
+                    <button onClick={e => { e.stopPropagation(); setDeleteVisitId(visit.id); }} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(239,68,68,0.2)', background: 'none', color: '#ef4444', fontSize: '0.7rem', fontWeight: 600, cursor: 'pointer', opacity: 0.7, transition: 'opacity 0.15s' }}
+                        onMouseEnter={e => e.currentTarget.style.opacity = '1'}
+                        onMouseLeave={e => e.currentTarget.style.opacity = '0.7'}
+                    >
+                        <Trash2 size={11} /> Delete
                     </button>
                 )}
                 <span style={{ fontSize: '0.7rem', fontWeight: '600', padding: '4px 10px', borderRadius: '12px', backgroundColor: `${st.color}15`, color: st.color }}>{st.label}</span>
@@ -1099,6 +1130,14 @@ const VisitsPage = () => {
                 confirmLabel="Delete"
                 onConfirm={confirmModal.onConfirm}
                 onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+            />
+            <ConfirmModal
+                isOpen={!!deleteVisitId}
+                title="Delete Visit"
+                message="This will permanently delete this visit and all associated prescriptions and investigations. This action cannot be undone."
+                confirmLabel="Delete"
+                onConfirm={handleDeleteVisit}
+                onCancel={() => setDeleteVisitId(null)}
             />
             <VisitTemplatePicker
                 isOpen={showTemplatePicker}
