@@ -21,3 +21,6 @@ server/uploads/
 
 # Local Netlify folder
 .netlify
+
+# The .NET backend is its own repository: github.com/agzaid/Tebrazi_New_BackendProject
+server-dotnet/
