@@ -119,12 +119,18 @@ like tidying up:
   `string.Empty`, not null, when the error arrived through `TryAddModelException` — read naively, the
   real reason is discarded.
 
-## ⚠ The open fidelity bug, unfixed as of 2026-09-11
+## The DateTime fidelity fix — landed 2026-09-18
 
-**`DateTime` serializes differently.** Node emits `"2026-09-10T00:00:00.000Z"`, `System.Text.Json`
-writes `"2026-09-10T00:00:00Z"`. That is every timestamp on every endpoint, and the fix is one
-`JsonConverter<DateTime>` registered in the host. It is open decision #1 in `PORT-STATUS.md`. Do not
-work around it per endpoint.
+**`DateTime` serialization is pinned to Node's shape.**
+`NodeDateTimeJsonConverter` (`APIs/Tebrazi.Common.Api/Serialization/`) writes
+`yyyy-MM-dd'T'HH:mm:ss.fff'Z'` for every `DateTime`, and `Program.cs:55` registers it on the MVC
+options. Node emits `"2026-09-10T00:00:00.000Z"`; the default `System.Text.Json` behaviour it
+replaces wrote `"2026-09-10T00:00:00Z"` and seven digits when the fraction was non-zero.
+
+**This is host settings that are contract, like the encoder above.** Two consequences when you
+write an endpoint. **Never hand the serializer a pre-formatted timestamp string** — it bypasses the
+converter, which is exactly how `HealthController` came to emit `ToString("O")`'s seven digits.
+Return the `DateTime`. And never work around the format per endpoint.
 
 ## How you verify any of this
 

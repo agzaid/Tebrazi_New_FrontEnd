@@ -115,9 +115,11 @@ actions are what is missing.
    byte-identical JSON, a contract-comparison suite that hits both backends and diffs the
    responses is the single highest-value thing missing. Writing 52 Manager endpoints without one
    is a bad trade.
-2. **DateTime wire format.** Node emits `"2026-09-10T00:00:00.000Z"`; `System.Text.Json` writes
-   `"2026-09-10T00:00:00Z"`, dropping zero fractional digits. Affects **every timestamp on every
-   endpoint**. One `JsonConverter<DateTime>` in the host fixes it. Highest-value fidelity fix.
+2. ~~**DateTime wire format.**~~ **Done 2026-09-18.** `NodeDateTimeJsonConverter` in
+   `APIs/Tebrazi.Common.Api/Serialization/`, registered at `Program.cs:55`, writes every
+   `DateTime` as `.fffZ` the way `JSON.stringify` does; `HealthController` no longer hand-rolls
+   `ToString("O")`. Verified against `node -e` output and live on `GET /api/health`. Detail and
+   what was not checked: `PORT-STATUS.md`, open decisions, item 1.
 3. **Most of the port has still never been exercised against a running database.** The three
    Patients overview endpoints have (see below), but the 53 Visits/Appointments/Prescriptions
    endpoints added on 2026-09-04 build and were contract-reviewed without a single request being
