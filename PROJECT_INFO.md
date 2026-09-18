@@ -38,7 +38,9 @@ correctness here.
 
 ## 2. Status at a glance
 
-**119 of 339 endpoints done (~35%). 220 remaining.**
+**128 of 339 endpoints done (~38%). 211 remaining** — of which 5 of Identity's are calls Node
+itself 404s and cannot be ported without inventing behaviour (see `PORT-STATUS.md`, Tier-1
+correction 2026-09-18).
 
 The denominator is the **339 distinct endpoints the React client actually calls**, extracted into
 `server-dotnet/docs/client-endpoints.txt`. The Node backend defines 386; the difference is routes
@@ -51,7 +53,7 @@ nothing in the client reaches. 339 is the number that decides whether the client
 | Appointments — `/api/appointments` | 19 | **19** | ✅ complete |
 | Prescriptions — `/api/prescriptions` | 14 | **14** | ✅ complete |
 | Patients — `/api/patients` | 25 | **25** | ✅ complete — `dashboard.doctors[]` now unblocked but still unwired |
-| Identity — `/api/auth` | 17 | 2 | 🟡 15 left |
+| Identity — `/api/auth` | 17 | **12** | 🟡 5 left, and those five (`change-password`, `profile`, 2FA ×3) do not exist in Node either — see Tier 1 |
 | Manager | 52 | 0 | ⬜ not started |
 | Connections — `/api/connections` | 21 | **21** | ✅ complete — 19 Node routes + 2 the client calls that Node never implemented |
 | Womens health | 14 | 0 | ⬜ not started |
@@ -94,20 +96,26 @@ Prescriptions publish, and have been smoke-tested live against SQL Server (all t
 with real data). One known gap remains: `dashboard.doctors[]` and `stats.totalDoctors` project
 `DoctorPatientConnection`, so both stay empty until **Connections** is ported.
 
-**Identity: 15 endpoints**, taken verbatim from `docs/client-endpoints.txt` on 2026-09-11 —
-an earlier revision of this list was wrong in both directions, naming `export-data`,
-`export-my-data`, `delete-account` and three `sessions` routes the client never calls, and
-omitting the three 2FA endpoints, `change-password` and `profile`:
+**Identity landed 2026-09-18, with a correction.** Ten of the fifteen list entries are now
+ported and live-verified: `GET /auth/invite/{token}`, `POST /auth/accept-invite`,
+`POST /auth/check-phone`, `POST /auth/claim-account`, `POST /auth/request-otp`,
+`POST /auth/forgot-password`, `GET /auth/reset-password/{token}`, `POST /auth/reset-password`,
+`POST /auth/profile-picture`, `DELETE /auth/profile-picture` — plus the four the client never
+calls (delete-account, the three sessions routes) and both export routes, all as parity extras
+the Node router really has. Details and evidence: `PORT-STATUS.md`, "Identity landed
+2026-09-18".
 
-`GET /auth/invite/{token}` · `POST /auth/accept-invite` · `POST /auth/check-phone` ·
-`POST /auth/claim-account` · `POST /auth/request-otp` · `POST /auth/forgot-password` ·
-`GET /auth/reset-password/{token}` · `POST /auth/reset-password` · `PUT /auth/change-password` ·
-`PUT /auth/profile` · `POST /auth/profile-picture` · `DELETE /auth/profile-picture` ·
-`POST /auth/enable-2fa` · `POST /auth/disable-2fa` · `POST /auth/verify-2fa`
+**The remaining five were a doc error in the other direction:** `PUT /auth/change-password`,
+`PUT /auth/profile`, `POST /auth/enable-2fa`, `POST /auth/disable-2fa` and
+`POST /auth/verify-2fa` have NO handler in `server/src/routes/auth.js` and NO schema support
+(no two-factor columns in `schema.prisma`). Live production Node answers its global 404 for
+all five, and this port's `MapFallback` answers the identical body. Porting them would mean
+inventing behaviour the specification backend does not have — 2FA additionally needs schema
+work, which is a product decision. They are not "5 endpoints left"; they are five client calls
+Node never served.
 
-Only `login` and `register` are done. `logout` and `me` are also routed but are NOT client-called,
-so they count as parity extras rather than progress. The entities exist; handlers and controller
-actions are what is missing.
+`logout` and `me` are also routed but are NOT client-called, so they count as parity extras
+rather than progress.
 
 ### Tier 2 — infrastructure that should come before more endpoints
 

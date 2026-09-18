@@ -27,37 +27,38 @@ so I fixed it" is the most expensive sentence available on this repository.** Th
 both. A field you renamed is a page that stopped rendering. `port-contract.md` carries the detail and
 loads when you touch `server-dotnet/`.
 
-## ⚠ `server-dotnet/` IS NOT IN GIT
+## `server-dotnet/` is now its OWN repository
 
-Measured 2026-09-11: `git ls-files server-dotnet` returns **0**, and `git check-ignore server-dotnet`
-returns nothing — it is not ignored, it has simply never been added. 251 `.cs` files. **There is no
-diff, no stash, no revert and no blame for any of it.** A `git clean -fdx` at the repository root
-deletes the whole port, and so does a careless `git checkout`. Check before anything destructive.
+**Supersedes the 2026-09-11 note.** On 2026-09-18 the port moved out of the monorepo: it was
+committed here as `afbf19c`, then split with `git subtree split --prefix=server-dotnet` and
+pushed to its own remote. The folder is now a standalone git repository
+(`D:\Programming\Tebrazi\TEBRAZI\TEBRAZI\server-dotnet`, origin
+`https://github.com/agzaid/Tebrazi_New_BackendProject.git`), and the monorepo's `.gitignore`
+carries `server-dotnet/`. `git ls-files server-dotnet` in the MONOREPO returns 0 because of the
+ignore, not because the files are lost — the 360 files live in the nested repo and on GitHub.
 
-`.claude/` and `PROJECT_INFO.md` are untracked for the same reason, as is one Node route file —
+The monorepo `origin` (`TebRazi/tebrazi.git`) answered `Repository not found` on 2026-09-18, so
+client/server/mobile have no working remote until that URL is fixed. `.claude/` and
+`PROJECT_INFO.md` remain untracked in the monorepo, as is one Node route file —
 `server/src/routes/intakeForm.js` (32 route files on disk, 31 tracked).
-
-`server-dotnet/.gitignore` already exists and already covers `bin/`, `obj/`, `.vs/`, `logs/`,
-`uploads/` and `appsettings.*.local.json`. Tracking the port would add **315 files** — measured with
-`git status --porcelain --untracked-files=all server-dotnet`. That is a decision for the account
-holder, not a step inside a task.
 
 ## Where the work stands
 
-**100 of the 339 endpoints the client calls.** `server-dotnet/docs/client-endpoints.txt` is exactly
+**128 of the 339 endpoints the client calls** (2026-09-18). `server-dotnet/docs/client-endpoints.txt` is exactly
 339 lines; `server-dotnet/docs/PORT-STATUS.md` is the scoreboard and is authoritative for the count.
-Clinics 18, Patients 25, Visits 20, Appointments 19, Prescriptions 14; Identity 4 of 17; **22 modules
-at zero**, the largest being Manager 52 and Connections 21.
+Clinics 18, Patients 25, Visits 20, Appointments 19, Prescriptions 14, Connections 21, Identity 12
+of 17; the remaining five Identity calls (`change-password`, `profile`, 2FA ×3) have no handler in
+Node either — the port's fallback answers the same 404 body, so they are not portable work.
 
-**⚠ "Complete" means two different things in that table.** Clinics, Identity and 22 of Patients' 25
-were verified live against SQL Server. The other **56 have never had a request sent to them** — the
-53 Visits, Appointments and Prescriptions endpoints, plus Patients' three aggregates (`dashboard`,
-`health-summary`, `medications/reconciled`). They are **built and contract-reviewed, not exercised
-against a running database.** The doc says so in its own "What is NOT verified" section. Do not
-repeat the 100 without that split.
+**⚠ "Complete" means two different things in that table.** Clinics, Patients' other routes and
+Identity were verified live against SQL Server. The 53 clinical endpoints and Patients' three
+aggregates were **exercised against `Tebrazi_Dev` on 2026-09-18** through
+`tools/contract-diff/` — every response shape plausible, every error body matching Node's text —
+but no response has been diffed against a live Node backend, because Node cannot run locally
+without pointing at production. That diff is the remaining verification gap.
 
-⚠ **`PORT-STATUS.md` still says `97` in two places** (its line 15, and open decision #1) — leftovers
-from an earlier count. Its table and its headline both say 100. Do not quote the 97.
+⚠ `PORT-STATUS.md` is the scoreboard and carries its own corrections. Read it before quoting any
+number from here.
 
 ⚠ **`server-dotnet/docs/ENDPOINT-INVENTORY.md` under-reports and says so itself** — the Clinics and
 Patients rows were never flipped to DONE. It is useful for finding a Node route, never for a count.

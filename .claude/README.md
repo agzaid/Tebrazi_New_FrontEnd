@@ -23,7 +23,7 @@ open a file they match.
 
 | File | Owns |
 |---|---|
-| `the-two-servers.md` | Which backend you are in and which one outranks the other. The authority chain, the 100-of-339 split, and the fact that `server-dotnet/` has never been `git add`ed |
+| `the-two-servers.md` | Which backend you are in and which one outranks the other. The authority chain, the current count, and the fact that `server-dotnet/` moved to its own repository on 2026-09-18 |
 | `standing-orders.md` | The four commands worth knowing, the three things confirmed before doing, one build at a time, where each document lives, where a finding goes, and the always-loaded line budget as a ratchet |
 | `working-here.md` | Windows, Git Bash and PowerShell 5.1 constructs that succeed and lie — every one re-measured on this workstation — and what git's blindness to the port does to your commands |
 | `writing.md` | Voice, when to ask, the four meanings of the word "port" in this repository, and the four evidence claims that stand in for a test suite |
