@@ -136,7 +136,7 @@ const LoginScreen = () => {
                         border: '1px solid var(--border)'
                     }}>
                         {[{ key: 'PHYSICIAN', label: 'Doctor', Icon: Stethoscope, color: '#E0AA3E' },
-                          { key: 'PATIENT', label: 'Patient', Icon: Heart, color: '#22c55e' }].map(({ key, label, Icon, color }) => (
+                          { key: 'PATIENT', label: 'Personal Account', Icon: Heart, color: '#22c55e' }].map(({ key, label, Icon, color }) => (
                             <button
                                 key={key}
                                 type="button"

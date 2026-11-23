@@ -160,7 +160,7 @@ const PhysicianDashboardPage = () => {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
                         <button
-                            onClick={() => navigate('/clinics/create')}
+                            onClick={() => navigate('/clinics/new')}
                             style={S.onboardingCta}
                         >
                             Create Your Clinic →

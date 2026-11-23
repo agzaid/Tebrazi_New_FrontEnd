@@ -484,7 +484,7 @@ const SignupPage = () => {
                                     }}
                                 >
                                     <Heart size={22} />
-                                    <span style={{ fontSize: '0.85rem', fontWeight: '600' }}>Patient</span>
+                                    <span style={{ fontSize: '0.85rem', fontWeight: '600' }}>Personal Account</span>
                                 </button>
                             </div>
                         </div>

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import ManagerLayout from './components/ManagerLayout';
 import LoginScreen from './pages/LoginScreen';
@@ -58,6 +58,18 @@ const QRConnectPage = lazy(() => import('./pages/QRConnectPage'));
 const ClinicalReferencePage = lazy(() => import('./pages/ClinicalReferencePage'));
 const JoinClinicPage = lazy(() => import('./pages/JoinClinicPage'));
 const IntakeFormPage = lazy(() => import('./pages/IntakeFormPage'));
+
+// Patient area — the whole patient app, mounted in place of the clinic shell
+const PatientRoutes = lazy(() => import('./patient/PatientRoutes'));
+
+/** The signed-in user's type, read the way the rest of the app reads it. */
+const currentUserType = () => {
+    try {
+        return JSON.parse(localStorage.getItem('user'))?.userType || null;
+    } catch {
+        return null;
+    }
+};
 
 
 // Branded loading fallback with Tebrazi logo + golden spinner
@@ -146,6 +158,10 @@ function RouteErrorBoundary() {
 }
 
 function App() {
+    // Subscribe to navigation so the user-type branch below is re-evaluated after login
+    useLocation();
+    const isPatient = currentUserType() === 'PATIENT';
+
     return (
         <Suspense fallback={<LoadingFallback />}>
             <Routes>
@@ -162,7 +178,9 @@ function App() {
 
                 {/* Protected Routes */}
                 <Route element={<ProtectedRoute />} errorElement={<RouteErrorBoundary />}>
-                    <Route element={
+                    {/* PATIENT users get the patient app instead of the clinic shell */}
+                    {isPatient && <Route path="/*" element={<PatientRoutes />} />}
+                    {!isPatient && <Route element={
                         <ClinicProvider>
                             <ManagerLayout />
                         </ClinicProvider>
@@ -252,7 +270,7 @@ function App() {
                         <Route path="/clinical-reference" element={<ClinicalReferencePage />} />
 
 
-                    </Route>
+                    </Route>}
                 </Route>
 
                 {/* Fallback redirect */}

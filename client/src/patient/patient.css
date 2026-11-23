@@ -1,0 +1,15 @@
+/* Patient area — additions on top of Sidebar.css / TopHeader.css.
+   Everything the doctor shell already styles is reused as-is; only the gaps live here. */
+
+/* The patient sidebar has no ContextSwitcher, so the nav starts right under the header.
+   Trim the leading section label's top margin so it doesn't float. */
+.patient-sidebar .sidebar-nav > .nav-section:first-child {
+    margin-top: 4px;
+}
+
+/* Keep the notification/user dropdowns clear of the viewport edge on small screens */
+@media (max-width: 480px) {
+    .top-header .header-user-name {
+        display: none;
+    }
+}

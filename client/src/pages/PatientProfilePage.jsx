@@ -89,7 +89,17 @@ const PatientProfilePage = () => {
         } catch {}
     }, []);
 
-    useEffect(() => { fetchProfile(); fetchReconciledMeds(); }, [fetchProfile, fetchReconciledMeds]);
+    // `GET /patients/profile` is what lazily creates the patient_profiles row; the reconciled
+    // medications read 400s with "Patient profile not found" until it exists. Sequence them so a
+    // first-ever visit does not silently drop the medications panel.
+    useEffect(() => {
+        let alive = true;
+        (async () => {
+            await fetchProfile();
+            if (alive) await fetchReconciledMeds();
+        })();
+        return () => { alive = false; };
+    }, [fetchProfile, fetchReconciledMeds]);
 
     const handleSaveProfile = async () => {
         try {
