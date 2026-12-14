@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Crm.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Crm.Persistence.CrmDbContext">
+            <summary>
+            The CRM module's context: <c>patient_segments</c>, <c>campaigns</c>,
+            <c>campaign_deliveries</c>. Both in-module relations are real foreign keys because Prisma
+            declares them (campaign→segment <c>SetNull</c>, delivery→campaign <c>Cascade</c>); the
+            cross-module ones are not — <c>physician_user_id</c>, <c>patient_user_id</c> and
+            <c>clinic_patient_id</c> stay bare strings, as in every other module here.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Persistence.CrmDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Crm.Persistence.CrmDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The CRM module's context: <c>patient_segments</c>, <c>campaigns</c>,
+            <c>campaign_deliveries</c>. Both in-module relations are real foreign keys because Prisma
+            declares them (campaign→segment <c>SetNull</c>, delivery→campaign <c>Cascade</c>); the
+            cross-module ones are not — <c>physician_user_id</c>, <c>patient_user_id</c> and
+            <c>clinic_patient_id</c> stay bare strings, as in every other module here.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Persistence.Migrations.InitialCrm">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Crm.Persistence.Migrations.InitialCrm.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Crm.Persistence.Migrations.InitialCrm.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Crm.Persistence.Migrations.InitialCrm.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Crm.Persistence.Stores.CrmStore">
+            <summary>
+            Every read is AsNoTracking except where a tracked row backs a write. The two <c>_count</c>
+            includes are projected in SQL — loading a segment's campaigns to count them would turn one
+            list into N+1 round trips, and Prisma's <c>_count</c> is a subquery there too.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Persistence.Stores.CrmStore.#ctor(Tebrazi.Crm.Persistence.CrmDbContext)">
+            <summary>
+            Every read is AsNoTracking except where a tracked row backs a write. The two <c>_count</c>
+            includes are projected in SQL — loading a segment's campaigns to count them would turn one
+            list into N+1 round trips, and Prisma's <c>_count</c> is a subquery there too.
+            </summary>
+        </member>
+    </members>
+</doc>

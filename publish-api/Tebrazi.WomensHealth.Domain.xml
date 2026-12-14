@@ -1,0 +1,150 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WomensHealth.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WomensHealth.Domain.Entities.BabyProfile">
+             <summary>
+             Port of the Prisma <c>BabyProfile</c> model (table <c>baby_profiles</c>,
+             schema.prisma:1407-1427) — a child profile owned by the caller, with growth logs and the
+             vaccination records that hang off it.
+            
+             <para><c>growthLogs</c> is a Prisma <c>Json?</c> ARRAY the PUT route APPENDS to
+             (womensHealth.js:263-266) — stored here as serialized JSON text. Elements are opaque client
+             objects ({ date, weight, height, headCircumference }); the port never inspects them.
+             <c>gender</c> is Prisma's <c>Gender?</c> enum stored as its string; any non-member value the
+             client sends dies in Prisma's validation as the route's 500, which the store reproduces via
+             the <c>Gender</c> member check at the caller.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.WomensHealth.Domain.Entities.BabyProfile.GrowthLogs">
+            <summary>Serialized Prisma <c>Json?</c> array of growth-log objects, or null.</summary>
+        </member>
+        <member name="P:Tebrazi.WomensHealth.Domain.Entities.BabyProfile.Vaccinations">
+            <summary>The vaccination records attached to this baby — the GET /babies include
+            (womensHealth.js:219) and the PUT response include (:270). <c>ICollection</c> because
+            EF's <c>Include</c> fills the collection in place (the Visits Investigations
+            precedent); a fixed-size <c>IReadOnlyList</c> initialization breaks materialization.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.BabyProfile.Create(System.String,System.String,System.String,System.DateTime,System.String,System.Nullable{System.Double},System.Nullable{System.Double},System.String,System.String)">
+            <summary>The POST /babies create (womensHealth.js:229-251). Node sets
+            <c>growthLogs: []</c> literally — the column starts as the JSON empty array.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.BabyProfile.ApplyUpdate(System.String,System.Boolean,System.String,System.String)">
+            <summary>
+            The PUT /babies/:id patch (womensHealth.js:254-276). JS-spread semantics: an ABSENT key
+            leaves the column; <c>growthLog</c> is APPENDED when present (:263-266).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Domain.Entities.CycleLog">
+             <summary>
+             Port of the Prisma <c>CycleLog</c> model (table <c>cycle_logs</c>, schema.prisma:1363-1385)
+             — one logged menstrual cycle for the caller's account.
+            
+             <para>The routes return the whole row (womensHealth.js:30, :122), so every scalar is on the
+             wire. <c>symptoms</c> is a Prisma <c>Json?</c> array of strings; it is stored here as the
+             serialized JSON text and echoed back byte-faithfully (the client sends
+             <c>symptoms: []</c> — WomensHealthPage.jsx:156 — which Node stores as the JSON
+             <c>[]</c> array and returns as such).</para>
+            
+             <para>Ovulation and the fertile window are COMPUTED on create (start +14 days; window
+             = ovulation −5 … +1 — womensHealth.js:43-50) and never recalculated on update, even when
+             <c>startDate</c> changes — Node's PUT only re-derives <c>periodLength</c> (:114-119). The
+             port reproduces that staleness exactly.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.WomensHealth.Domain.Entities.CycleLog.Symptoms">
+            <summary>Serialized Prisma <c>Json?</c> — a JSON array of symptom strings, or null.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.CycleLog.Create(System.String,System.String,System.DateTime,System.Nullable{System.DateTime},System.Nullable{System.Int32},System.Nullable{System.Int32},System.String,System.String,System.String,System.String)">
+            <summary>
+            The POST /cycles create (womensHealth.js:38-85). Node computes day-arithmetic on JS
+            Dates in LOCAL time; <c>DateTime</c> day addition on a UTC-kind value is the same
+            calendar arithmetic. <paramref name="startDateUtc"/> is the parsed instant;
+            <paramref name="symptomsJson"/> is the raw client JSON (null when absent/empty);
+            <paramref name="cycleLengthDays"/> is the caller-derived gap to the previous cycle (null
+            when there is none), <paramref name="periodLengthDays"/> null when no endDate came in.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.CycleLog.ApplyUpdate(System.Boolean,System.Nullable{System.DateTime},System.Boolean,System.Nullable{System.DateTime},System.String,System.Boolean,System.String,System.String,System.Boolean,System.String,System.Nullable{System.Int32})">
+            <summary>
+            The PUT /cycles/:id patch (womensHealth.js:100-127): JS-spread semantics — an ABSENT key
+            leaves the column untouched, an explicitly-null <c>endDate</c>/<c>symptoms</c>/
+            <c>notes</c> writes null. <paramref name="startDateOrNull"/>,
+            <paramref name="endDateOrNullApplied"/> and the strings carry "not provided" as null;
+            the booleans distinguish "key present" from "key absent", exactly as Node's
+            <c>!== undefined</c> checks do. <paramref name="periodLengthDays"/> is the caller's
+            recalculation when both ends are known (Node's :114-119), null to leave the column.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.CycleLog.SymptomsAsNode">
+            <summary>The symptoms column as a JsonNode (an array the client reads by index), or null
+            when the column is empty.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Domain.Entities.PregnancyTracker">
+             <summary>
+             Port of the Prisma <c>PregnancyTracker</c> model (table <c>pregnancy_trackers</c>,
+             schema.prisma:1387-1405) — one pregnancy the caller tracks to a due date.
+            
+             <para><c>weeklyLogs</c> is a Prisma <c>Json?</c> ARRAY the PUT route APPENDS to
+             (womensHealth.js:186-189) — stored here as serialized JSON text, appended in memory
+             exactly like Node's <c>[...existing, weeklyLog]</c>. Elements are opaque client objects
+             ({ week, weight, notes, symptoms, appointments } or the antenatal-visit shape
+             WomensHealthPage.jsx:280 sends); the port never inspects them.</para>
+            
+             <para>Conception is computed on create as dueDate − 266 days (Node's 38-week estimate,
+             :153-156) and never recalculated.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.WomensHealth.Domain.Entities.PregnancyTracker.WeeklyLogs">
+            <summary>Serialized Prisma <c>Json?</c> array of weekly-log objects, or null.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.PregnancyTracker.Create(System.String,System.String,System.DateTime,System.Nullable{System.DateTime},System.String)">
+            <summary>The POST /pregnancy create (womensHealth.js:148-172). Node sets
+            <c>weeklyLogs: []</c> literally — the column starts as the JSON empty array, never
+            null.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.PregnancyTracker.ApplyUpdate(System.Boolean,System.String,System.Boolean,System.Boolean,System.Nullable{System.DateTime},System.Boolean,System.String,System.Boolean,System.String)">
+            <summary>
+            The PUT /pregnancy/:id patch (womensHealth.js:174-196). JS-spread semantics: an ABSENT
+            key leaves the column; a present null writes null (notes). The active flag is written
+            only when its key arrived (:183); a <c>birthDate</c> key ALSO forces
+            <c>isActive = false</c> regardless (:184) — reproducing Node's
+            <c>data.isActive = false</c> side effect. <paramref name="weeklyLogJson"/> is the raw
+            client object to APPEND when its key arrived and is truthy (:186-189).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Domain.Entities.VaccinationRecord">
+             <summary>
+             Port of the Prisma <c>VaccinationRecord</c> model (table <c>vaccination_records</c>,
+             schema.prisma:1429-1451) — one vaccine dose, optionally attached to a baby profile
+             (the client also creates standalone mother-side records, WomensHealthPage.jsx:1223 sends
+             <c>babyProfileId</c> always but the route tolerates its absence).
+            
+             <para><c>isGiven</c> starts as <c>!!givenDate</c> at create (womensHealth.js:310) — a record
+             created WITH a givenDate is born as already-given, matching Node. The
+             <c>babyProfileId</c> relation is <c>onDelete: SetNull</c>, which the row's plain delete of
+             the baby reproduces as delete-children-then-parent (Node's :283-285 does explicit
+             <c>deleteMany</c> first — the port runs both deletes inside the same save).</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.VaccinationRecord.Create(System.String,System.String,System.String,System.String,System.Int32,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.String,System.String,System.String)">
+            <summary>The POST /vaccinations create (womensHealth.js:297-320).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.VaccinationRecord.MarkGiven(System.String,System.DateTime)">
+            <summary>
+            The PUT /vaccinations/:id/give transition (womensHealth.js:322-336): isGiven → true,
+            givenDate → NOW, administeredBy → body value or null. Node stamps the time at the
+            UPDATE, not from any client input.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Domain.Entities.VaccinationRecord.Edit(System.String,System.Nullable{System.Int32},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Boolean,System.String,System.String)">
+            <summary>
+            Patient edit of one card row (new route — not in the Node original): every argument is
+            optional and only a non-null one is applied. <paramref name="clearGiven"/> reverts the dose
+            to not-given (givenDate/facility/administeredBy cleared) and wins over a given date.
+            </summary>
+        </member>
+    </members>
+</doc>

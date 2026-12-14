@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Notifications.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Notifications.Domain.Entities.Notification">
+             <summary>
+             Port of the Prisma <c>Notification</c> model (table <c>notifications</c>).
+            
+             This module BACKS the <c>INotificationPublisher</c> port that Visits, Appointments and
+             Prescriptions raise notifications through, and serves the notification centre itself —
+             list, unread count, mark-read and mark-all-read — through the patient area at
+             <c>/api/patient/notifications</c>. It has no controller of its own: the four actions live on
+             <c>PatientJourneyController</c> and dispatch this module's requests.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Domain.Entities.Notification.Type">
+            <summary>
+            e.g. <c>VISIT_COMPLETED</c>. Free text, not an enum: the Node service keeps a list of
+            types but never validates against it, and live call sites already use values absent from
+            that list.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Domain.Entities.Notification.Data">
+            <summary>Opaque JSON payload — usually the id of whatever the notification is about.</summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Domain.Entities.Notification.MarkRead">
+            <summary>Marks it read. Idempotent — re-reading does not move the timestamp.</summary>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Documents.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Documents.Infrastructure.Services.LocalFileStorageService">
+            <summary>
+            Stores files on local disk under the configured root, matching the Node backend's
+            <c>server/uploads</c> layout so existing stored URLs keep resolving.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Documents.Infrastructure.Services.LocalFileStorageService.ResolveWithinRoot(System.String)">
+            <summary>
+            Resolves a caller-supplied relative path and proves the result is inside the storage root.
+            This is the path-traversal guard: without it, a stored name of "../../appsettings.json"
+            reads or writes outside the upload directory.
+            </summary>
+        </member>
+    </members>
+</doc>

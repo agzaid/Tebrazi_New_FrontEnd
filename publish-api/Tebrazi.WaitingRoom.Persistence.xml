@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WaitingRoom.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WaitingRoom.Persistence.Migrations.InitialWaitingRoom">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Persistence.Migrations.InitialWaitingRoom.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Persistence.Migrations.InitialWaitingRoom.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Persistence.Migrations.InitialWaitingRoom.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Persistence.Stores.WaitingQueueStore">
+            <summary>
+            Every read is <c>AsNoTracking</c> except where a tracked row is required for a write. The
+            "today" window is a parameter, never recomputed here.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Persistence.Stores.WaitingQueueStore.#ctor(Tebrazi.WaitingRoom.Persistence.WaitingRoomDbContext)">
+            <summary>
+            Every read is <c>AsNoTracking</c> except where a tracked row is required for a write. The
+            "today" window is a parameter, never recomputed here.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Persistence.WaitingRoomDbContext">
+            <summary>The WaitingRoom module's context: <c>waiting_queues</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Persistence.WaitingRoomDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.WaitingRoom.Persistence.WaitingRoomDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>The WaitingRoom module's context: <c>waiting_queues</c>.</summary>
+        </member>
+    </members>
+</doc>

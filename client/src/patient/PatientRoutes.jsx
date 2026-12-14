@@ -9,12 +9,14 @@ const HealthChatPage = lazy(() => import('./pages/HealthChatPage'));
 const TimelinePage = lazy(() => import('./pages/TimelinePage'));
 const HealthVaultPage = lazy(() => import('./pages/HealthVaultPage'));
 const WomensHealthPage = lazy(() => import('./pages/WomensHealthPage'));
+const ChildVaccinesPage = lazy(() => import('./pages/ChildVaccinesPage'));
 const HealthAlertsPage = lazy(() => import('./pages/HealthAlertsPage'));
 const CareTeamPage = lazy(() => import('./pages/CareTeamPage'));
 const AppointmentsPage = lazy(() => import('./pages/AppointmentsPage'));
 const MyVisitsPage = lazy(() => import('./pages/MyVisitsPage'));
 const VisitDetailPage = lazy(() => import('./pages/VisitDetailPage'));
 const PrescriptionsPage = lazy(() => import('./pages/PrescriptionsPage'));
+const PillOrganizerPage = lazy(() => import('./pages/PillOrganizerPage'));
 const FamilyHubPage = lazy(() => import('./pages/FamilyHubPage'));
 const RemindersPage = lazy(() => import('./pages/RemindersPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -115,6 +117,7 @@ const PatientRoutes = () => (
                 <Route path="/health-timeline" element={<TimelinePage />} />
                 <Route path="/health-vault" element={<HealthVaultPage />} />
                 <Route path="/womens-health" element={<WomensHealthPage />} />
+                <Route path="/child-vaccines" element={<ChildVaccinesPage />} />
                 <Route path="/health-alerts" element={<HealthAlertsPage />} />
 
                 {/* My Care */}
@@ -123,6 +126,7 @@ const PatientRoutes = () => (
                 <Route path="/visit-inbox" element={<MyVisitsPage />} />
                 <Route path="/visits/:id" element={<VisitDetailPage />} />
                 <Route path="/prescriptions" element={<PrescriptionsPage />} />
+                <Route path="/pill-organizer" element={<PillOrganizerPage />} />
 
                 {/* Family */}
                 <Route path="/family" element={<FamilyHubPage />} />

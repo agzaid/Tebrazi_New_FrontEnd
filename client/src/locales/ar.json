@@ -52,6 +52,7 @@
         "crm": "إدارة المرضى",
         "inventory": "المخزون",
         "womensHealth": "صحة المرأة",
+        "childVaccines": "تطعيمات الأطفال",
         "healthVault": "الخزنة الصحية",
         "healthFeed": "الأخبار الصحية",
         "healthAlerts": "التنبيهات الصحية",
@@ -680,6 +681,11 @@
         "signUp": "إنشاء حساب",
         "noAccount": "ليس لديك حساب؟"
     },
+    "rx": {
+        "removeMedTitle": "إزالة الدواء؟",
+        "removeMedMessage": "سيتم حذف {{name}} نهائياً من أدويتك. لا يمكن التراجع عن هذا الإجراء.",
+        "removeMedConfirm": "إزالة"
+    },
     "common": {
         "welcome": "مرحباً",
         "logout": "تسجيل الخروج",
@@ -776,7 +782,7 @@
     },
     "womensHealth": {
         "title": "صحة المرأة",
-        "subtitle": "تتبع الدورة الشهرية والحمل وصحة الطفل"
+        "subtitle": "تتبع الدورة الشهرية والحمل"
     },
     "vault": {
         "title": "الخزنة الصحية",

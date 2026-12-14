@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Payments.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Payments.Persistence.Migrations.InitialPayments">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Payments.Persistence.Migrations.InitialPayments.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Payments.Persistence.Migrations.InitialPayments.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Payments.Persistence.Migrations.InitialPayments.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Payments.Persistence.PaymentsDbContext">
+            <summary>
+            The Payments module's context: <c>payments</c> + <c>invoices</c>. The Invoice→Payment
+            relation is IN-module, so the FK exists; the payments table's clinic/physician columns stay
+            bare strings (cross-module FKs are not ported — see PatientNotes for the precedent).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Persistence.PaymentsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Payments.Persistence.PaymentsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The Payments module's context: <c>payments</c> + <c>invoices</c>. The Invoice→Payment
+            relation is IN-module, so the FK exists; the payments table's clinic/physician columns stay
+            bare strings (cross-module FKs are not ported — see PatientNotes for the precedent).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Persistence.Stores.PaymentStore">
+            <summary>Every read is AsNoTracking except where a tracked row backs a write.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Persistence.Stores.PaymentStore.#ctor(Tebrazi.Payments.Persistence.PaymentsDbContext)">
+            <summary>Every read is AsNoTracking except where a tracked row backs a write.</summary>
+        </member>
+    </members>
+</doc>

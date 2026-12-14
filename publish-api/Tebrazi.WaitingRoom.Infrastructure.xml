@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WaitingRoom.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WaitingRoom.Infrastructure.Services.WaitingQueueWriter">
+             <summary>
+             The REAL <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/>, replacing the placeholder registration in
+             <c>AddInfrastructureShared</c> — this module's registration runs later, so this one wins.
+            
+             <para>It ports BOTH appointment-side call sites' enqueue logic
+             (appointments.js:1029-1062 check-in and :624-687 walk-in): the same-day WAITING/BEING_SEEN
+             duplicate probe first, then today's max queue number + 1, then the create. All three run
+             unsynchronised, exactly as Node runs them — two concurrent enqueues can draw the same number,
+             and the port does NOT add a lock Node does not have (the contract forbids inventing one).</para>
+            
+             <para><b>Never throws</b> — the port contract, because both call sites wrap the enqueue in
+             their own catch-and-continue and neither response mentions the queue. A DB failure here logs
+             and returns; the calling handler must NOT treat completion as proof of a row.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Infrastructure.Services.WaitingQueueWriter.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingRoomDbContext,Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Infrastructure.Services.WaitingQueueWriter})">
+             <summary>
+             The REAL <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/>, replacing the placeholder registration in
+             <c>AddInfrastructureShared</c> — this module's registration runs later, so this one wins.
+            
+             <para>It ports BOTH appointment-side call sites' enqueue logic
+             (appointments.js:1029-1062 check-in and :624-687 walk-in): the same-day WAITING/BEING_SEEN
+             duplicate probe first, then today's max queue number + 1, then the create. All three run
+             unsynchronised, exactly as Node runs them — two concurrent enqueues can draw the same number,
+             and the port does NOT add a lock Node does not have (the contract forbids inventing one).</para>
+            
+             <para><b>Never throws</b> — the port contract, because both call sites wrap the enqueue in
+             their own catch-and-continue and neither response mentions the queue. A DB failure here logs
+             and returns; the calling handler must NOT treat completion as proof of a row.</para>
+             </summary>
+        </member>
+    </members>
+</doc>

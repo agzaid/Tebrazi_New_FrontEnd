@@ -656,6 +656,11 @@
         "signUp": "S'inscrire",
         "noAccount": "Vous n'avez pas de compte ?"
     },
+    "rx": {
+        "removeMedTitle": "Supprimer le médicament ?",
+        "removeMedMessage": "{{name}} sera définitivement supprimé de vos médicaments. Cette action est irréversible.",
+        "removeMedConfirm": "Supprimer"
+    },
     "common": {
         "welcome": "Bienvenue",
         "logout": "Déconnexion",

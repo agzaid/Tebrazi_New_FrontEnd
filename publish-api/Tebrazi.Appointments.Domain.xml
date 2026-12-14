@@ -1,0 +1,149 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Appointments.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Appointments.Domain.Entities.Appointment">
+             <summary>
+             Port of the Prisma <c>Appointment</c> model (table <c>appointments</c>).
+            
+             <c>StartTime</c> and <c>EndTime</c> are STRINGS ("09:00", "09:30"), not times — that is the
+             Node schema, and the client compares and sorts them as strings. Storing them as
+             <c>TimeOnly</c> would serialize as "09:00:00" and break every such comparison.
+            
+             The date lives separately in <c>AppointmentDate</c>, so a slot is identified by the pair.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.Appointment.StartTime">
+            <summary>"HH:mm", inclusive.</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.Appointment.EndTime">
+            <summary>"HH:mm", exclusive — an 09:00-09:30 slot does not overlap a 09:30-10:00 one.</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.Appointment.RecurringRule">
+            <summary>"WEEKLY", "BIWEEKLY" or "MONTHLY". Null means a one-off.</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.Appointment.RecurringGroupId">
+            <summary>Ties the instances of one recurring series together so they can be read as a set.</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.Appointment.DeletedAt">
+            <summary>
+            Soft delete, for schema parity only. There is deliberately NO query filter on
+            <c>AppointmentsDbContext</c> and NOTHING in <c>appointments.js</c> reads or writes this
+            column — the string <c>deletedAt</c> does not appear in its 1,559 lines. See
+            <see cref="M:Tebrazi.Appointments.Domain.Entities.Appointment.SoftDelete"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.Update(System.Nullable{System.DateTime},System.String,System.String,System.String,System.String,System.Nullable{Tebrazi.Appointments.Domain.Entities.AppointmentType})">
+            <summary>Partial update: null leaves a field alone, matching the Node PUT semantics.</summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.Confirm">
+             <summary>
+             <c>PUT /api/appointments/{id}/confirm</c>. <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.ConfirmedAt"/> is OVERWRITTEN, not
+             preserved — appointments.js:762 writes <c>confirmedAt: new Date()</c> unconditionally, so
+             re-confirming an already-confirmed appointment moves the timestamp and the response body
+             shows the new one. <see cref="M:Tebrazi.Appointments.Domain.Entities.Appointment.CheckIn(System.String)"/> is the opposite and deliberately so.
+            
+             Also used by <c>POST /api/appointments/walk-in</c>, which creates the row CONFIRMED with
+             <c>confirmedAt: now</c> (appointments.js:597-598): call <see cref="M:Tebrazi.Appointments.Domain.Entities.Appointment.Create(System.String,System.String,System.String,System.DateTime,System.String,System.String,System.String,System.String,System.String,System.String,Tebrazi.Appointments.Domain.Entities.AppointmentType,Tebrazi.Appointments.Domain.Entities.AppointmentStatus,System.String,System.String)"/> and then
+             this.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.Complete">
+            <summary>
+            <c>PUT /api/appointments/{id}/complete</c>. <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.CompletedAt"/> is OVERWRITTEN:
+            appointments.js:880 writes <c>completedAt: new Date()</c> unconditionally.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.Cancel(System.String)">
+            <summary>
+            <c>PUT /api/appointments/{id}/cancel</c>. <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.CancelledAt"/> is OVERWRITTEN
+            (appointments.js:814), and <paramref name="reason"/> is stored verbatim with no length
+            limit — pass null for an absent OR EMPTY body reason, because
+            <c>cancelReason: reason || null</c> (appointments.js:815) turns "" into null and the
+            response then reports null for a reason the client believes it sent.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.MarkNoShow">
+            <summary>
+            <c>PUT /api/appointments/{id}/no-show</c>. Status ONLY — appointments.js:914 writes no
+            timestamp, so <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.CancelledAt"/> and <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.CompletedAt"/> stay as they were.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Appointments.Domain.Entities.Appointment.CheckInMarker">
+             <summary>
+             The literal that marks a check-in inside <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.Notes"/>.
+            
+             It is a PARSING CONTRACT, not an implementation detail:
+             <c>GET /api/appointments/queue</c> recovers <c>checkedIn</c>, <c>checkedInAt</c> and
+             <c>room</c> by testing <c>notes.includes('CHECKIN:')</c> and JSON-parsing everything after
+             the LAST occurrence (appointments.js:1260-1268). Both sides must use this constant so they
+             cannot drift apart.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.CheckIn(System.String)">
+             <summary>
+             <c>PUT /api/appointments/{id}/check-in</c> (appointments.js:1006-1013). Three writes in
+             one, none of which the other transitions perform:
+            
+             <list type="bullet">
+             <item>status becomes CONFIRMED — a check-in is also a confirmation;</item>
+             <item><see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.ConfirmedAt"/> is PRESERVED when already set
+             (<c>appt.confirmedAt || new Date()</c>), the opposite of <see cref="M:Tebrazi.Appointments.Domain.Entities.Appointment.Confirm"/>;</item>
+             <item><paramref name="checkInPayloadJson"/> is APPENDED to <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.Notes"/> behind
+             <see cref="F:Tebrazi.Appointments.Domain.Entities.Appointment.CheckInMarker"/>, separated by a SINGLE newline. Existing notes are kept, so a
+             walk-in reads "WALK_IN\nCHECKIN:{...}" and a third check-in stacks a third marker.
+             <see cref="M:Tebrazi.Appointments.Domain.Entities.Appointment.AppendNote(System.String)"/> cannot be used here — it separates with a blank line, which
+             would change the bytes the queue endpoint parses.</item>
+             </list>
+             </summary>
+             <param name="checkInPayloadJson">
+             The serialized <c>{ checkedInAt, checkedInBy, room }</c> object, WITHOUT the marker
+             prefix. Built by the handler because it carries the caller's user id and the request's
+             room number.
+             </param>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.AppendNote(System.String)">
+            <summary>
+            Appends to the appointment's notes rather than replacing them — the intake note is
+            written by reception before the physician has seen the patient, and must not erase
+            whatever the booking already carried.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Domain.Entities.Appointment.SoftDelete">
+            <summary>
+            Writes <see cref="P:Tebrazi.Appointments.Domain.Entities.Appointment.DeletedAt"/>. Nothing in <c>appointments.js</c> calls the equivalent —
+            <c>DELETE /api/appointments/{id}</c> is a HARD delete
+            (<c>prisma.appointment.delete</c>, appointments.js:948), so use
+            <c>IAppointmentStore.Remove</c> for that endpoint. The column exists for schema parity
+            and for an administrative path outside this module.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Appointments.Domain.Entities.TimeSlot">
+             <summary>
+             Port of the Prisma <c>TimeSlot</c> model (table <c>time_slots</c>) — a physician's recurring
+             weekly availability at a clinic, from which bookable slots are generated.
+            
+             A row is a WEEKLY template, not a bookable instance: <c>DayOfWeek</c> plus a start and end
+             time, repeating every week. <c>GET /api/appointments/available</c> expands these against a
+             concrete date and subtracts the appointments already booked.
+            
+             Prisma declares no <c>updatedAt</c> on this model, so it derives from
+             <see cref="T:Tebrazi.SharedKernel.Base.ImmutableEntity`1"/>: slots are added, deactivated and deleted, never edited.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.TimeSlot.DayOfWeek">
+            <summary>0 = Sunday through 6 = Saturday, matching JavaScript's <c>Date.getDay()</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.TimeSlot.StartTime">
+            <summary>"HH:mm".</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.TimeSlot.EndTime">
+            <summary>"HH:mm".</summary>
+        </member>
+        <member name="P:Tebrazi.Appointments.Domain.Entities.TimeSlot.SlotDuration">
+            <summary>Minutes per bookable slot within the window. Defaults to 30.</summary>
+        </member>
+    </members>
+</doc>

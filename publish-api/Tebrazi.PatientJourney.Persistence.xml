@@ -1,0 +1,92 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientJourney.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientJourney.Persistence.Migrations.InitialPatientJourney">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Persistence.Migrations.InitialPatientJourney.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Persistence.Migrations.InitialPatientJourney.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Persistence.Migrations.InitialPatientJourney.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Persistence.PatientJourneyDbContext">
+             <summary>
+             The PatientJourney module's context: <c>health_vault_documents</c>,
+             <c>patient_reminders</c>, <c>health_chat_messages</c> — the three tables the patient area
+             owns outright.
+            
+             <para>Everything else the area serves (profile, family, appointments, visits, prescriptions,
+             connections, women's health) is read through the owning module's handlers, so no other
+             module's data is mapped here. Every cross-module id — <c>UserId</c>, <c>SubprofileId</c>,
+             <c>VisitId</c> — stays a bare string: cross-module foreign keys are deliberately not
+             modelled.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Persistence.PatientJourneyDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.PatientJourney.Persistence.PatientJourneyDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+             <summary>
+             The PatientJourney module's context: <c>health_vault_documents</c>,
+             <c>patient_reminders</c>, <c>health_chat_messages</c> — the three tables the patient area
+             owns outright.
+            
+             <para>Everything else the area serves (profile, family, appointments, visits, prescriptions,
+             connections, women's health) is read through the owning module's handlers, so no other
+             module's data is mapped here. Every cross-module id — <c>UserId</c>, <c>SubprofileId</c>,
+             <c>VisitId</c> — stays a bare string: cross-module foreign keys are deliberately not
+             modelled.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Persistence.Services.MedicationReminderScheduler">
+             <summary>
+             The real <see cref="T:Tebrazi.SharedKernel.Abstractions.IMedicationReminderScheduler"/>, replacing the placeholder that answered
+             every <c>PUT /api/prescriptions/{id}/send</c> with "not implemented".
+            
+             <para>Best-effort by contract: a failure here must never turn a committed SENT prescription
+             into a 500, so everything is caught and reported as zero rows written. Zero also suppresses
+             the caller's <c>MEDICATION_REMINDER_SET</c> notification, which is the Node behaviour.</para>
+            
+             <para>The purge is a <b>case-sensitive</b> substring match on the reminder title. SQL Server's
+             default collation is case-INsensitive, so the candidate rows are narrowed in SQL
+             (this patient, ACTIVE, MEDICATION) and the substring test runs in memory with
+             <see cref="F:System.StringComparison.Ordinal"/> — otherwise a drug named "nexium" would purge
+             "Nexium", which Node does not do.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Persistence.Services.MedicationReminderScheduler.#ctor(Tebrazi.PatientJourney.Persistence.PatientJourneyDbContext,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientJourney.Persistence.Services.MedicationReminderScheduler})">
+             <summary>
+             The real <see cref="T:Tebrazi.SharedKernel.Abstractions.IMedicationReminderScheduler"/>, replacing the placeholder that answered
+             every <c>PUT /api/prescriptions/{id}/send</c> with "not implemented".
+            
+             <para>Best-effort by contract: a failure here must never turn a committed SENT prescription
+             into a 500, so everything is caught and reported as zero rows written. Zero also suppresses
+             the caller's <c>MEDICATION_REMINDER_SET</c> notification, which is the Node behaviour.</para>
+            
+             <para>The purge is a <b>case-sensitive</b> substring match on the reminder title. SQL Server's
+             default collation is case-INsensitive, so the candidate rows are narrowed in SQL
+             (this patient, ACTIVE, MEDICATION) and the substring test runs in memory with
+             <see cref="F:System.StringComparison.Ordinal"/> — otherwise a drug named "nexium" would purge
+             "Nexium", which Node does not do.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Persistence.Stores.PatientJourneyStore">
+            <summary>
+            Reads are AsNoTracking except where a tracked row backs a write. Ownership is part of every
+            predicate rather than a post-fetch check, so a foreign id is indistinguishable from a
+            missing one.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Persistence.Stores.PatientJourneyStore.#ctor(Tebrazi.PatientJourney.Persistence.PatientJourneyDbContext)">
+            <summary>
+            Reads are AsNoTracking except where a tracked row backs a write. Ownership is part of every
+            predicate rather than a post-fetch check, so a foreign id is indistinguishable from a
+            missing one.
+            </summary>
+        </member>
+    </members>
+</doc>

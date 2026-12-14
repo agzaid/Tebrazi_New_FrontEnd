@@ -1,0 +1,125 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Clinics.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Clinics.Domain.Entities.Clinic">
+             <summary>
+             Port of the Prisma <c>Clinic</c> model (table <c>clinics</c>).
+            
+             <see cref="P:Tebrazi.Clinics.Domain.Entities.Clinic.PhysicianId"/> references <c>physician_profiles.id</c>, which the Identity module
+             owns. It is a plain string, not an EF relationship: the two modules keep separate models, and
+             mapping another module's table into this one is exactly the leak this architecture avoids.
+             Resolve physicians through <c>IIdentityDirectory</c>.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.Clinic.WorkingHours">
+            <summary>Opaque JSON, as in the Postgres <c>Json?</c> column.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.Clinic.AllowPatientBooking">
+            <summary>When false, only the physician or staff may book — patients cannot self-book.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.Clinic.ConsultationFee">
+            <summary>Consultation fees in EGP. Prisma defaults: 300 initial, 200 follow-up.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.Clinic.SetWorkingHours(System.String)">
+             <summary>
+             Replaces the working-hours JSON outright, null included.
+            
+             <see cref="M:Tebrazi.Clinics.Domain.Entities.Clinic.Update(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Nullable{System.Boolean},System.Nullable{System.Double},System.Nullable{System.Double})"/> cannot do this: there, null means "not supplied" and leaves the
+             stored value alone. <c>POST /api/appointments/slots/sync-from-hours</c> needs to be able
+             to clear the value, so it goes through here instead.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.Clinic.Deactivate">
+            <summary>
+            Soft delete. The Node route deactivates rather than removing, so visits, appointments and
+            payments that reference the clinic keep resolving.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Domain.Entities.ClinicPatient">
+             <summary>
+             Port of the Prisma <c>ClinicPatient</c> model (table <c>clinic_patients</c>) — the
+             physician-owned patient chart, entered by the clinic rather than by the patient.
+            
+             It exists because most people walking into a clinic have no Tebrazi account. A chart can be
+             created from a name and a phone number alone, and later linked to a real account by setting
+             <see cref="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.LinkedUserId"/>. Until then it is the ONLY identity a visit or appointment has,
+             which is why <c>visits.clinic_patient_id</c> and <c>appointments.clinic_patient_id</c> exist
+             alongside their <c>patient_user_id</c> columns.
+            
+             It lives in Clinics rather than Patients on purpose: it is clinic-side data keyed by the
+             owning physician, and it is not the patient's own record. <c>PatientProfile</c>, in Patients,
+             is keyed by <c>user_id</c> and belongs to the account holder.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.PhysicianUserId">
+            <summary>The physician who owns the chart. This is a USER id, not a physician-profile id.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.ClinicId">
+            <summary>Nullable in the Node schema: a chart can exist before it is filed under a clinic.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.Allergies">
+            <summary>Free-text allergies. A primitive collection, stored as one JSON array column.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.ChronicConditions">
+            <summary>Free-text chronic conditions, stored the same way.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.LinkedUserId">
+            <summary>Set once the chart is matched to a Tebrazi user. Null while unlinked.</summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicPatient.LastVisitDate">
+            <summary>Denormalised for the patient list, which sorts by it. Written when a visit closes.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.ClinicPatient.Update(System.String,System.String,System.String,System.Nullable{System.DateTime},System.Nullable{Tebrazi.SharedKernel.Enums.Gender},System.String,System.String,System.String,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.String)">
+            <summary>Partial update: null leaves a field alone.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.ClinicPatient.LinkTo(System.String)">
+            <summary>Matches the chart to a Tebrazi account. Idempotent — re-linking keeps the first stamp.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.ClinicPatient.RecordVisit(System.DateTime)">
+            <summary>Moves the denormalised marker forward only — an old visit must not roll it back.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Domain.Entities.ClinicStaff">
+             <summary>
+             Port of the Prisma <c>ClinicStaff</c> model (table <c>clinic_staff</c>) — a person's
+             membership of a clinic, and the row the permission matrix is resolved against.
+            
+             <see cref="P:Tebrazi.Clinics.Domain.Entities.ClinicStaff.Role"/> is a STRING, not an enum, because the Node schema stores it that way and
+             the values must keep matching <c>ClinicStaffRole</c> exactly.
+             <see cref="P:Tebrazi.Clinics.Domain.Entities.ClinicStaff.Permissions"/> is the raw JSON override document, merged over the role preset.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Clinics.Domain.Entities.ClinicStaff.Permissions">
+            <summary>Per-staff overrides as a JSON object, or null to use the role preset unchanged.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.ClinicStaff.Deactivate">
+            <summary>Soft removal, so the membership can be restored by re-joining.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Domain.Entities.StaffPin">
+             <summary>
+             Port of the Prisma <c>StaffPin</c> model (table <c>staff_pins</c>) — a short-lived 4-digit
+             code a physician reads out so staff can join a clinic on the spot.
+            
+             Lifetime is FIVE MINUTES and generating a new PIN expires the clinic's outstanding ones, so
+             at most one is live per clinic at a time.
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Clinics.Domain.Entities.StaffPin.Lifetime">
+            <summary>Five minutes, matching the Node route.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Domain.Entities.StaffPin.Expire(System.DateTime)">
+            <summary>Expires the PIN immediately by moving its expiry to now, as the Node route does.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Domain.Entities.StaffInvitationStatus">
+            <summary>Status of a <see cref="T:Tebrazi.Clinics.Domain.Entities.StaffInvitation"/>, ported from the Prisma enum.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Domain.Entities.StaffInvitation">
+            <summary>
+            Port of the Prisma <c>StaffInvitation</c> model (table <c>staff_invitations</c>) — an emailed
+            invitation for someone not yet registered. Valid for seven days.
+            </summary>
+        </member>
+    </members>
+</doc>

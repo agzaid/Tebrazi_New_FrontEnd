@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WaitingRoom.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue">
+             <summary>
+             Port of the Prisma <c>WaitingQueue</c> model (table <c>waiting_queues</c>,
+             schema.prisma) — one entry in a clinic's live waiting room. <c>status</c> and
+             <c>source</c> are FREE STRINGS in Node (never enums; the routes validate status against a
+             list of literals only when PATCHing), so they stay strings here too.
+            
+             <para><c>queueDate</c> is LOCAL midnight of the queued day
+             (<c>new Date(y, m, d)</c> in Node); the port stores the same instant — the local midnight of
+             the server's day, converted to UTC — and every "today" scan runs on that day window.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.SubprofileName">
+            <summary>Denormalized for display: <c>"Noor Ibrahim (CHILD)"</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.Create(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Int32,System.String,System.String,System.String,System.DateTime)">
+            <summary>
+            The <c>POST /add</c> create (waitingRoom.js:155-169): every caller-supplied member or its
+            <c>|| null / || 'WALK_IN'</c> default. <see cref="P:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.CheckedInAt"/> rides the column default
+            <c>now()</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.ApplyStatus(System.String,System.DateTime)">
+            <summary>
+            The status update (waitingRoom.js:321-325): <c>BEING_SEEN</c> stamps
+            <see cref="P:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.CalledAt"/>; <c>COMPLETED</c>, <c>NO_SHOW</c> and <c>CANCELLED</c> stamp
+            <see cref="P:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.CompletedAt"/>. Only the exact transitions Node makes get their timestamp —
+            moving BACK to WAITING leaves both stamps as they were.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue.Complete(System.DateTime)">
+            <summary>The <c>call-next</c> completion of the currently-seen patient
+            (waitingRoom.js:481-485) — status + completedAt, calledAt left as it was.</summary>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientNotes.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientNotes.Infrastructure.Services.PatientNoteWriter">
+             <summary>
+             The REAL <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/>, replacing the placeholder registration in
+             <c>AddInfrastructureShared</c> — this module's registration runs later, so this one wins
+             resolution.
+            
+             <para>It ports the intake-note write at appointments.js:1155-1179 exactly:
+             <list type="bullet">
+             <item>The dedupe lookup matches the FIRST note whose content starts with
+             <see cref="P:Tebrazi.SharedKernel.Abstractions.PatientNoteUpsert.MatchContentPrefix"/> — evaluated in memory over one
+             physician's notes for one patient, because a SQL LIKE translation would read
+             <c>[INTAKE]</c> as a character class. In live data the lookup NEVER matches (the stored
+             content starts <c>"[INTAKE by &lt;userId&gt;]"</c>, which does not start with
+             <c>"[INTAKE]"</c> — the route's own prefix has a space where the search literal has a
+             closing bracket), so in practice every intake note creates a new row, exactly as Node does.</item>
+             <item>A match would REPLACE the content only (appointments.js:1167-1172) — isPinned stays
+             whatever it was.</item>
+             <item>A non-match CREATES with <c>subprofileId: null</c>, <c>clinicPatientId: null</c>,
+             <c>isPinned: false</c> — the placeholder's documented SQL Server hazard, handled by the
+             filtered unique index that allows several NULL-subprofile rows per pair, matching
+             Postgres.</item>
+             </list></para>
+            
+             <para>Null return means "not saved" and the caller answers
+             <c>500 {"error":"Failed to save intake note"}</c> — the placeholder contract, unchanged.
+             The realistic failure path: an explicitly-null content key on the UPDATE branch would
+             violate the required column, same as Node's PrismaClientValidationError there.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Infrastructure.Services.PatientNoteWriter.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNotesDbContext,Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore)">
+             <summary>
+             The REAL <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/>, replacing the placeholder registration in
+             <c>AddInfrastructureShared</c> — this module's registration runs later, so this one wins
+             resolution.
+            
+             <para>It ports the intake-note write at appointments.js:1155-1179 exactly:
+             <list type="bullet">
+             <item>The dedupe lookup matches the FIRST note whose content starts with
+             <see cref="P:Tebrazi.SharedKernel.Abstractions.PatientNoteUpsert.MatchContentPrefix"/> — evaluated in memory over one
+             physician's notes for one patient, because a SQL LIKE translation would read
+             <c>[INTAKE]</c> as a character class. In live data the lookup NEVER matches (the stored
+             content starts <c>"[INTAKE by &lt;userId&gt;]"</c>, which does not start with
+             <c>"[INTAKE]"</c> — the route's own prefix has a space where the search literal has a
+             closing bracket), so in practice every intake note creates a new row, exactly as Node does.</item>
+             <item>A match would REPLACE the content only (appointments.js:1167-1172) — isPinned stays
+             whatever it was.</item>
+             <item>A non-match CREATES with <c>subprofileId: null</c>, <c>clinicPatientId: null</c>,
+             <c>isPinned: false</c> — the placeholder's documented SQL Server hazard, handled by the
+             filtered unique index that allows several NULL-subprofile rows per pair, matching
+             Postgres.</item>
+             </list></para>
+            
+             <para>Null return means "not saved" and the caller answers
+             <c>500 {"error":"Failed to save intake note"}</c> — the placeholder contract, unchanged.
+             The realistic failure path: an explicitly-null content key on the UPDATE branch would
+             violate the required column, same as Node's PrismaClientValidationError there.</para>
+             </summary>
+        </member>
+    </members>
+</doc>

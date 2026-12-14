@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Documents.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Documents.Application.Abstractions.IFileStorageService">
+             <summary>
+             The published port for file storage. Every module that saves a file — health vault
+             documents, profile pictures, prescription PDFs, intake attachments — goes through this and
+             never touches <see cref="N:System.IO"/> directly.
+            
+             This is the boundary the KACCC Documents module got right and the others did not: the
+             implementation can move from local disk to blob storage without any consumer changing.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Documents.Application.Abstractions.IFileStorageService.SaveAsync(System.IO.Stream,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Persists a stream at a storage-relative path and returns the path actually written,
+            which may differ from the requested one if a collision was resolved.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Documents.Application.Abstractions.IFileStorageService.OpenReadAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Opens a stored file for reading. Throws <see cref="T:System.IO.FileNotFoundException"/> if absent.</summary>
+        </member>
+        <member name="M:Tebrazi.Documents.Application.Abstractions.IFileStorageService.DeleteAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Deletes if present. Deleting a missing file is not an error.</summary>
+        </member>
+        <member name="M:Tebrazi.Documents.Application.Abstractions.IFileStorageService.GetPublicUrl(System.String)">
+            <summary>
+            The public URL for a stored file — the value written into a database column and returned
+            to the client, e.g. <c>/uploads/profile-pictures/abc.jpg</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Documents.Application.Configuration.FileStorageOptions">
+            <summary>Bound from the <c>FileStorage</c> configuration section.</summary>
+        </member>
+        <member name="P:Tebrazi.Documents.Application.Configuration.FileStorageOptions.RootPath">
+            <summary>
+            Root directory for uploads. Relative paths resolve against the content root. Mirrors the
+            Node backend's <c>server/uploads</c>.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Documents.Application.Configuration.FileStorageOptions.PublicPathPrefix">
+            <summary>
+            URL prefix the stored files are served under. The Node backend served the same directory
+            at BOTH <c>/uploads</c> and <c>/api/files</c> — the second for the Netlify proxy — and
+            the client rewrites between them, so both must stay mounted.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Documents.Application.Configuration.FileStorageOptions.MaxFileSizeBytes">
+            <summary>Per-file ceiling in bytes. Node capped profile pictures at 5 MB.</summary>
+        </member>
+        <member name="P:Tebrazi.Documents.Application.Configuration.FileStorageOptions.AllowedExtensions">
+            <summary>
+            Permitted extensions, lowercase and dot-prefixed. An allowlist, never a blocklist: a
+            blocklist cannot anticipate what the host will decide to execute.
+            </summary>
+        </member>
+    </members>
+</doc>

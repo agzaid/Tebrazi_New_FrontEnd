@@ -656,6 +656,11 @@
         "signUp": "Jisajili",
         "noAccount": "Huna akaunti?"
     },
+    "rx": {
+        "removeMedTitle": "Ondoa dawa?",
+        "removeMedMessage": "{{name}} itaondolewa kabisa kwenye dawa zako. Kitendo hiki hakiwezi kutenduliwa.",
+        "removeMedConfirm": "Ondoa"
+    },
     "common": {
         "welcome": "Karibu",
         "logout": "Ondoka",

@@ -1,0 +1,497 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Clinics.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext">
+            <summary>The Clinics module's unit of work. Handlers inject this, never the concrete context.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore.ListByPhysicianAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Active clinics owned by a physician profile, newest first.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore.ListByPhysicianOldestFirstAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Active clinics owned by a physician profile, oldest first — the switcher's order.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore.SearchDirectoryAsync(System.String,System.String,System.String,System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <summary>The public directory: active clinics, optionally filtered, paged in SQL.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore.CountStaffAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)">
+            <summary>Staff and visit counts for a set of clinics, resolved in one query each.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore.ListActiveForUserAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Active staff rows for a user across every clinic.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore.FirstActiveForUserAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The user's first active staff row, used by the context switcher.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffPinStore.FindRedeemableAsync(System.String,System.DateTime,System.Threading.CancellationToken)">
+            <summary>A live, unredeemed PIN. PINs are only unique among live ones, never globally.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffPinStore.ListLiveForClinicAsync(System.String,System.DateTime,System.Threading.CancellationToken)">
+            <summary>Every live PIN for a clinic, so issuing a new one can expire them.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicPatientStore">
+            <summary>
+            The physician-owned patient charts. Other modules never reach this store — they use the
+            published <c>IClinicPatientDirectory</c> port, which this store backs.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicPatientStore.GetManyAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)">
+            <summary>Resolved in one query, for rendering a list of visits or appointments.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicPatientStore.ListForPhysicianAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>A physician's charts, active first by most recent visit.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicPatientStore.ListByLinkedUserAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Charts already matched to a Tebrazi account, for reconciling the two identities.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicResponse">
+             <summary>
+             A clinic as the list and detail endpoints return it.
+            
+             <c>workingHours</c> is emitted as a JSON object, not a string: the Postgres column was
+             <c>Json?</c> and the client reads into it. Serializing the stored text verbatim would give
+             the client a quoted string and break the schedule screens.
+            
+             <c>staffRole</c> and <c>staffPermissions</c> are populated only for clinics the caller
+             reaches as staff; they are null for a physician's own clinics.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Text.Json.Nodes.JsonNode,System.String,System.String,System.Boolean,System.Boolean,System.Nullable{System.Double},System.Nullable{System.Double},System.DateTime,System.Nullable{System.DateTime},Tebrazi.Clinics.Application.ApiModels.Responses.ClinicOrganizationResponse,Tebrazi.Clinics.Application.ApiModels.Responses.ClinicPhysicianResponse,Tebrazi.Clinics.Application.ApiModels.Responses.ClinicCountsResponse,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Boolean})">
+             <summary>
+             A clinic as the list and detail endpoints return it.
+            
+             <c>workingHours</c> is emitted as a JSON object, not a string: the Postgres column was
+             <c>Json?</c> and the client reads into it. Serializing the stored text verbatim would give
+             the client a quoted string and break the schedule screens.
+            
+             <c>staffRole</c> and <c>staffPermissions</c> are populated only for clinics the caller
+             reaches as staff; they are null for a physician's own clinics.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicPhysicianResponse">
+            <summary>The owning physician, flattened the way the Node include produced it.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicPhysicianResponse.#ctor(System.String,System.String,System.String,System.Boolean,Tebrazi.Clinics.Application.ApiModels.Responses.ClinicPhysicianUserResponse)">
+            <summary>The owning physician, flattened the way the Node include produced it.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicCountsResponse">
+            <summary>Prisma <c>_count</c> aggregate, preserved under its original key.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicCountsResponse.#ctor(System.Int32,System.Int32)">
+            <summary>Prisma <c>_count</c> aggregate, preserved under its original key.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicSummaryResponse">
+            <summary>Lightweight shape for the sidebar clinic switcher — <c>GET /api/clinics/mine</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicSummaryResponse.#ctor(System.String,System.String,System.String)">
+            <summary>Lightweight shape for the sidebar clinic switcher — <c>GET /api/clinics/mine</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ContextResponse">
+            <summary>One selectable context in the context switcher.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ContextResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Boolean},System.String,System.Nullable{System.Boolean})">
+            <summary>One selectable context in the context switcher.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.MyContextResponse">
+            <summary>Body of <c>GET /api/clinics/my-context</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.MyContextResponse.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.Clinics.Application.ApiModels.Responses.ContextResponse},System.Boolean)">
+            <summary>Body of <c>GET /api/clinics/my-context</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicRolesResponse">
+            <summary>Body of <c>GET /api/clinics/roles</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicRolesResponse.#ctor(System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Boolean}})">
+            <summary>Body of <c>GET /api/clinics/roles</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicStaffResponse">
+            <summary>A staff member of a clinic, with the user fields the staff screen shows.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.ClinicStaffResponse.#ctor(System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Boolean},System.Boolean,System.DateTime,Tebrazi.Clinics.Application.ApiModels.Responses.ClinicStaffUserResponse)">
+            <summary>A staff member of a clinic, with the user fields the staff screen shows.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.StaffInvitationResponse">
+            <summary>A pending staff invitation.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.StaffInvitationResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.DateTime,System.Nullable{System.DateTime},System.DateTime,System.String)">
+            <summary>A pending staff invitation.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.InvitationPreviewResponse">
+            <summary>What <c>GET /api/clinics/invite/:token</c> returns to the acceptance screen.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.InvitationPreviewResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.DateTime)">
+            <summary>What <c>GET /api/clinics/invite/:token</c> returns to the acceptance screen.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.StaffPinResponse">
+            <summary>Body of <c>POST /api/clinics/:id/generate-staff-pin</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.StaffPinResponse.#ctor(System.String,System.String,System.String,System.DateTime,System.Int32)">
+            <summary>Body of <c>POST /api/clinics/:id/generate-staff-pin</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.ApiModels.Responses.JoinClinicResponse">
+            <summary>
+            Body of <c>POST /api/clinics/join-by-pin</c>. Fields beyond <c>message</c> are optional
+            because the Node route returns three different shapes depending on whether the caller
+            joined, re-joined, or was already a member.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.ApiModels.Responses.JoinClinicResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.Nullable{System.Boolean})">
+            <summary>
+            Body of <c>POST /api/clinics/join-by-pin</c>. Fields beyond <c>message</c> are optional
+            because the Node route returns three different shapes depending on whether the caller
+            joined, re-joined, or was already a member.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.Mapping.ClinicMapper">
+            <summary>
+            Turns entities into the response shapes the Node routes produced. Kept in one place so the
+            several endpoints that return a clinic cannot drift apart.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Mapping.ClinicMapper.ParseJson(System.String)">
+            <summary>
+            Reads a stored JSON column back into a node so it serializes as an object. Invalid JSON
+            yields null rather than throwing — one malformed row must not fail the whole list.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.Services.ClinicAccessEvaluator">
+             <summary>
+             Port of <c>requireClinicAccess</c> from <c>server/src/middleware/clinicPermission.js</c>.
+             The precedence below is the Node middleware's, in the same order:
+            
+             <list type="number">
+               <item>Owner of the named clinic → full access, permission check skipped.</item>
+               <item>Holds a physician profile at all → full access, clinic defaulted to their first.</item>
+               <item>Active ClinicStaff row → permissions from the role preset plus stored overrides.</item>
+               <item>Otherwise denied.</item>
+             </list>
+            
+             Step 2 is broader than it looks: ANY physician gets physician-level access even to a clinic
+             they do not own. That is the Node behaviour, kept deliberately so the two backends authorize
+             identically — it is flagged in the README as a candidate to tighten, in both at once.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Services.ClinicAccessEvaluator.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+             <summary>
+             Port of <c>requireClinicAccess</c> from <c>server/src/middleware/clinicPermission.js</c>.
+             The precedence below is the Node middleware's, in the same order:
+            
+             <list type="number">
+               <item>Owner of the named clinic → full access, permission check skipped.</item>
+               <item>Holds a physician profile at all → full access, clinic defaulted to their first.</item>
+               <item>Active ClinicStaff row → permissions from the role preset plus stored overrides.</item>
+               <item>Otherwise denied.</item>
+             </list>
+            
+             Step 2 is broader than it looks: ANY physician gets physician-level access even to a clinic
+             they do not own. That is the Node behaviour, kept deliberately so the two backends authorize
+             identically — it is flagged in the README as a candidate to tighten, in both at once.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.Services.ClinicAccessEvaluator.ParseOverrides(System.String)">
+            <summary>
+            Reads the stored overrides document. Non-boolean values are skipped rather than coerced:
+            a malformed row must not silently GRANT a permission.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.CreateClinicHandler">
+             <summary>
+             Port of <c>POST /api/clinics</c>. A clinic is a tenant: the organization, OWNER membership
+             and FREE subscription are provisioned alongside it.
+            
+             The provisioning commits separately from the clinic row (they live in different modules'
+             contexts). Order matters: the organization is created FIRST, so a failure leaves an empty
+             organization rather than a clinic pointing at one that does not exist.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.CreateClinicHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicWriteStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IOrganizationProvisioner,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Clinics.Application.UseCases.Commands.CreateClinicHandler})">
+             <summary>
+             Port of <c>POST /api/clinics</c>. A clinic is a tenant: the organization, OWNER membership
+             and FREE subscription are provisioned alongside it.
+            
+             The provisioning commits separately from the clinic row (they live in different modules'
+             contexts). Order matters: the organization is created FIRST, so a failure leaves an empty
+             organization rather than a clinic pointing at one that does not exist.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.NoPhysicianProfileException">
+            <summary>
+            400 with the Node route's <c>code: "NO_PROFILE"</c> field, which the client uses to route the
+            physician to profile completion rather than showing a generic error.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.NoPhysicianProfileException.#ctor">
+            <summary>
+            400 with the Node route's <c>code: "NO_PROFILE"</c> field, which the client uses to route the
+            physician to profile completion rather than showing a generic error.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.UpdateClinicHandler">
+            <summary>Port of <c>PUT /api/clinics/:id</c>. Owner only; a partial body updates only what it carries.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.UpdateClinicHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicWriteStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>Port of <c>PUT /api/clinics/:id</c>. Owner only; a partial body updates only what it carries.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.DeleteClinicHandler">
+             <summary>
+             Port of <c>DELETE /api/clinics/:id</c>. A HARD delete, as in the Node route — the clinic row
+             goes, then its organization, cascading to visits, staff, prescriptions and inventory.
+            
+             The two deletes are in different modules' contexts and so are two commits. The clinic is
+             removed first: a failure between them leaves an orphaned organization, which is recoverable,
+             rather than a clinic whose organization has gone, which is not.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.DeleteClinicHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicWriteStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IOrganizationProvisioner,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Clinics.Application.UseCases.Commands.DeleteClinicHandler})">
+             <summary>
+             Port of <c>DELETE /api/clinics/:id</c>. A HARD delete, as in the Node route — the clinic row
+             goes, then its organization, cascading to visits, staff, prescriptions and inventory.
+            
+             The two deletes are in different modules' contexts and so are two commits. The clinic is
+             removed first: a failure between them leaves an orphaned organization, which is recoverable,
+             rather than a clinic whose organization has gone, which is not.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.RevokeStaffInvitationHandler">
+            <summary>
+            Revokes rather than deletes, so the audit trail of who was invited survives. The token stops
+            working because acceptance requires PENDING status.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.RevokeStaffInvitationHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffInvitationStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Revokes rather than deletes, so the audit trail of who was invited survives. The token stops
+            working because acceptance requires PENDING status.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.GetInvitationPreviewHandler">
+            <summary>
+            Unauthenticated preview shown on the invitation landing page. It reveals only the clinic name,
+            the invited email and the role — enough to decide whether to accept, and no more.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.GetInvitationPreviewHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffInvitationStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Unauthenticated preview shown on the invitation landing page. It reveals only the clinic name,
+            the invited email and the role — enough to decide whether to accept, and no more.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.AcceptStaffInvitationHandler">
+            <summary>
+            Accepts an invitation for the AUTHENTICATED caller: they must have signed up or logged in
+            first, so the staff row is attached to a real account.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.AcceptStaffInvitationHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffInvitationStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IOrganizationMembershipWriter)">
+            <summary>
+            Accepts an invitation for the AUTHENTICATED caller: they must have signed up or logged in
+            first, so the staff row is attached to a real account.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.UpdateClinicStaffHandler">
+             <summary>
+             Port of <c>PUT /api/clinics/:id/staff/:staffId</c>. Owner only.
+            
+             Permissions are sanitised against the known key list before storage, exactly as the Node
+             route does: an unrecognised key is dropped rather than persisted, so a client cannot invent a
+             permission name that later collides with a real one.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.UpdateClinicStaffHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+             <summary>
+             Port of <c>PUT /api/clinics/:id/staff/:staffId</c>. Owner only.
+            
+             Permissions are sanitised against the known key list before storage, exactly as the Node
+             route does: an unrecognised key is dropped rather than persisted, so a client cannot invent a
+             permission name that later collides with a real one.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.UpdateClinicStaffHandler.Sanitize(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Boolean})">
+            <summary>Keeps only known permission keys, coercing each value to a boolean.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.RemoveClinicStaffHandler">
+            <summary>Port of <c>DELETE /api/clinics/:id/staff/:staffId</c>. A hard delete, as in Node.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.RemoveClinicStaffHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>Port of <c>DELETE /api/clinics/:id/staff/:staffId</c>. A hard delete, as in Node.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.InviteStaffResult">
+            <summary>
+            Two outcomes in one response. A registered invitee becomes staff immediately
+            (<c>staff</c> populated); an unregistered one gets a tokenised invitation
+            (<c>invitation</c> populated).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.InviteStaffResult.#ctor(System.String,Tebrazi.Clinics.Application.ApiModels.Responses.ClinicStaffResponse,Tebrazi.Clinics.Application.ApiModels.Responses.StaffInvitationResponse)">
+            <summary>
+            Two outcomes in one response. A registered invitee becomes staff immediately
+            (<c>staff</c> populated); an unregistered one gets a tokenised invitation
+            (<c>invitation</c> populated).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.InviteStaffHandler">
+             <summary>
+             Port of <c>POST /api/clinics/:id/invite</c>.
+            
+             The registered-user lookup is by email ALONE, as in the Node route. That is worth knowing:
+             email is unique only per (email, userType), so where one address holds both a physician and a
+             patient account this resolves to an arbitrary one of them. Reproduced rather than corrected,
+             so the two backends behave the same; fixing it means deciding which account should be invited
+             and changing both.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.InviteStaffHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffInvitationStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IOrganizationMembershipWriter)">
+             <summary>
+             Port of <c>POST /api/clinics/:id/invite</c>.
+            
+             The registered-user lookup is by email ALONE, as in the Node route. That is worth knowing:
+             email is unique only per (email, userType), so where one address holds both a physician and a
+             patient account this resolves to an arbitrary one of them. Reproduced rather than corrected,
+             so the two backends behave the same; fixing it means deciding which account should be invited
+             and changing both.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.GenerateStaffPinHandler">
+             <summary>
+             Port of <c>POST /api/clinics/:id/generate-staff-pin</c>. Issues a 4-digit code valid for five
+             minutes, after expiring the clinic's outstanding ones so only one is ever live.
+            
+             The PIN is drawn from a cryptographic RNG rather than <c>Math.random()</c>. A 4-digit code is
+             only 10,000 possibilities, and its safety rests entirely on the five-minute window and on
+             there being at most one live PIN per clinic — a predictable generator would remove even that.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.GenerateStaffPinHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffPinStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Clinics.Application.UseCases.Commands.GenerateStaffPinHandler})">
+             <summary>
+             Port of <c>POST /api/clinics/:id/generate-staff-pin</c>. Issues a 4-digit code valid for five
+             minutes, after expiring the clinic's outstanding ones so only one is ever live.
+            
+             The PIN is drawn from a cryptographic RNG rather than <c>Math.random()</c>. A 4-digit code is
+             only 10,000 possibilities, and its safety rests entirely on the five-minute window and on
+             there being at most one live PIN per clinic — a predictable generator would remove even that.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Commands.JoinClinicByPinHandler">
+            <summary>
+            Port of <c>POST /api/clinics/join-by-pin</c>. Three outcomes, each with its own body:
+            a fresh join, a re-join of a deactivated membership, and "already a member".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Commands.JoinClinicByPinHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IStaffPinStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IOrganizationMembershipWriter,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Clinics.Application.UseCases.Commands.JoinClinicByPinHandler})">
+            <summary>
+            Port of <c>POST /api/clinics/join-by-pin</c>. Three outcomes, each with its own body:
+            a fresh join, a re-join of a deactivated membership, and "already a member".
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ListMyClinicsQuery">
+            <summary>Lightweight clinic list for the sidebar switcher. Physicians only.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ListMyClinicsQuery.#ctor(System.String,System.String)">
+            <summary>Lightweight clinic list for the sidebar switcher. Physicians only.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ListMyClinicsHandler">
+            <summary>
+            Port of <c>GET /api/clinics/mine</c>. A non-physician, or a physician with no profile,
+            gets an empty array rather than a 403 — the sidebar renders that as "no clinics".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ListMyClinicsHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Port of <c>GET /api/clinics/mine</c>. A non-physician, or a physician with no profile,
+            gets an empty array rather than a 403 — the sidebar renders that as "no clinics".
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.GetClinicHandler">
+            <summary>
+            Port of <c>GET /api/clinics/:id</c>. Readable by the owning physician or by active staff;
+            anyone else gets 403 rather than 404, matching the Node route.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.GetClinicHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Port of <c>GET /api/clinics/:id</c>. Readable by the owning physician or by active staff;
+            anyone else gets 403 rather than 404, matching the Node route.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ClinicDirectoryQuery">
+            <summary>The public clinic directory patients browse when looking for a physician.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ClinicDirectoryQuery.#ctor(System.String,System.String,System.String,System.Int32,System.Int32)">
+            <summary>The public clinic directory patients browse when looking for a physician.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ClinicDirectoryHandler">
+            <summary>
+            Port of <c>GET /api/clinics/directory</c>. Paged in SQL, not in memory: the directory grows
+            with every clinic on the platform.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ClinicDirectoryHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Port of <c>GET /api/clinics/directory</c>. Paged in SQL, not in memory: the directory grows
+            with every clinic on the platform.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.GetClinicRolesHandler">
+            <summary>
+            Port of <c>GET /api/clinics/roles</c> — the role list and their permission presets, which the
+            staff permission matrix screen renders directly.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ListClinicStaffHandler">
+            <summary>Port of <c>GET /api/clinics/:id/staff</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ListClinicStaffHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>Port of <c>GET /api/clinics/:id/staff</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ListClinics.ListClinicsQuery">
+            <summary><c>GET /api/clinics</c> — every clinic the caller can reach, however they reach it.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ListClinics.ListClinicsQuery.#ctor(System.String,System.String)">
+            <summary><c>GET /api/clinics</c> — every clinic the caller can reach, however they reach it.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.ListClinics.ListClinicsHandler">
+            <summary>
+            Port of <c>GET /api/clinics</c>. Two sources are merged: clinics the caller OWNS as a
+            physician, and clinics they are STAFF at — the second applies to any user type, including
+            patients. A physician who is also staff at their own clinic must appear once, not twice.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.ListClinics.ListClinicsHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Port of <c>GET /api/clinics</c>. Two sources are merged: clinics the caller OWNS as a
+            physician, and clinics they are STAFF at — the second applies to any user type, including
+            patients. A physician who is also staff at their own clinic must appear once, not twice.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.MyContext.GetMyContextQuery">
+            <summary><c>GET /api/clinics/my-context</c> — what the context switcher offers this user.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.MyContext.GetMyContextQuery.#ctor(System.String,System.String)">
+            <summary><c>GET /api/clinics/my-context</c> — what the context switcher offers this user.</summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Application.UseCases.Queries.MyContext.GetMyContextHandler">
+             <summary>
+             Port of <c>GET /api/clinics/my-context</c>, including its ordering rules:
+             physician contexts first (one per clinic, or a single "My Practice" placeholder when they
+             own none), then at most ONE staff context, and a "Personal Health" context prepended only
+             for non-physicians.
+            
+             <c>hasClinicAccess</c> is <c>contexts.Length &gt; 1</c> — that is what the Node route computes,
+             so a physician with exactly one clinic reports false. Kept as-is on purpose.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Application.UseCases.Queries.MyContext.GetMyContextHandler.#ctor(Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicReadStore,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicStaffStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+             <summary>
+             Port of <c>GET /api/clinics/my-context</c>, including its ordering rules:
+             physician contexts first (one per clinic, or a single "My Practice" placeholder when they
+             own none), then at most ONE staff context, and a "Personal Health" context prepended only
+             for non-physicians.
+            
+             <c>hasClinicAccess</c> is <c>contexts.Length &gt; 1</c> — that is what the Node route computes,
+             so a physician with exactly one clinic reports false. Kept as-is on purpose.
+             </summary>
+        </member>
+    </members>
+</doc>

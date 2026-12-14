@@ -656,6 +656,11 @@
         "signUp": "Registrieren",
         "noAccount": "Kein Konto?"
     },
+    "rx": {
+        "removeMedTitle": "Medikament entfernen?",
+        "removeMedMessage": "{{name}} wird dauerhaft aus Ihren Medikamenten entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
+        "removeMedConfirm": "Entfernen"
+    },
     "common": {
         "welcome": "Willkommen",
         "logout": "Abmelden",

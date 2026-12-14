@@ -1,0 +1,109 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Connections.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Connections.Persistence.ConnectionsDbContext">
+             <summary>
+             The Connections module's context: <c>doctor_patient_connections</c> and
+             <c>connection_pins</c>.
+            
+             <para>It deliberately does NOT map <c>users</c>, <c>physician_profiles</c>,
+             <c>family_subprofiles</c>, <c>clinics</c> or <c>clinic_patients</c>, even though every row here
+             carries foreign keys into the first three and three endpoints operate on the last. Those tables
+             belong to Identity, Patients and Clinics, and mapping one here would put a single entity in two
+             EF models. They are reached through <c>IIdentityDirectory</c>, <c>IPatientDirectory</c>,
+             <c>IClinicDirectory</c> and <c>IClinicPatientDirectory</c>.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.ConnectionsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Connections.Persistence.ConnectionsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+             <summary>
+             The Connections module's context: <c>doctor_patient_connections</c> and
+             <c>connection_pins</c>.
+            
+             <para>It deliberately does NOT map <c>users</c>, <c>physician_profiles</c>,
+             <c>family_subprofiles</c>, <c>clinics</c> or <c>clinic_patients</c>, even though every row here
+             carries foreign keys into the first three and three endpoints operate on the last. Those tables
+             belong to Identity, Patients and Clinics, and mapping one here would put a single entity in two
+             EF models. They are reached through <c>IIdentityDirectory</c>, <c>IPatientDirectory</c>,
+             <c>IClinicDirectory</c> and <c>IClinicPatientDirectory</c>.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Connections.Persistence.Migrations.InitialConnections">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Migrations.InitialConnections.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Migrations.InitialConnections.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Migrations.InitialConnections.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Connections.Persistence.Migrations.WidenConnectionPinClinicId">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Migrations.WidenConnectionPinClinicId.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Migrations.WidenConnectionPinClinicId.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Migrations.WidenConnectionPinClinicId.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Connections.Persistence.Services.ConnectionDirectory">
+             <summary>
+             Connections' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory"/> port.
+            
+             It lives in Persistence, next to <c>ClinicPatientDirectory</c>'s equivalent, because it
+             projects straight out of the context: mapping in SQL rather than materialising entities keeps
+             a dashboard read to the three columns it needs.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Services.ConnectionDirectory.#ctor(Tebrazi.Connections.Persistence.ConnectionsDbContext)">
+             <summary>
+             Connections' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory"/> port.
+            
+             It lives in Persistence, next to <c>ClinicPatientDirectory</c>'s equivalent, because it
+             projects straight out of the context: mapping in SQL rather than materialising entities keeps
+             a dashboard read to the three columns it needs.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Services.ConnectionDirectory.ListAcceptedPatientIdsForPhysicianAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Every ACCEPTED edge's patient USER id, in connection order (newest ConnectedAt first —
+            the entity query's own order), NOT deduplicated: payments.js:120-128 does its own
+            first-encounter dedupe.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Connections.Persistence.Stores.DoctorPatientConnectionStore">
+            <summary>
+            Reads and writes over <c>doctor_patient_connections</c>. No method filters a soft-delete
+            column because the entity has none — see the comment on <see cref="T:Tebrazi.Connections.Persistence.ConnectionsDbContext"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Stores.DoctorPatientConnectionStore.#ctor(Tebrazi.Connections.Persistence.ConnectionsDbContext)">
+            <summary>
+            Reads and writes over <c>doctor_patient_connections</c>. No method filters a soft-delete
+            column because the entity has none — see the comment on <see cref="T:Tebrazi.Connections.Persistence.ConnectionsDbContext"/>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Connections.Persistence.Stores.ConnectionPinStore">
+            <summary>
+            Reads and writes over <c>connection_pins</c>. "Redeemable" is
+            <c>used_at IS NULL AND expires_at &gt; now</c> throughout, with a STRICT comparison — which is
+            what makes <see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.ForceExpire(System.DateTime)"/> take effect immediately.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Persistence.Stores.ConnectionPinStore.#ctor(Tebrazi.Connections.Persistence.ConnectionsDbContext)">
+            <summary>
+            Reads and writes over <c>connection_pins</c>. "Redeemable" is
+            <c>used_at IS NULL AND expires_at &gt; now</c> throughout, with a STRICT comparison — which is
+            what makes <see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.ForceExpire(System.DateTime)"/> take effect immediately.
+            </summary>
+        </member>
+    </members>
+</doc>

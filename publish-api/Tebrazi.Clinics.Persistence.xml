@@ -1,0 +1,138 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Clinics.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Clinics.Persistence.ClinicsDbContext">
+             <summary>
+             The Clinics module's context. It maps only clinic-owned tables: <c>clinics</c>,
+             <c>clinic_staff</c>, <c>staff_pins</c>, <c>staff_invitations</c>.
+            
+             It deliberately does NOT map <c>users</c>, <c>physician_profiles</c> or
+             <c>organization_members</c>, even though clinic rows carry foreign keys to all three. Mapping
+             another module's table here would put one entity in two EF models — the exact leak that made
+             KACCC's module boundaries fictional. Those are reached through IIdentityDirectory.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.ClinicsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Clinics.Persistence.ClinicsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+             <summary>
+             The Clinics module's context. It maps only clinic-owned tables: <c>clinics</c>,
+             <c>clinic_staff</c>, <c>staff_pins</c>, <c>staff_invitations</c>.
+            
+             It deliberately does NOT map <c>users</c>, <c>physician_profiles</c> or
+             <c>organization_members</c>, even though clinic rows carry foreign keys to all three. Mapping
+             another module's table here would put one entity in two EF models — the exact leak that made
+             KACCC's module boundaries fictional. Those are reached through IIdentityDirectory.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Persistence.Migrations.InitialClinics">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.InitialClinics.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.InitialClinics.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.InitialClinics.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Clinics.Persistence.Migrations.AddClinicPatients">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.AddClinicPatients.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.AddClinicPatients.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.AddClinicPatients.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Clinics.Persistence.Migrations.WidenClinicPatientFreeTextColumns">
+             <summary>
+             Widens the free-text columns POST /api/connections/clinic-patients writes, so a value Node
+             stores in an unbounded Postgres `text` (schema.prisma:575-581) is not a truncation error —
+             and therefore a 500 — here. See ClinicPatientConfiguration for the full reasoning.
+            
+             The two indexes over `name` and `phone` are dropped and recreated by hand around the
+             ALTERs. EF scaffolds neither, and SQL Server refuses ALTER COLUMN on a key column of a
+             live index in enough cases (error 5074) that relying on the widening being permitted is
+             not worth the failed deployment. Dropping them changes nothing in the model, so
+             `migrations has-pending-model-changes` stays clean.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.WidenClinicPatientFreeTextColumns.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.WidenClinicPatientFreeTextColumns.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Migrations.WidenClinicPatientFreeTextColumns.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Clinics.Persistence.Services.ClinicDirectory">
+            <summary>
+            Clinics' implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory"/> and
+            <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IClinicWorkingHoursWriter"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Services.ClinicDirectory.#ctor(Tebrazi.Clinics.Persistence.ClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext)">
+            <summary>
+            Clinics' implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory"/> and
+            <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IClinicWorkingHoursWriter"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Services.ClinicDirectory.IsOwningPhysicianAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Ownership, not membership — see the port's note on IClinicAccessEvaluator.</summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Services.ClinicDirectory.SetWorkingHoursAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Tracked read, then commit. Returns false rather than throwing when the clinic is gone, so
+            the caller can answer its own 404 instead of turning a missing row into a 500.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory">
+             <summary>
+             Clinics' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory"/> port.
+            
+             It lives in Persistence, next to <c>IdentityDirectory</c>'s equivalent, because it projects
+             straight out of the context: mapping in SQL rather than materialising entities keeps a
+             hundred-row visit list to the eleven columns the summary actually needs.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory.#ctor(Tebrazi.Clinics.Persistence.ClinicsDbContext,Tebrazi.Clinics.Application.Abstractions.Persistence.IClinicsDbContext)">
+             <summary>
+             Clinics' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory"/> port.
+            
+             It lives in Persistence, next to <c>IdentityDirectory</c>'s equivalent, because it projects
+             straight out of the context: mapping in SQL rather than materialising entities keeps a
+             hundred-row visit list to the eleven columns the summary actually needs.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory.Filter(System.Linq.IQueryable{Tebrazi.Clinics.Domain.Entities.ClinicPatient},System.String,Tebrazi.SharedKernel.Abstractions.Directory.ChartQuery)">
+            <summary>
+            The shared predicate, so the list and the count can never disagree about who is in a
+            segment — in Node they are two copy-pasted blocks (crm.js:103-127 and :159-183) and a
+            segment's stored <c>patientCount</c> is only ever as honest as their agreement.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory.ToRecord(Tebrazi.Clinics.Domain.Entities.ClinicPatient)">
+            <summary>The in-memory twin of <see cref="F:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory.RecordProjection"/>, for a just-created row.</summary>
+        </member>
+        <member name="F:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory.RecordProjection">
+            <summary>
+            Every scalar, for the three Connections routes whose responses spread the whole Prisma row.
+            The audit columns this table carries and Prisma's does not (<c>created_by</c>,
+            <c>updated_by</c>) are deliberately absent.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Clinics.Persistence.Services.ClinicPatientDirectory.Projection">
+            <summary>
+            Shared by both reads so the two can never drift. Gender is stringified here because the
+            enum is stored and serialized as its name everywhere else.
+            </summary>
+        </member>
+    </members>
+</doc>

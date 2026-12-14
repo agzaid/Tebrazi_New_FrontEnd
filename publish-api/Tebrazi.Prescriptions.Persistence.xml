@@ -1,0 +1,122 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Prescriptions.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Prescriptions.Persistence.Migrations.InitialPrescriptions">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Migrations.InitialPrescriptions.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Migrations.InitialPrescriptions.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Migrations.InitialPrescriptions.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Prescriptions.Persistence.Migrations.AddInteractionAlerts">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Migrations.AddInteractionAlerts.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Migrations.AddInteractionAlerts.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Migrations.AddInteractionAlerts.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Prescriptions.Persistence.PrescriptionsDbContext">
+            <summary>
+            The Prescriptions module's context: <c>prescriptions</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.PrescriptionsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Prescriptions.Persistence.PrescriptionsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The Prescriptions module's context: <c>prescriptions</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Prescriptions.Persistence.Services.PrescriptionDirectory">
+             <summary>
+             Prescriptions' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPrescriptionDirectory"/> port.
+            
+             No method here filters soft-deleted rows. That is deliberate: <c>prescriptions: true</c> and
+             <c>_count</c> in the Node visit routes carry no <c>where</c>, so deleted prescriptions are
+             both counted and returned, with their <c>deletedAt</c> visible to the client.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Services.PrescriptionDirectory.#ctor(Tebrazi.Prescriptions.Persistence.PrescriptionsDbContext)">
+             <summary>
+             Prescriptions' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPrescriptionDirectory"/> port.
+            
+             No method here filters soft-deleted rows. That is deliberate: <c>prescriptions: true</c> and
+             <c>_count</c> in the Node visit routes carry no <c>where</c>, so deleted prescriptions are
+             both counted and returned, with their <c>deletedAt</c> visible to the client.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Services.PrescriptionDirectory.ListByVisitIdsAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Collections.Generic.IReadOnlyCollection{System.String},System.Int32,System.Threading.CancellationToken)">
+             <summary>
+             The patient-facing read behind three Node queries that all share one shape:
+             <c>where: { visit: { patientUserId }, status: { in: [...] } }, orderBy: { createdAt:
+             'desc' }</c> — patients.js:561-576 (/medications/reconciled, no <c>take</c>),
+             patients.js:739-748 (/dashboard, take 10) and patients.js:1008-1013 (/health-summary,
+             take 20, and the only one of the three that also accepts SIGNED).
+            
+             The relation filter cannot be expressed here. <c>prescriptions</c> has no patient column
+             and this context does not own <c>visits</c>, so <c>visit: { patientUserId }</c> becomes
+             an id set the caller resolved through <c>IVisitDirectory.ListVisitIdsForPatientAsync</c>.
+            
+             <b>An empty id set therefore returns nothing.</b> It means "this patient has no visits",
+             and dropping the predicate instead — the obvious way to write this — would return every
+             prescription in the table to a patient who has never been seen.
+            
+             No <c>deletedAt</c> clause: none of the three Node queries has one.
+            
+             <c>VisitDate</c> and <c>VisitChiefComplaint</c> are projected as null for the same reason
+             the relation filter is a parameter — the visit is not in this context. <c>VisitId</c> is
+             on the row so the caller can fill both from <c>IVisitDirectory.GetManyAsync</c>.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Services.PrescriptionDirectory.ParseStatuses(System.Collections.Generic.IReadOnlyCollection{System.String})">
+            <summary>
+            Turns the port's status STRINGS into <see cref="T:Tebrazi.Prescriptions.Domain.Entities.PrescriptionStatus"/> values the provider
+            can compare against the string-converted column. Case-sensitive — the names come from
+            Prisma's uppercase enum — with unknown names dropped and duplicates collapsed.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Stores.PrescriptionStore.ListForInteractionCheckAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Collections.Generic.IReadOnlyCollection{Tebrazi.Prescriptions.Domain.Entities.PrescriptionStatus},System.Threading.CancellationToken)">
+            <summary>
+            The cross-prescription sweep for check-interactions. Ordered by <c>created_at</c> ASC
+            because Node's findMany at prescriptions.js:768-774 carries NO orderBy — Postgres returns
+            physical order, which for this append-only table is insertion order, and the order is
+            observable in the response's <c>drugsChecked</c>. No deletedAt filter: the Node query has
+            none (audit-1 confirms it), so a soft-deleted prescription still contributes its drugs.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Stores.PrescriptionStore.CountByStatusAsync(System.String,System.Threading.CancellationToken)">
+            <summary>One GROUP BY in the database, not a set of counts issued per status.</summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Stores.PrescriptionStore.MarkModified(Tebrazi.Prescriptions.Domain.Entities.Prescription)">
+            <summary>
+            Marks the entity Modified so SaveChanges emits an UPDATE with no property change, which is
+            what stamps <c>updated_at</c>. Reproduces Prisma's <c>@updatedAt</c> firing for
+            <c>prisma.update({ data: {} })</c> when PUT /api/prescriptions/{id} receives an empty body
+            (prescriptions.js:264-269).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Prescriptions.Persistence.Stores.InteractionAlertStore.ListForPhysicianAsync(System.String,System.Int32,System.Threading.CancellationToken)">
+             <summary>
+             The physician's alert history, newest first, for GET /api/prescriptions/interaction-history
+             (prescriptions.js:176-180). Filters on physician_id alone: the route short-circuits with
+             200 [] for any caller without a physician profile, so patient-authored rows are never read
+             back by this endpoint.
+            
+             A negative <paramref name="take"/> is Prisma reverse-take, not an error — the LAST |take|
+             rows of the checkedAt-desc ordering, i.e. the oldest alerts, still presented newest-first.
+             Reproduced by flipping the sort, taking, then reversing.
+             </summary>
+        </member>
+    </members>
+</doc>

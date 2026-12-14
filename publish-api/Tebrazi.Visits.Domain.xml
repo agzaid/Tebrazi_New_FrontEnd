@@ -1,0 +1,164 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Visits.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Visits.Domain.Entities.Investigation">
+             <summary>
+             Port of the Prisma <c>Investigation</c> model (table <c>investigations</c>) — a lab or imaging
+             order placed during a visit, and its result once one comes back.
+            
+             It lives in the Visits module rather than in one of its own because it is only ever reached
+             through <c>/api/visits/{visitId}/investigations</c>: there is no route that reads an
+             investigation without its visit.
+            
+             <c>RequestedAt</c> is the Prisma field, and it is what the client reads — it is NOT the same
+             as the inherited <c>CreatedAt</c> audit stamp, which the API never returns.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Investigation.Type">
+            <summary>Free text in the Node schema: "LAB", "IMAGING", "PATHOLOGY", ... not an enum.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Investigation.Update(System.String,System.String,System.String,System.Nullable{Tebrazi.Visits.Domain.Entities.InvestigationStatus},System.String,System.String)">
+             <summary>
+             Partial update: null leaves a field alone.
+            
+             The <c>CompletedAt</c> handling copies visits.js:1182-1184 exactly, and it is asymmetric
+             in two ways worth stating:
+             <list type="bullet">
+             <item>Moving to COMPLETED stamps the time UNCONDITIONALLY, so re-completing an order
+             moves the timestamp forward. It is not a stamp-once field.</item>
+             <item>Moving AWAY from COMPLETED does NOT clear it. A re-opened order keeps the date it
+             was previously completed on, which looks like a bug and is the contract.</item>
+             </list>
+            
+             To clear <see cref="P:Tebrazi.Visits.Domain.Entities.Investigation.ResultNotes"/>, call <see cref="M:Tebrazi.Visits.Domain.Entities.Investigation.ClearResultNotes"/> — passing null
+             here means "not supplied", whereas the Node route writes an explicit null through.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Investigation.ClearResultNotes">
+            <summary>
+            Writes a null <see cref="P:Tebrazi.Visits.Domain.Entities.Investigation.ResultNotes"/>. The Node route applies
+            <c>if (resultNotes !== undefined)</c>, so a body carrying an explicit
+            <c>"resultNotes": null</c> CLEARS the stored value — a case <see cref="M:Tebrazi.Visits.Domain.Entities.Investigation.Update(System.String,System.String,System.String,System.Nullable{Tebrazi.Visits.Domain.Entities.InvestigationStatus},System.String,System.String)"/>'s
+            null-means-unchanged convention cannot express.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Domain.Entities.Visit">
+             <summary>
+             Port of the Prisma <c>Visit</c> model (table <c>visits</c>) — one clinical encounter and its
+             SOAP note. This is the root of the clinical record: prescriptions and investigations hang
+             off it, and the Prescriptions module reaches back by <c>visit_id</c>.
+            
+             Three ids describe who the visit is for, and they are not interchangeable:
+             <list type="bullet">
+             <item><c>PatientUserId</c> — the Tebrazi account, always set.</item>
+             <item><c>SubprofileId</c> — a dependant on that account, when the visit is for one.</item>
+             <item><c>ClinicPatientId</c> — the physician-owned chart, for a walk-in with no account.</item>
+             </list>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.Diagnosis">
+            <summary>
+            Free-text diagnoses. A primitive collection, so it lands in one JSON column and still
+            translates <c>Contains</c> to SQL — the analytics endpoints will need that.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.DiagnosisCodes">
+            <summary>Opaque JSON array: <c>[{ code, description }]</c>. Nothing server-side reads into it.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.SharedSections">
+            <summary>
+            Opaque JSON array naming the SOAP sections the patient may see, e.g.
+            <c>["subjective","assessment","plan"]</c>. NULL means every section is shared — absent
+            and empty are therefore NOT the same, and the null must survive the round trip.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.PatientDismissedAt">
+            <summary>
+            Set when the patient hides the visit from their own inbox. It is a patient-side soft
+            delete only: the physician's copy of the record is untouched.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.SpecialtyData">
+            <summary>Opaque JSON of specialty-specific exam fields (ophthalmology IOP, cardiology EF%, ...).</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.DeletedAt">
+            <summary>Soft delete. Null means active; the query filter on the context enforces it.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Domain.Entities.Visit.Investigations">
+            <summary>
+            Orders placed during this visit. A real navigation, because investigations live in this
+            same module and context — the only collection on the aggregate, which keeps the
+            cartesian-explosion guard in <c>ApplyGlobalSettings</c> satisfied when it is included.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.Update(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IEnumerable{System.String},System.String,System.Nullable{System.DateTime},System.String,System.String,System.String,System.Nullable{System.DateTime},System.Nullable{Tebrazi.Visits.Domain.Entities.VisitStatus})">
+            <summary>
+            Partial update: null leaves a field alone. That is the Node PUT semantics — it spreads
+            only the keys present in the body — so passing null must NOT blank a stored value.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.ApplySoap(System.String,System.String,System.String,System.String)">
+            <summary>Stores an AI-generated SOAP note over the draft.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.SetSharedSections(System.String)">
+             <summary>
+             Replaces the shared-section whitelist outright, NULL included.
+            
+             <see cref="M:Tebrazi.Visits.Domain.Entities.Visit.Update(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IEnumerable{System.String},System.String,System.Nullable{System.DateTime},System.String,System.String,System.String,System.Nullable{System.DateTime},System.Nullable{Tebrazi.Visits.Domain.Entities.VisitStatus})"/> cannot do this: there, null means "not supplied" and leaves the
+             stored value alone. <c>PUT /api/visits/{id}/complete</c> writes
+             <c>sharedSections: sectionsToStore</c> unconditionally (visits.js:511-515), so when the
+             filter collapses to null it CLEARS a previously stored whitelist — and null means share
+             everything. Re-completing a visit with an empty selection therefore publishes the whole
+             note, and going through <see cref="M:Tebrazi.Visits.Domain.Entities.Visit.Update(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IEnumerable{System.String},System.String,System.Nullable{System.DateTime},System.String,System.String,System.String,System.Nullable{System.DateTime},System.Nullable{Tebrazi.Visits.Domain.Entities.VisitStatus})"/> would silently keep the old restriction
+             instead.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.Complete(System.Nullable{System.DateTime})">
+             <summary>
+             Signs the visit off.
+            
+             <c>CompletedAt</c> is OVERWRITTEN, not stamped once: <c>PUT /api/visits/{id}/complete</c>
+             has no idempotency guard and writes <c>completedAt: new Date()</c> on every call
+             (visits.js:513), then echoes the fresh value back. A stamp-once <c>??=</c> would return
+             the first completion's instant where Node returns the latest.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.SetPatientFeedback(System.String)">
+             <summary>
+             The patient's post-visit note.
+            
+             Clearing it nulls the timestamp too: <c>PATCH /api/visits/{id}/patient-note</c> writes
+             <c>patientFeedbackAt: note ? new Date() : null</c>, so an emptied note leaves no
+             "written at" behind. Always stamping would keep a timestamp for feedback that no longer
+             exists.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.DismissForPatient">
+             <summary>
+             Hides the visit from the patient's inbox, leaving the physician's record intact.
+            
+             Overwrites the timestamp on a repeat dismiss, matching the Node update — a stamp-once
+             <c>??=</c> would keep the first instant.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.Archive">
+             <summary>
+             What <c>DELETE /api/visits/{id}</c> actually does. It moves the status to ARCHIVED and
+             does NOT write <see cref="P:Tebrazi.Visits.Domain.Entities.Visit.DeletedAt"/> — the physician stops seeing the visit in their
+             list, and the patient deliberately keeps access to the archived record.
+            
+             Use this, not <see cref="M:Tebrazi.Visits.Domain.Entities.Visit.SoftDelete"/>, for the delete endpoint.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Domain.Entities.Visit.SoftDelete">
+            <summary>
+            Writes <see cref="P:Tebrazi.Visits.Domain.Entities.Visit.DeletedAt"/>. Nothing in <c>visits.js</c> calls the equivalent — the
+            column exists and is read by the GET /api/visits list, but only an administrative path
+            outside this module would ever set it. Kept for that, and for parity with the schema.
+            </summary>
+        </member>
+    </members>
+</doc>

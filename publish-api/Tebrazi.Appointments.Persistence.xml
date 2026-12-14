@@ -1,0 +1,141 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Appointments.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Appointments.Persistence.AppointmentsDbContext">
+            <summary>
+            The Appointments module's context: <c>appointments</c> and <c>time_slots</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.AppointmentsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Appointments.Persistence.AppointmentsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The Appointments module's context: <c>appointments</c> and <c>time_slots</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Appointments.Persistence.Migrations.InitialAppointments">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Migrations.InitialAppointments.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Migrations.InitialAppointments.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Migrations.InitialAppointments.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Appointments.Persistence.Services.AppointmentClinicPatientWriter">
+            <summary>
+            Appointments' implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentClinicPatientWriter"/> — the only write
+            another module may make to <c>appointments</c>, and only for
+            <c>DELETE /api/connections/clinic-patients/{id}</c> (connections.js:879).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Services.AppointmentClinicPatientWriter.#ctor(Tebrazi.Appointments.Persistence.AppointmentsDbContext)">
+            <summary>
+            Appointments' implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentClinicPatientWriter"/> — the only write
+            another module may make to <c>appointments</c>, and only for
+            <c>DELETE /api/connections/clinic-patients/{id}</c> (connections.js:879).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Appointments.Persistence.Services.AppointmentDirectory">
+            <summary>Appointments' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentDirectory"/> port.</summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Services.AppointmentDirectory.#ctor(Tebrazi.Appointments.Persistence.AppointmentsDbContext)">
+            <summary>Appointments' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentDirectory"/> port.</summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Services.AppointmentDirectory.GetAppointmentAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            No soft-delete filter: appointments.js never applies one, and the Visits handler that
+            calls this reads the appointment by id exactly as the Node route does.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Services.AppointmentDirectory.ListUpcomingForPatientAsync(System.String,System.Int32,System.Threading.CancellationToken)">
+             <summary>
+             The dashboard's upcoming-appointments query — patients.js:768-792, as FIXED.
+            
+             Three things that block are worth stating, because the Node original got all three wrong
+             and a <c>.catch(() =&gt; [])</c> hid it:
+             <list type="bullet">
+             <item>The column is <c>appointmentDate</c>, not <c>date</c>. It is both the filter and
+             the sort key.</item>
+             <item>The pending status is <c>PENDING</c>. <c>SCHEDULED</c> is not a member of
+             <see cref="T:Tebrazi.Appointments.Domain.Entities.AppointmentStatus"/> and never was.</item>
+             <item>The order is ASCENDING — the soonest appointment first — unlike the visit reads
+             either side of it, which run newest-first.</item>
+             </list>
+            
+             <c>DateTime.UtcNow</c> is read once into a local so the boundary is a parameter rather
+             than something the provider has to translate, and so every row on the page is compared
+             against the same instant.
+            
+             No soft-delete predicate and no query filter to inherit one from: the string
+             <c>deletedAt</c> does not occur anywhere in appointments.js.
+            
+             <c>ClinicName</c> is projected as null — there is no <c>clinics</c> table in this
+             context — and <c>ClinicId</c> is on the row so the caller can resolve it through
+             <c>IClinicDirectory</c>.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Services.AppointmentDirectory.ListTodayForClinicPhysicianAsync(System.String,System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>
+            Today's PENDING/CONFIRMED appointments for one clinic + physician profile
+            (waitingRoom.js:232-243): filtered on clinicId + physicianId + the caller's window +
+            the two pending statuses, ordered by the "HH:mm" startTime string ASCENDING — a lexical
+            sort in both backends.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Appointments.Persistence.Stores.AppointmentStore">
+            <summary>
+            No method here filters <c>DeletedAt</c>. appointments.js never does — it does not even
+            import the soft-delete helper — so a filter would hide rows the Node backend returns.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Stores.AppointmentStore.#ctor(Tebrazi.Appointments.Persistence.AppointmentsDbContext)">
+            <summary>
+            No method here filters <c>DeletedAt</c>. appointments.js never does — it does not even
+            import the soft-delete helper — so a filter would hide rows the Node backend returns.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Appointments.Persistence.Stores.AppointmentStore.SlotHolding">
+            <summary>
+            The statuses that hold a slot. COMPLETED is deliberately absent: appointments.js:314 and
+            :456 both use <c>['PENDING','CONFIRMED']</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Stores.AppointmentStore.ListAsync(Tebrazi.Appointments.Application.Abstractions.Persistence.AppointmentFilter,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            <c>take: 200</c> with no total and no second sort key, matching appointments.js:400-401.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Stores.AppointmentStore.HasBookingAtAsync(System.String,System.DateTime,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Exact start-time equality, physician-wide. See the port's note — this is NOT an overlap
+            test and is NOT clinic-scoped.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Stores.AppointmentStore.WithinDay(System.Linq.IQueryable{Tebrazi.Appointments.Domain.Entities.Appointment},System.DateTime)">
+            <summary>
+            Matches a whole calendar day rather than an exact timestamp. A stored appointment_date
+            carrying a time component would never equal midnight, so equality would silently return
+            nothing.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Stores.TimeSlotStore.ListAllAsync(System.String,System.String,System.Nullable{System.Int32},System.Threading.CancellationToken)">
+            <summary>
+            Tracked, and with no IsActive filter — the caller is about to delete these rows, and the
+            Node <c>deleteMany</c> takes deactivated ones with it.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Appointments.Persistence.Stores.TimeSlotStore.DeleteAllAsync(System.String,System.String,System.Nullable{System.Int32},System.Threading.CancellationToken)">
+            <summary>
+            <c>ExecuteDeleteAsync</c>, not load-then-<c>RemoveRange</c>: it issues one DELETE that is
+            committed the moment it returns, independently of the next <c>SaveChangesAsync</c>. That is
+            what makes the routes' destructive-then-fail behaviour reproducible — see the port's note
+            on the interface.
+            </summary>
+        </member>
+    </members>
+</doc>

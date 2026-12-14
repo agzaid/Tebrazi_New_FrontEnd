@@ -41,6 +41,9 @@ function memberOf(item) {
     return name || null;
 }
 
+const normalizeName = (name = '') => name.replace(/\bdr\.?\s+/gi, '').trim().toLowerCase();
+
+
 const TimelinePage = () => {
     const { t } = useTranslation();
     const navigate = useNavigate();
@@ -52,6 +55,11 @@ const TimelinePage = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [dateRange, setDateRange] = useState('all');
     const [memberFilter, setMemberFilter] = useState('ALL');
+    const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
+    // Reference data for the two filters: every family member (not only those that already have
+    // an event) and every doctor the patient knows, with their specialty.
+    const [allMembers, setAllMembers] = useState([]);
+    const [doctors, setDoctors] = useState([]);
 
     const fetchTimeline = useCallback(async () => {
         setLoading(true);
@@ -67,6 +75,32 @@ const TimelinePage = () => {
     }, [t]);
 
     useEffect(() => { fetchTimeline(); }, [fetchTimeline]);
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.allSettled([
+            patientApi.get('/family'),
+            patientApi.get('/care-team', { params: { status: 'ACCEPTED' } }),
+            patientApi.get('/external-doctors'),
+        ]).then(([fam, team, ext]) => {
+            if (cancelled) return;
+            if (fam.status === 'fulfilled') {
+                setAllMembers((fam.value.data || []).filter(m => m.relation !== 'SELF' && m.name).map(m => m.name));
+            }
+            const known = [];
+            if (team.status === 'fulfilled') {
+                (team.value.data || []).forEach(c => known.push({
+                    name: c.physicianUser?.displayName,
+                    specialty: c.physicianUser?.physicianProfile?.specialty,
+                }));
+            }
+            if (ext.status === 'fulfilled') {
+                (ext.value.data || []).forEach(d => known.push({ name: d.name, specialty: d.specialty }));
+            }
+            setDoctors(known.filter(d => d.name && d.specialty).map(d => ({ key: normalizeName(d.name), specialty: d.specialty.trim() })));
+        });
+        return () => { cancelled = true; };
+    }, []);
 
     const handleExport = async () => {
         setExporting(true);
@@ -94,15 +128,28 @@ const TimelinePage = () => {
         else navigate('/health-vault');
     };
 
-    // `meta.subprofile` is the dependant's display name, or absent for the account holder.
     const familyMembers = useMemo(() => {
-        const names = new Set();
+        const names = new Set(allMembers);
         timeline.forEach(item => {
             const name = memberOf(item);
             if (name) names.add(name);
         });
         return Array.from(names);
-    }, [timeline]);
+    }, [timeline, allMembers]);
+
+    // The timeline rows carry the doctor only as free text, so the specialty is resolved by
+    // finding a known doctor's name in that text.
+    const specialtyOf = useCallback((item) => {
+        if (item.meta?.specialty) return item.meta.specialty;
+        const text = normalizeName([item.title, item.subtitle, item.meta?.prescribedBy, item.meta?.doctorName].filter(Boolean).join(' | '));
+        return doctors.find(d => text.includes(d.key))?.specialty || null;
+    }, [doctors]);
+
+    const specialties = useMemo(() => {
+        const set = new Set();
+        timeline.forEach(item => { const s = specialtyOf(item); if (s) set.add(s); });
+        return Array.from(set).sort();
+    }, [timeline, specialtyOf]);
 
     const stats = useMemo(() => {
         const counts = {};
@@ -136,8 +183,10 @@ const TimelinePage = () => {
         if (memberFilter === 'SELF') items = items.filter(i => !memberOf(i));
         else if (memberFilter !== 'ALL') items = items.filter(i => memberOf(i) === memberFilter);
 
+        if (specialtyFilter !== 'ALL') items = items.filter(i => specialtyOf(i) === specialtyFilter);
+
         return items;
-    }, [timeline, typeFilter, searchQuery, dateRange, memberFilter]);
+    }, [timeline, typeFilter, searchQuery, dateRange, memberFilter, specialtyFilter, specialtyOf]);
 
     const grouped = useMemo(() => {
         const groups = {};
@@ -157,11 +206,11 @@ const TimelinePage = () => {
         return groups;
     }, [filtered, t]);
 
-    const clearFilters = () => { setTypeFilter('ALL'); setSearchQuery(''); setDateRange('all'); setMemberFilter('ALL'); };
+    const clearFilters = () => { setTypeFilter('ALL'); setSearchQuery(''); setDateRange('all'); setMemberFilter('ALL'); setSpecialtyFilter('ALL'); };
 
     if (loading) return <LoadingSpinner message={t('timeline.loading', 'Loading timeline...')} />;
 
-    const hasActiveFilters = Boolean(searchQuery) || dateRange !== 'all' || memberFilter !== 'ALL' || typeFilter !== 'ALL';
+    const hasActiveFilters = Boolean(searchQuery) || dateRange !== 'all' || memberFilter !== 'ALL' || specialtyFilter !== 'ALL' || typeFilter !== 'ALL';
     let lastYear = null;
 
     return (
@@ -284,6 +333,22 @@ const TimelinePage = () => {
                             <option value="ALL">{t('timeline.allMembers', 'All Members')}</option>
                             <option value="SELF">{t('timeline.selfOnly', 'Self Only')}</option>
                             {familyMembers.map(name => <option key={name} value={name}>{name}</option>)}
+                        </select>
+                    )}
+
+                    {specialties.length > 0 && (
+                        <select
+                            value={specialtyFilter}
+                            onChange={e => setSpecialtyFilter(e.target.value)}
+                            style={{
+                                padding: '7px 12px', borderRadius: '8px', fontSize: '0.78rem',
+                                border: '1px solid var(--border)', background: 'var(--bg-surface)',
+                                color: specialtyFilter !== 'ALL' ? '#3b82f6' : 'var(--text-muted)',
+                                cursor: 'pointer', fontWeight: 600
+                            }}
+                        >
+                            <option value="ALL">{t('timeline.allSpecialties', 'All Specialties')}</option>
+                            {specialties.map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                     )}
 

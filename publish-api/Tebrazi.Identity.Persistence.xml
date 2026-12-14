@@ -1,0 +1,136 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Identity.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Identity.Persistence.Configurations.UserConfiguration">
+             <summary>
+             Maps <see cref="T:Tebrazi.Identity.Domain.Entities.User"/> to the <c>users</c> table. Table and column names are the Prisma
+             <c>@@map</c>/<c>@map</c> names so a later data migration out of Postgres is a straight copy.
+            
+             Every index declared here is created by an EF migration. Unlike the KACCC codebase — where
+             indexes were declared in EF, never migrated, and therefore did not exist — these are real.
+             That matters most for the unique ones: EF does not enforce uniqueness client-side, so a
+             unique index that exists only in the model protects nothing.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.DependencyInjection.IdentityPersistenceModule.AddIdentityPersistence(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration,System.Boolean)">
+             <summary>
+             Registers the Identity context and its stores.
+            
+             Note this is the ONLY registration of <see cref="T:Tebrazi.Identity.Persistence.IdentityDbContext"/> in the solution and
+             it routes through <see cref="M:Tebrazi.Infrastructure.Shared.Persistence.DbContextOptionsExtensions.ApplyGlobalSettings(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder,System.String,System.String,System.Boolean)"/>. Adding a
+             second registration elsewhere with a bare <c>UseSqlServer</c> would quietly strip
+             retry-on-failure in whichever host called it.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.IdentityDbContext">
+            <summary>
+            The Identity module's context. Internal to the module — nothing outside injects this type,
+            or <see cref="T:Tebrazi.Identity.Application.Abstractions.Persistence.IIdentityDbContext"/> either; other modules go through published service ports.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.IdentityDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Identity.Persistence.IdentityDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The Identity module's context. Internal to the module — nothing outside injects this type,
+            or <see cref="T:Tebrazi.Identity.Application.Abstractions.Persistence.IIdentityDbContext"/> either; other modules go through published service ports.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.Migrations.InitialIdentity">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Migrations.InitialIdentity.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Migrations.InitialIdentity.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Migrations.InitialIdentity.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.Migrations.RemovePatientProfile">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Migrations.RemovePatientProfile.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Migrations.RemovePatientProfile.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Migrations.RemovePatientProfile.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.Services.IdentityDirectory">
+            <summary>
+            Identity's implementation of the cross-module read port. This is the ONLY way another module
+            reaches identity data, and every method here is non-tracking and read-only.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Services.IdentityDirectory.#ctor(Tebrazi.Identity.Persistence.IdentityDbContext)">
+            <summary>
+            Identity's implementation of the cross-module read port. This is the ONLY way another module
+            reaches identity data, and every method here is non-tracking and read-only.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.Services.OrganizationProvisioner">
+            <summary>
+            Identity's implementation of the organization ports. These are the only writes another module
+            can make to identity data, and each one commits on its own.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Services.OrganizationProvisioner.#ctor(Tebrazi.Identity.Persistence.IdentityDbContext)">
+            <summary>
+            Identity's implementation of the organization ports. These are the only writes another module
+            can make to identity data, and each one commits on its own.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Services.OrganizationProvisioner.ReserveSlugAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Same slug loop as registration. The unique index on <c>organizations.slug</c> is the real
+            guarantee; this only avoids the common collision.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.Services.PatientAccountProvisioner">
+             <summary>
+             Identity's implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientAccountProvisioner"/> — the one write another
+             module may make to <c>users</c>, and only for
+             <c>POST /api/connections/create-patient</c> (connections.js:617-735).
+            
+             <para>It sits beside <see cref="T:Tebrazi.Identity.Persistence.Services.OrganizationProvisioner"/> for the same reason: cross-module
+             writes are few, narrow, and each commits on its own.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Services.PatientAccountProvisioner.#ctor(Tebrazi.Identity.Persistence.IdentityDbContext,Tebrazi.Identity.Application.Abstractions.IPasswordHasher)">
+             <summary>
+             Identity's implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientAccountProvisioner"/> — the one write another
+             module may make to <c>users</c>, and only for
+             <c>POST /api/connections/create-patient</c> (connections.js:617-735).
+            
+             <para>It sits beside <see cref="T:Tebrazi.Identity.Persistence.Services.OrganizationProvisioner"/> for the same reason: cross-module
+             writes are few, narrow, and each commits on its own.</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Identity.Persistence.Services.PatientAccountProvisioner.TemporaryPasswordBytes">
+            <summary>
+            <c>crypto.randomBytes(16).toString('hex')</c> (connections.js:659) — 16 bytes, so 32 hex
+            characters.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Persistence.Stores.UserWriteStore">
+            <summary>
+            Stages user-graph writes. Like every write store here it never calls SaveChanges — the
+            handler owns the transaction so a registration's five inserts commit together.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Stores.UserWriteStore.#ctor(Tebrazi.Identity.Persistence.IdentityDbContext)">
+            <summary>
+            Stages user-graph writes. Like every write store here it never calls SaveChanges — the
+            handler owns the transaction so a registration's five inserts commit together.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Persistence.Stores.TokenStore.GetLatestOtpAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>The most recent code for a phone and purpose; older ones are ignored, not deleted.</summary>
+        </member>
+    </members>
+</doc>

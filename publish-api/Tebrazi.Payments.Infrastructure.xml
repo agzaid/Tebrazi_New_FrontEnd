@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Payments.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Payments.Infrastructure.Services.PaymentWriter">
+             <summary>
+             The REAL <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/>, replacing the placeholder registration in
+             <c>AddInfrastructureShared</c> — this module's registration runs later, so this one wins.
+            
+             <para>The check-in auto-payment (appointments.js:1092-1105): a bare
+             <c>findFirst({ where: { appointmentId } })</c> duplicate probe — no status filter, so a
+             REFUNDED payment still suppresses a new one — then the create with the caller-resolved fee,
+             "EGP"/"CASH"/"PENDING". Commit through the Payments unit of work.</para>
+            
+             <para><b>Never throws</b>: null means nothing was created, whether by the duplicate guard or
+             a failed write, and the check-in response is a valid 200 with <c>"payment": null</c> in
+             every one of those cases. The caller cannot distinguish them and must not try.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Infrastructure.Services.PaymentWriter.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentsDbContext,Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Infrastructure.Services.PaymentWriter})">
+             <summary>
+             The REAL <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/>, replacing the placeholder registration in
+             <c>AddInfrastructureShared</c> — this module's registration runs later, so this one wins.
+            
+             <para>The check-in auto-payment (appointments.js:1092-1105): a bare
+             <c>findFirst({ where: { appointmentId } })</c> duplicate probe — no status filter, so a
+             REFUNDED payment still suppresses a new one — then the create with the caller-resolved fee,
+             "EGP"/"CASH"/"PENDING". Commit through the Payments unit of work.</para>
+            
+             <para><b>Never throws</b>: null means nothing was created, whether by the duplicate guard or
+             a failed write, and the check-in response is a valid 200 with <c>"payment": null</c> in
+             every one of those cases. The caller cannot distinguish them and must not try.</para>
+             </summary>
+        </member>
+    </members>
+</doc>

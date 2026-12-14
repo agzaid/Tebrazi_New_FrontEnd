@@ -3,8 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import {
-    Home, Heart, Bot, Clock, FolderOpen, Shield,
-    Stethoscope, Calendar, FileText, Pill,
+    Home, Heart, Bot, Clock, FolderOpen, Shield, Syringe,
+    Stethoscope, Calendar, FileText, Pill, AlarmClock,
     Users, Bell, Settings,
     HelpCircle, GraduationCap, X
 } from 'lucide-react';
@@ -30,6 +30,7 @@ const PatientSidebar = ({ isOpen, onClose }) => {
         { id: 'health-timeline', label: t('nav.healthTimeline', 'Health Timeline'), path: '/health-timeline', icon: Clock },
         { id: 'health-vault', label: t('nav.healthVault', 'Health Vault'), path: '/health-vault', icon: FolderOpen },
         { id: 'womens-health', label: t('nav.womensHealth', "Women's Health"), path: '/womens-health', icon: Heart },
+        { id: 'child-vaccines', label: t('nav.childVaccines', 'Child Vaccines'), path: '/child-vaccines', icon: Syringe },
         { id: 'health-alerts', label: t('nav.healthAlerts', 'Health Alerts'), path: '/health-alerts', icon: Shield },
 
         { type: 'section', label: t('nav.care', 'My Care') },
@@ -37,6 +38,7 @@ const PatientSidebar = ({ isOpen, onClose }) => {
         { id: 'appointments', label: t('nav.appointments', 'Appointments'), path: '/appointments', icon: Calendar },
         { id: 'visit-inbox', label: t('nav.visitHistory', 'My Visits'), path: '/visit-inbox', match: ['/visit-inbox', '/visits'], icon: FileText },
         { id: 'prescriptions', label: t('nav.prescriptions', 'Prescriptions'), path: '/prescriptions', icon: Pill },
+        { id: 'pill-organizer', label: t('nav.pillOrganizer', 'Pill Organiser'), path: '/pill-organizer', icon: AlarmClock },
 
         { type: 'section', label: t('nav.family', 'Family') },
         { id: 'family', label: t('nav.family', 'Family'), path: '/family', icon: Users },

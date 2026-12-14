@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientJourney.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientJourney.Infrastructure.DependencyInjection.PatientJourneyModule">
+             <summary>
+             Wires the patient area.
+            
+             <para>MUST be registered AFTER <c>AddInfrastructureShared()</c>: it supersedes the
+             <c>IMedicationReminderScheduler</c> placeholder by last-registration-wins, which is what
+             turns "schedule my doses" from a 501 into real reminder rows.</para>
+             </summary>
+        </member>
+    </members>
+</doc>

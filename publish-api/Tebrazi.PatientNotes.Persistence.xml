@@ -1,0 +1,74 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientNotes.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientNotes.Persistence.Migrations.InitialPatientNotes">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Migrations.InitialPatientNotes.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Migrations.InitialPatientNotes.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Migrations.InitialPatientNotes.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Persistence.PatientNotesDbContext">
+            <summary>
+            The PatientNotes module's own context. Two tables, no relationships to other modules'
+            schemas: <c>clinic_patient_id</c> is a bare string column here (Prisma's
+            <c>clinicPatient</c> relation is never included by these routes, and the intake-note path
+            writes it null), so there is no FK to the Connections module's <c>clinic_patients</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.PatientNotesDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.PatientNotes.Persistence.PatientNotesDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The PatientNotes module's own context. Two tables, no relationships to other modules'
+            schemas: <c>clinic_patient_id</c> is a bare string column here (Prisma's
+            <c>clinicPatient</c> relation is never included by these routes, and the intake-note path
+            writes it null), so there is no FK to the Connections module's <c>clinic_patients</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Persistence.Services.PatientTagDirectory">
+            <summary>
+            PatientNotes' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientTagDirectory"/> port. It
+            lives in Persistence next to the store because it projects a single column out of the
+            context — materialising tag entities to read one id each would be waste.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Services.PatientTagDirectory.#ctor(Tebrazi.PatientNotes.Persistence.PatientNotesDbContext)">
+            <summary>
+            PatientNotes' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientTagDirectory"/> port. It
+            lives in Persistence next to the store because it projects a single column out of the
+            context — materialising tag entities to read one id each would be waste.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Persistence.Stores.PatientNoteStore">
+            <summary>
+            Every list is <c>AsNoTracking</c> except where a tracked row is required for a write. The
+            intake-note prefix match is evaluated in memory on purpose — see
+            <see cref="M:Tebrazi.PatientNotes.Persistence.Stores.PatientNoteStore.GetFirstNoteWithContentPrefixAsync(System.String,System.String,System.String,System.Threading.CancellationToken)"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Stores.PatientNoteStore.#ctor(Tebrazi.PatientNotes.Persistence.PatientNotesDbContext)">
+            <summary>
+            Every list is <c>AsNoTracking</c> except where a tracked row is required for a write. The
+            intake-note prefix match is evaluated in memory on purpose — see
+            <see cref="M:Tebrazi.PatientNotes.Persistence.Stores.PatientNoteStore.GetFirstNoteWithContentPrefixAsync(System.String,System.String,System.String,System.Threading.CancellationToken)"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Stores.PatientNoteStore.AddTagWithSaveAsync(Tebrazi.PatientNotes.Domain.Entities.PatientTag,System.Threading.CancellationToken)">
+            <summary>
+            Adds the tag and saves, returning null instead of throwing when the unique index
+            (physician, patient, tag) rejects the second insert — SQL Server errors 2601/2627, which
+            is what Prisma's P2002 becomes here. Any OTHER failure rethrows for the route's 500.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Persistence.Stores.PatientNoteStore.DeleteTagsAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary><c>deleteMany ({ id, physicianUserId })</c> — one DELETE, no result read.</summary>
+        </member>
+    </members>
+</doc>

@@ -1,3 +1,4 @@
+import { compressImage } from '../../utils/compressImage';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -332,9 +333,13 @@ const CareTeamPage = () => {
         return () => document.removeEventListener('mousedown', onDown);
     }, [doctorPickerOpen]);
 
-    const handleVisitFileAdd = (e) => {
-        const files = Array.from(e.target.files || []);
-        if (files.length === 0) return;
+    const handleVisitFileAdd = async (e) => {
+        const picked = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (picked.length === 0) return;
+        // Shrink photos to WebP before they are previewed or uploaded: a raw camera shot is
+        // several MB, which made both the preview and the upload crawl.
+        const files = await Promise.all(picked.map(compressImage));
         setVisitFiles(prev => [...prev, ...files.map(f => ({
             id: `${Date.now()}-${f.name}-${Math.random()}`,
             file: f,
@@ -351,7 +356,6 @@ const CareTeamPage = () => {
                 documentType: files[0].type.startsWith('image/') ? 'IMAGING' : DEFAULT_VAULT_CATEGORY,
             }));
         }
-        e.target.value = '';
     };
 
     const handleSaveVisit = async () => {
@@ -359,22 +363,20 @@ const CareTeamPage = () => {
         setVisitSaving(true);
         const memberId = visitForm.subprofileId || null;
         try {
-            let uploaded = 0;
-            for (const vf of visitFiles) {
-                try {
-                    const fd = new FormData();
-                    fd.append('file', vf.file);
-                    fd.append('title', `${visitForm.doctorName} — ${vf.name}`);
-                    fd.append('category', visitForm.documentType);
-                    fd.append('description', `From visit on ${visitForm.date}${visitForm.reason ? ` · ${visitForm.reason}` : ''}`);
-                    fd.append('documentDate', visitForm.date);
-                    // The documents belong to whoever the visit was logged for — leaving them on
-                    // the account holder would split one visit across two people in the vault.
-                    if (memberId) fd.append('subprofileId', memberId);
-                    await patientApi.post('/vault/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-                    uploaded += 1;
-                } catch { /* one bad file must not lose the visit */ }
-            }
+            const results = await Promise.allSettled(visitFiles.map(vf => {
+                const fd = new FormData();
+                fd.append('file', vf.file);
+                fd.append('title', `${visitForm.doctorName} — ${vf.name}`);
+                fd.append('category', visitForm.documentType);
+                fd.append('description', `From visit on ${visitForm.date}${visitForm.reason ? ` · ${visitForm.reason}` : ''}`);
+                fd.append('documentDate', visitForm.date);
+                // The documents belong to whoever the visit was logged for — leaving them on
+                // the account holder would split one visit across two people in the vault.
+                if (memberId) fd.append('subprofileId', memberId);
+                return patientApi.post('/vault/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            }));
+            // One bad file must not lose the visit.
+            const uploaded = results.filter(r => r.status === 'fulfilled').length;
 
             await patientApi.post('/external-visits', {
                 subprofileId: memberId,

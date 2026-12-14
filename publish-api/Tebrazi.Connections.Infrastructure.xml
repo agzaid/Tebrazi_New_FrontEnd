@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Connections.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="M:Tebrazi.Connections.Infrastructure.DependencyInjection.ConnectionsModule.AddConnectionsModule(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration,System.Boolean)">
+            <summary>
+            Wires the Connections module: its context, stores, shared services and handler scan.
+            </summary>
+            <param name="services">The host's service collection.</param>
+            <param name="configuration">
+            The host configuration. Read for <c>Client:Url</c> (environment variable
+            <c>Client__Url</c>), the port's equivalent of Node's <c>process.env.CLIENT_URL</c>. The key
+            is absent from <c>appsettings.json</c> on purpose — unset falls back exactly as Node does,
+            and the two fallbacks are different ports. See <see cref="T:Tebrazi.Connections.Application.Services.ConnClientUrls"/>.
+            </param>
+            <param name="isDevelopment">Passed through to the shared context settings.</param>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,293 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Common.Api</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Common.Api.Authorization.RequireClinicPermissionAttribute">
+             <summary>
+             Port of <c>requireClinicAccess(permission)</c> from
+             <c>server/src/middleware/clinicPermission.js</c>. Resolves the caller's standing at the
+             active clinic and requires one permission key from <see cref="T:Tebrazi.SharedKernel.Authorization.ClinicPermission"/>.
+            
+             Physicians bypass the check. Staff are measured against the preset for their role with any
+             per-staff overrides applied. On success the resolved access is stashed in
+             <c>HttpContext.Items</c> so the action can read it without a second database round trip.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Authorization.RequireClinicPermissionAttribute.#ctor(System.String)">
+             <summary>
+             Port of <c>requireClinicAccess(permission)</c> from
+             <c>server/src/middleware/clinicPermission.js</c>. Resolves the caller's standing at the
+             active clinic and requires one permission key from <see cref="T:Tebrazi.SharedKernel.Authorization.ClinicPermission"/>.
+            
+             Physicians bypass the check. Staff are measured against the preset for their role with any
+             per-staff overrides applied. On success the resolved access is stashed in
+             <c>HttpContext.Items</c> so the action can read it without a second database round trip.
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Common.Api.Authorization.RequireClinicPermissionAttribute.ClinicAccessItemKey">
+            <summary>Key under which the resolved <see cref="T:Tebrazi.SharedKernel.Authorization.ClinicAccess"/> is stored.</summary>
+        </member>
+        <member name="P:Tebrazi.Common.Api.Authorization.RequireClinicPermissionAttribute.Permission">
+            <summary>The required permission key. Read by the OpenAPI transformer to document the guard.</summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Authorization.RequireUserTypeAttribute">
+             <summary>
+             Port of <c>server/src/middleware/requireUserType.js</c>. Restricts an action to specific
+             user types, and reproduces that middleware's response bodies exactly:
+             401 <c>{ error: "Authentication required" }</c> when no userType claim is present,
+             403 <c>{ error: "Access denied. This endpoint is restricted to: A, B" }</c> otherwise.
+            
+             Apply AFTER authentication: it assumes the JWT has already been validated.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Authorization.RequireUserTypeAttribute.#ctor(System.String[])">
+             <summary>
+             Port of <c>server/src/middleware/requireUserType.js</c>. Restricts an action to specific
+             user types, and reproduces that middleware's response bodies exactly:
+             401 <c>{ error: "Authentication required" }</c> when no userType claim is present,
+             403 <c>{ error: "Access denied. This endpoint is restricted to: A, B" }</c> otherwise.
+            
+             Apply AFTER authentication: it assumes the JWT has already been validated.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Common.Api.Authorization.RequireUserTypeAttribute.AllowedTypes">
+            <summary>The permitted user types. Read by the OpenAPI transformer to document the guard.</summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Constants.TebraziClaims">
+            <summary>
+            The JWT payload keys the Node backend signs, verbatim:
+            <c>{ id, email, role, userType, displayName, organizationId }</c>.
+            Tokens must stay interchangeable between the two backends during the migration, so these
+            names cannot be changed on one side alone.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Controllers.BaseApiController">
+             <summary>
+             Base for every controller. Controllers stay thin: build a Command or Query, send it,
+             return the result. No business logic, and no DbContext.
+            
+             Note there is deliberately NO response envelope. The React client reads the payload
+             directly (<c>res.json(patients)</c> in the Node original), so wrapping responses in a
+             <c>{ success, data }</c> object would break every call site in the frontend.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Controllers.BaseApiController.#ctor(Tebrazi.SharedKernel.Mediation.IMediator)">
+             <summary>
+             Base for every controller. Controllers stay thin: build a Command or Query, send it,
+             return the result. No business logic, and no DbContext.
+            
+             Note there is deliberately NO response envelope. The React client reads the payload
+             directly (<c>res.json(patients)</c> in the Node original), so wrapping responses in a
+             <c>{ success, data }</c> object would break every call site in the frontend.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Controllers.BaseApiController.Send``1(Tebrazi.SharedKernel.Mediation.IRequest{``0})">
+            <summary>Sends a request through the mediator, carrying the request-abort token.</summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Controllers.BaseApiController.Payload``1(``0)">
+            <summary>200 with the payload serialized at the top level.</summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Controllers.BaseApiController.CreatedPayload``1(``0)">
+            <summary>201 with the payload, for endpoints the Node backend answered with 201.</summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Controllers.BaseApiController.Acknowledge(System.String)">
+            <summary>The <c>{ message }</c> acknowledgement shape several Node endpoints return.</summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Extensions.HttpContextExtensions.ResolvedClinicAccess(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            The <see cref="T:Tebrazi.SharedKernel.Authorization.ClinicAccess"/> resolved by <see cref="T:Tebrazi.Common.Api.Authorization.RequireClinicPermissionAttribute"/>.
+            Null on an action that carries no such attribute.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Middlewares.ExceptionHandlingMiddleware">
+             <summary>
+             Turns exceptions into the exact JSON bodies the Node backend produced, so the React error
+             handling (which reads <c>err.response.data.error</c> and <c>.message</c>) keeps working.
+            
+             Unexpected exceptions log their full detail server-side and return a generic body: the
+             stack trace is exposed to the client in Development only, matching the Node handler.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Middlewares.ExceptionHandlingMiddleware.#ctor(Microsoft.AspNetCore.Http.RequestDelegate,Microsoft.Extensions.Hosting.IHostEnvironment)">
+             <summary>
+             Turns exceptions into the exact JSON bodies the Node backend produced, so the React error
+             handling (which reads <c>err.response.data.error</c> and <c>.message</c>) keeps working.
+            
+             Unexpected exceptions log their full detail server-side and return a generic body: the
+             stack trace is exposed to the client in Development only, matching the Node handler.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Security.HttpClinicContext">
+             <summary>
+             Resolves the active clinic per request. Precedence matches the Node middleware exactly:
+             the <c>X-Clinic-Id</c> header (which the axios interceptor always sends when a clinic is
+             active), then a <c>clinicId</c> query parameter.
+            
+             The Node version also fell back to <c>req.body.clinicId</c>. That is deliberately NOT done
+             here: reading the body to make an authorization decision means buffering it before the model
+             binder runs. Endpoints that need a clinic id from the body take it as a route or query
+             parameter instead.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Security.HttpClinicContext.#ctor(Microsoft.AspNetCore.Http.IHttpContextAccessor)">
+             <summary>
+             Resolves the active clinic per request. Precedence matches the Node middleware exactly:
+             the <c>X-Clinic-Id</c> header (which the axios interceptor always sends when a clinic is
+             active), then a <c>clinicId</c> query parameter.
+            
+             The Node version also fell back to <c>req.body.clinicId</c>. That is deliberately NOT done
+             here: reading the body to make an authorization decision means buffering it before the model
+             binder runs. Endpoints that need a clinic id from the body take it as a route or query
+             parameter instead.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Security.HttpCurrentUser">
+            <summary>
+            Reads the caller from the validated JWT. The claim names are the Node payload's own keys,
+            not the WS-Federation URIs — the token is issued by whichever backend is running and both
+            must read the same claims.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Security.HttpCurrentUser.#ctor(Microsoft.AspNetCore.Http.IHttpContextAccessor)">
+            <summary>
+            Reads the caller from the validated JWT. The claim names are the Node payload's own keys,
+            not the WS-Federation URIs — the token is issued by whichever backend is running and both
+            must read the same claims.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Serialization.NodeDateTimeJsonConverter">
+             <summary>
+             Writes every <see cref="T:System.DateTime"/> the way <c>JSON.stringify</c> writes a JavaScript
+             <c>Date</c>: <c>yyyy-MM-ddTHH:mm:ss.fffZ</c>, always UTC, always exactly three fractional
+             digits.
+            
+             Express reaches this shape without being asked. <c>res.json</c> calls
+             <c>JSON.stringify</c>, which calls <c>Date.prototype.toJSON</c> and therefore
+             <c>toISOString</c>, whose output is fixed by ECMA-262 at 24 characters with a literal
+             <c>Z</c>. <c>System.Text.Json</c>'s default is round-trippable rather than identical: it
+             omits the fractional part when it is zero (<c>2026-09-10T00:00:00Z</c>) and emits up to
+             seven digits when it is not (<c>2026-09-10T12:34:56.1234567Z</c>). Both differ from Node on
+             the wire, and timestamps appear on nearly every response this backend serves.
+            
+             Sub-millisecond precision is truncated, not rounded, which is also what the Node data looks
+             like: a Prisma <c>DateTime</c> carries milliseconds, while a <c>datetime2</c> column written
+             by <c>DateTime.UtcNow</c> carries 100-nanosecond ticks that no Node row would ever hold.
+             </summary>
+             <remarks>
+             <see cref="F:System.DateTimeKind.Unspecified"/> is treated as already-UTC rather than converted.
+             Every instant in the model is UTC — <c>BaseDbContext</c> stamps
+             <see cref="F:System.DateTimeKind.Utc"/> on read — and calling
+             <see cref="M:System.DateTime.ToUniversalTime"/> on a value the provider handed back as Unspecified
+             would shift it by the server's offset.
+            
+             Reading is left to <see cref="M:System.Text.Json.Utf8JsonReader.GetDateTime"/> so request binding keeps the
+             exact ISO-8601 tolerance, and the exact failure, it had before this converter existed.
+             </remarks>
+        </member>
+        <member name="F:Tebrazi.Common.Api.Serialization.NodeDateTimeJsonConverter.NodeIsoLength">
+            <summary>"2026-09-10T00:00:00.000Z" — fixed width, so the buffer never grows.</summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Serialization.NodeDateTimeJsonConverter.Read(System.Text.Json.Utf8JsonReader@,System.Type,System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Common.Api.Serialization.NodeDateTimeJsonConverter.Write(System.Text.Json.Utf8JsonWriter,System.DateTime,System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc />
+        </member>
+        <member name="F:Tebrazi.Common.Api.Swagger.OpenApiExtensions.DocumentName">
+            <summary>Document name, and therefore the path: <c>/openapi/v1.json</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Swagger.OpenApiExtensions.AddTebraziTransformers(Microsoft.AspNetCore.OpenApi.OpenApiOptions)">
+             <summary>
+             Adds the Tebrazi transformers — a JWT bearer scheme, the <c>X-Clinic-Id</c> header, and
+             Node-shaped error responses — to an OpenAPI document.
+            
+             Call it from inside the host's own <c>AddOpenApi</c>:
+             <code>
+             builder.Services.AddOpenApi(OpenApiExtensions.DocumentName, o => o.AddTebraziTransformers());
+             </code>
+            
+             <c>AddOpenApi</c> is deliberately NOT wrapped here. The XML-comment source generator hooks
+             the <c>AddOpenApi</c> CALL SITE and can only see XML docs visible from that assembly, so
+             calling it inside this shared library would leave every controller summary blank.
+            
+             Uses the built-in <c>Microsoft.AspNetCore.OpenApi</c> generator; Swashbuckle is present
+             only for its UI middleware, not for document generation.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Swagger.OpenApiExtensions.UseTebraziOpenApi(Microsoft.AspNetCore.Builder.WebApplication)">
+             <summary>
+             Serves the OpenAPI document and the Swagger UI at <c>/swagger</c>.
+            
+             Enabled in Development, or anywhere <c>Swagger:Enabled</c> is true. It is OFF by default
+             outside Development on purpose: the document is a complete map of the API surface,
+             including which endpoints are unauthenticated, and that is not something to publish
+             without deciding to.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Swagger.TebraziDocumentTransformer">
+            <summary>
+            Sets the document's title and description, and declares the JWT bearer scheme so the Swagger
+            UI shows an Authorize button.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Common.Api.Swagger.TebraziDocumentTransformer.BearerSchemeName">
+            <summary>Referenced by name from each operation's security requirement.</summary>
+        </member>
+        <member name="T:Tebrazi.Common.Api.Swagger.TebraziOperationTransformer">
+            <summary>
+            Per-operation metadata that the framework cannot infer:
+            which endpoints need a token, which read <c>X-Clinic-Id</c>, and what the error bodies
+            actually look like.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Common.Api.Swagger.TebraziOperationTransformer.AddResponse(Microsoft.OpenApi.OpenApiOperation,System.String,System.String)">
+            <summary>Adds a documented status code, leaving an existing entry alone.</summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

@@ -13,3 +13,12 @@
         display: none;
     }
 }
+
+/* Pill organiser: native time picker follows the app theme so its clock icon stays visible. */
+[data-theme="dark"] .po-time { color-scheme: dark; }
+[data-theme="light"] .po-time { color-scheme: light; }
+.po-time::-webkit-calendar-picker-indicator { opacity: 1; cursor: pointer; }
+
+/* Dose alarm: the clock icon on the full-screen prompt shakes while it rings. */
+@keyframes dose-alarm-shake { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 75% { transform: rotate(14deg); } }
+.dose-alarm-ring { animation: dose-alarm-shake 0.5s ease-in-out infinite; }

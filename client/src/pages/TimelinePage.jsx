@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
     Clock, Stethoscope, Pill, FolderOpen, FileText,
@@ -37,7 +37,15 @@ const TimelinePage = () => {
     // T4: date range
     const [dateRange, setDateRange] = useState('all');
     // T5: family member filter
-    const [memberFilter, setMemberFilter] = useState('ALL');
+    const [searchParams] = useSearchParams();
+    const [memberFilter, setMemberFilter] = useState(searchParams.get('member') || 'ALL');
+    const [familyList, setFamilyList] = useState([]);
+
+    useEffect(() => {
+        api.get('/patients/family')
+            .then(res => setFamilyList(Array.isArray(res.data) ? res.data : []))
+            .catch(() => { /* filter falls back to members found in timeline */ });
+    }, []);
 
     const fetchTimeline = useCallback(async () => {
         try {
@@ -57,15 +65,16 @@ const TimelinePage = () => {
         else navigate('/health-vault');
     };
 
-    // T5: Extract unique family members from timeline
+    // T5: Family members = registered family + any found in timeline
     const familyMembers = useMemo(() => {
         const members = new Map();
+        familyList.forEach(m => { if (m?.name) members.set(m.name, m); });
         timeline.forEach(item => {
             const sp = item.metadata?.subprofile;
-            if (sp?.name) members.set(sp.name, sp);
+            if (sp?.name && !members.has(sp.name)) members.set(sp.name, sp);
         });
         return Array.from(members.entries()); // [['Sarah', {...}], ...]
-    }, [timeline]);
+    }, [timeline, familyList]);
 
     // Stats per type
     const stats = {};

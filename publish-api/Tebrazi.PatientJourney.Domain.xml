@@ -1,0 +1,108 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientJourney.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage">
+             <summary>
+             One turn of the patient's Health Chat (table <c>health_chat_messages</c>).
+            
+             <para>Immutable: a sent turn is never edited, so there is no modification audit. History is
+             replayed oldest-first within a <see cref="P:Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage.SessionId"/>; the client starts a new session by
+             sending a new id.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage.Role">
+            <summary><c>user</c> or <c>assistant</c> — the literals the client switches on.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage.ActionJson">
+            <summary>
+            Serialized action the assistant suggests, e.g.
+            <c>{"type":"VIEW_MEDICATIONS","label":"Open my medications"}</c>. Null for plain answers
+            and for every user turn. Stored as text and echoed back verbatim.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Domain.Entities.PatientReminder">
+             <summary>
+             One reminder on the patient's Reminders tab (table <c>patient_reminders</c>).
+            
+             <para><c>Status</c> and <c>Type</c> are stored as strings because the React client compares
+             against the literals — <c>'ACTIVE'</c>, <c>'MEDICATION'</c> — and an ordinal would silently
+             shift the moment a member is inserted mid-enum.</para>
+            
+             <para>A medication schedule expands into SEVERAL rows, one per dose, all sharing
+             <see cref="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.ScheduleKey"/> so that pausing a drug can dismiss the whole group in one write.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.Type">
+            <summary>MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.Status">
+            <summary>ACTIVE | COMPLETED | DISMISSED | SNOOZED.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.Recurrence">
+            <summary>NONE | DAILY | WEEKLY | MONTHLY — a literal the client renders directly.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.DrugName">
+            <summary>Set on medication-schedule rows; lets the client group doses by drug.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.ScheduleKey">
+            <summary>Shared by every dose generated from one medication-schedule call.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.PrescriptionId">
+            <summary>Set when a sent prescription generated this dose. Lets a re-send supersede
+            its own rows.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.Notes">
+            <summary>Opaque JSON text echoed back verbatim — dose number, interval, frequency.
+            Stored as a string, not a JSON column, because the writer composes it as one.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Domain.Entities.PatientReminder.Complete(System.DateTime)">
+            <summary>
+            Completing a RECURRING reminder rolls it forward instead of closing it — that is what
+            makes a daily dose a daily dose. A one-off goes to COMPLETED and stops.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Domain.Entities.VaultDocument">
+             <summary>
+             One file in the patient's Health Vault (table <c>health_vault_documents</c>).
+            
+             <para>The bytes live behind <c>IFileStorageService</c>; this row holds only the metadata
+             plus the storage-relative path. <c>UserId</c> is the OWNER — every read and write is
+             scoped to it, and a row belonging to someone else answers 404, never 403, so the vault
+             cannot be probed for the existence of another patient's document.</para>
+            
+             <para><c>SubprofileId</c> tags the document to a family member. It is a bare string:
+             cross-module foreign keys are not modelled (the PatientNotes precedent).</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.Category">
+            <summary>LAB_RESULT | IMAGING | PRESCRIPTION | REPORT | VACCINATION | INSURANCE | OTHER.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.FileName">
+            <summary>The name the patient's browser sent, preserved for the download header.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.FilePath">
+            <summary>Storage-relative path, resolved through <c>IFileStorageService</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.DocumentDate">
+            <summary>When the document was ISSUED, which is not when it was uploaded. Drives the
+            timeline ordering; falls back to <see cref="P:Tebrazi.SharedKernel.Base.ImmutableEntity`1.CreatedAt"/>.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.VisitId">
+            <summary>Set when the upload was attached to a logged visit.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.IsDeleted">
+            <summary>Soft delete: the row stays so the timeline keeps its history, the file is
+            removed from storage.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Domain.Entities.VaultDocument.ApplyUpdate(System.String,System.String,System.String,System.Boolean,System.Nullable{System.DateTime},System.Boolean,System.String)">
+            <summary>
+            Spread-semantic patch: a null argument means "key absent, leave the column", which is
+            what the client's partial PUT sends. Clearing a value is done with an empty string,
+            matching the Node route.
+            </summary>
+        </member>
+    </members>
+</doc>

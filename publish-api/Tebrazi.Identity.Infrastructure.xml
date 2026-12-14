@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Identity.Infrastructure</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Identity.Infrastructure.Configuration.JwtOptions">
+            <summary>
+            Bound from the <c>Jwt</c> configuration section. <see cref="P:Tebrazi.Identity.Infrastructure.Configuration.JwtOptions.Secret"/> must be the SAME value
+            as the Node backend's <c>JWT_SECRET</c> for tokens to remain interchangeable across the
+            migration.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Infrastructure.Configuration.JwtOptions.Secret">
+            <summary>HMAC signing key. Never commit a real value — supply it per environment.</summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Infrastructure.Configuration.JwtOptions.Lifetime">
+            <summary>
+            Token lifetime, mirroring Node's <c>JWT_EXPIRES_IN</c> (default 7d). Expressed as a
+            TimeSpan string, e.g. "7.00:00:00".
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Infrastructure.Configuration.JwtOptions.Issuer">
+            <summary>
+            Optional. The Node tokens carry no issuer or audience, so validation of both is OFF by
+            default; setting either here turns the corresponding check on, which will reject
+            Node-issued tokens.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Infrastructure.DependencyInjection.IdentityInfrastructureModule.AddIdentityModule(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration,System.Boolean)">
+            <summary>
+            Wires the whole Identity module — application handlers, persistence and security
+            services — behind one call, so a host's Program.cs adds a module in one line.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Infrastructure.Security.BcryptPasswordHasher">
+             <summary>
+             bcrypt at cost 10, matching Node's <c>bcrypt.hash(password, 10)</c>.
+            
+             Do not "upgrade" this to ASP.NET Identity's PBKDF2 hasher or raise the cost in place: every
+             existing user's stored hash is bcrypt-10, and a different scheme cannot verify them. Raising
+             the work factor is possible, but only as a rehash-on-successful-login migration.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Infrastructure.Security.JwtTokenGenerator">
+             <summary>
+             Issues HS256 tokens whose payload is byte-identical in shape to the Node backend's:
+             <c>{ id, email, role, userType, displayName, organizationId, iat, exp }</c>.
+            
+             The claims are written through <see cref="P:Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.Claims"/> rather than a
+             ClaimsIdentity on purpose: an identity would rewrite the short names into WS-Federation URIs
+             and produce a token the Node backend cannot read.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Infrastructure.Security.SecureTokenGenerator">
+            <summary>
+            Opaque tokens for password reset, invitations and OTPs, drawn from the OS CSPRNG.
+            Equivalent to Node's <c>crypto.randomBytes(32).toString('hex')</c>.
+            </summary>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,322 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Payments.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentsDbContext">
+            <summary>The Payments module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore">
+            <summary>
+            The reads and writes the ten payments routes and the published
+            <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/> need.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.GetByAppointmentIdAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The bare duplicate key behind <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/>:
+            <c>findFirst({ where: { appointmentId } })</c> with NO status or clinic filter — a
+            REFUNDED payment still suppresses a new one (appointments.js:1087-1089).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.ListAsync(System.String,System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The list read's where clause, assembled by the caller: physician payments by PROFILE id
+            or patient history by user id, plus optional status/clinicId equality. Ordered
+            createdAt desc (payments.js:68).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.GetInvoiceByPaymentIdAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The invoice row by its UNIQUE paymentId — the invoice read's key (:459-461). Returns the
+            row WITHOUT the payment join; the caller composes the response.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.GetLatestInvoiceAsync(System.Threading.CancellationToken)">
+            <summary>The latest invoice by createdAt, for the number generator (:22-33).</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.SumByStatusAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>The summary read's four aggregates (:569-592): sum over one status, optional
+            paidAt floor. Returns (sum, count-of-rows) — count only surfaces on the total call.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.SumSinceAsync(System.String,System.String,System.DateTime,System.Threading.CancellationToken)">
+            <summary>The this-month aggregate: sum over paidAt >= floor (:575-578).</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.CountByMethodAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>The method group-by (:587-591): (method, count) pairs; null method stays
+            null so the CALLER buckets it (summary→CASH, revenue→UNKNOWN).</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.ListCompletedPaidSinceAsync(System.String,System.DateTime,System.String,System.Threading.CancellationToken)">
+            <summary>The revenue read's COMPLETED payments with paidAt >= window, optionally
+            clinic-scoped (:205-213). Clinic name resolves through IClinicDirectory at the
+            caller.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore.Update(Tebrazi.Payments.Domain.Entities.Payment)">
+            <summary>Applies a collection/refund mutation to a TRACKED payment.</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.ApiModels.Requests.CreatePaymentRequest">
+            <summary>
+            The body of <c>POST /api/payments</c> (payments.js:269). <c>Amount</c> stays a raw
+            <see cref="T:System.Text.Json.JsonElement"/> because Node's <c>parseFloat(amount)</c> accepts BOTH a JSON
+            number and a numeric STRING, turns a non-numeric string into NaN (which Prisma rejects into
+            the route's 500), and treats 0/""/null as the falsy gate's 400 — three behaviors one
+            <c>double?</c> binding would collapse.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Requests.CreatePaymentRequest.#ctor(System.String,System.String,System.String,System.Nullable{System.Text.Json.JsonElement},System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            The body of <c>POST /api/payments</c> (payments.js:269). <c>Amount</c> stays a raw
+            <see cref="T:System.Text.Json.JsonElement"/> because Node's <c>parseFloat(amount)</c> accepts BOTH a JSON
+            number and a numeric STRING, turns a non-numeric string into NaN (which Prisma rejects into
+            the route's 500), and treats 0/""/null as the falsy gate's 400 — three behaviors one
+            <c>double?</c> binding would collapse.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.ApiModels.Requests.PayRequest">
+            <summary>The body of <c>PUT /:id/pay</c> — <c>{ method?, stripePaymentId?, payAmount? }</c>
+            (:326). payAmount keeps its raw shape: a numeric string parses, a non-numeric one reads as
+            0 and fails the "Nothing to collect" gate.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Requests.PayRequest.#ctor(System.String,System.String,System.Nullable{System.Text.Json.JsonElement})">
+            <summary>The body of <c>PUT /:id/pay</c> — <c>{ method?, stripePaymentId?, payAmount? }</c>
+            (:326). payAmount keeps its raw shape: a numeric string parses, a non-numeric one reads as
+            0 and fails the "Nothing to collect" gate.</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.ApiModels.Requests.RefundRequest">
+            <summary>The body of <c>PUT /:id/refund</c> — <c>{ reason? }</c> (:402).</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Requests.RefundRequest.#ctor(System.String)">
+            <summary>The body of <c>PUT /:id/refund</c> — <c>{ reason? }</c> (:402).</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.ApiModels.Responses.PaymentResponses">
+            <summary>
+            The payments wire bodies. The PAYMENT row is serialized in Prisma schema order —
+            <c>id, clinicId, physicianId, patientUserId, appointmentId, visitId, status, method, amount,
+            amountPaid, currency, description, stripePaymentId, stripeReceiptUrl, paidAt, refundedAt,
+            refundReason, createdAt, updatedAt</c>. The list enriches with <c>patientName</c> AFTER the
+            spread (:88-91), so it is the LAST key.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Responses.PaymentResponses.PaymentRow(Tebrazi.Payments.Domain.Entities.Payment)">
+            <summary>One full payment row as JSON — keys in Prisma schema order.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Responses.PaymentResponses.EnrichedRow(Tebrazi.Payments.Domain.Entities.Payment,System.String)">
+            <summary>
+            The list body element: the row spread, then <c>patientName</c> — "Unknown Patient" when
+            neither a user nor a clinic file matched (payments.js:90).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Responses.PaymentResponses.InvoiceRow(Tebrazi.Payments.Domain.Entities.Invoice)">
+            <summary>The invoice JSON (payments.js:364-373 shape): id, paymentId, invoiceNumber,
+            lineItems (the stored JSON re-emitted as an array), subtotal, tax, total, pdfUrl,
+            issuedAt, createdAt. Key order is the Prisma schema order.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Responses.PaymentResponses.LineItemsNode(System.String)">
+            <summary>The stored lineItems JSON verbatim; a corrupt blob degrades to an empty array
+            rather than throwing, because res.json(JSON.parse failures) would be a 500 upstream and
+            this path only ever stores what the pay route built.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.ApiModels.Responses.PaymentResponses.SingleLineItem(System.String,System.Double)">
+            <summary>
+            The single line item the pay route writes (payments.js:368):
+            <c>{"description":"…","quantity":1,"unitPrice":amount,"total":amount}</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.Services.PaymentErrors">
+            <summary>
+            The bare-body errors <c>payments</c> routes produce. Every handler rethrows
+            <see cref="T:Tebrazi.SharedKernel.Exceptions.AppException"/> untouched and converts anything else into the route's OWN named
+            500 literal — Node's per-route catch blocks — never a generic middleware body.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.Services.PaymentErrors.Node(System.String,System.Int32)">
+            <summary>A bare <c>{ "error": message }</c> at an arbitrary status.</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.Services.PaymentErrors.Server">
+            <summary>Per-route catch literals, keyed by route.</summary>
+        </member>
+        <member name="F:Tebrazi.Payments.Application.Services.PaymentErrors.Statuses">
+            <summary>
+            Prisma treats a non-member of <c>PaymentStatus</c> / <c>PaymentMethod</c> reaching a
+            query or create as a validation error — the route's catch turns it into the named 500.
+            The port must NOT silently filter/match-nothing. Members verbatim from schema.prisma.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.GetInvoiceHandler">
+            <summary>
+            Port of <c>GET /:id/invoice</c> (payments.js:455-490). 404 by the invoice's UNIQUE
+            paymentId, then ownership: the physician by PROFILE id or the payment's own patient
+            (:476-477), else 403 "Not authorized". The patient block uses the select order
+            displayName, email, phone (:482) — NOT the receipt's order. A synthetic cp_* patient has
+            no user row, so the block serializes as null (Node's null-propagation through
+            <c>?.</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.GetInvoiceHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.GetInvoiceHandler})">
+            <summary>
+            Port of <c>GET /:id/invoice</c> (payments.js:455-490). 404 by the invoice's UNIQUE
+            paymentId, then ownership: the physician by PROFILE id or the payment's own patient
+            (:476-477), else 403 "Not authorized". The patient block uses the select order
+            displayName, email, phone (:482) — NOT the receipt's order. A synthetic cp_* patient has
+            no user row, so the block serializes as null (Node's null-propagation through
+            <c>?.</c>).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.GetReceiptHandler">
+            <summary>
+            Port of <c>GET /:id/receipt</c> (payments.js:500-550). receiptNumber prefers the invoice
+            number, else <c>RCT-{first 8 chars of the id}</c> uppercased (:527). The patient select
+            order here is displayName, phone, email — DIFFERENT from the invoice read's (:521-524).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.GetReceiptHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.GetReceiptHandler})">
+            <summary>
+            Port of <c>GET /:id/receipt</c> (payments.js:500-550). receiptNumber prefers the invoice
+            number, else <c>RCT-{first 8 chars of the id}</c> uppercased (:527). The patient select
+            order here is displayName, phone, email — DIFFERENT from the invoice read's (:521-524).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.PaymentSummaryHandler">
+            <summary>
+            Port of <c>GET /summary</c> (payments.js:560-612): four aggregates over the physician's
+            PROFILE id plus the method group-by (null method bucketed to "CASH", :600). A caller with
+            no physician profile answers the four-zero body (:564). averageTransaction rounds HALF-UP
+            like JS Math.round.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.PaymentSummaryHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.PaymentSummaryHandler})">
+            <summary>
+            Port of <c>GET /summary</c> (payments.js:560-612): four aggregates over the physician's
+            PROFILE id plus the method group-by (null method bucketed to "CASH", :600). A caller with
+            no physician profile answers the four-zero body (:564). averageTransaction rounds HALF-UP
+            like JS Math.round.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.RevenueHandler">
+            <summary>
+            Port of <c>GET /revenue</c> (payments.js:188-260): the 12-bucket monthly map is built
+            FIRST (zero months still appear), keyed <c>YYYY-MM</c> with an en-US short-month label,
+            then COMPLETED payments paid since the window accumulate into the buckets they belong to.
+            The default window is the 1st of the month 11 months ago, LOCAL midnight (:201-203).
+            byClinic sorts by total DESC; byMethod buckets null methods to "UNKNOWN" (:248) —
+            different from summary's "CASH" bucketing.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.RevenueHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.RevenueHandler})">
+            <summary>
+            Port of <c>GET /revenue</c> (payments.js:188-260): the 12-bucket monthly map is built
+            FIRST (zero months still appear), keyed <c>YYYY-MM</c> with an en-US short-month label,
+            then COMPLETED payments paid since the window accumulate into the buckets they belong to.
+            The default window is the 1st of the month 11 months ago, LOCAL midnight (:201-203).
+            byClinic sorts by total DESC; byMethod buckets null methods to "UNKNOWN" (:248) —
+            different from summary's "CASH" bucketing.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.RevenueHandler.RangeStart(System.String)">
+            <summary>
+            The window (:196-203): setMonth/setDate arithmetic on the LOCAL clock, snapped to the
+            1st at local midnight. The default AND "1y" both go 11 months back; 30d/90d subtract
+            days then snap; "6m" goes 6 months back and snaps.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.PaymentGuards.RequireValidStatus(System.String)">
+            <summary>Prisma validates ?status= against PaymentStatus — a non-member is the route's
+            500, not an empty list (:58).</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.PaymentGuards.RequireValidMethod(System.String)">
+            <summary>Create's method member hits the PaymentMethod enum the same way (:274,
+            :300).</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.ListPaymentsHandler">
+            <summary>
+            Port of <c>GET /</c> (payments.js:44-98). A physician with no profile answers <c>[]</c>;
+            patients query by their own user id. The spread-then-patientName enrichment resolves
+            display names through TWO id shapes: real user ids, and the synthetic
+            <c>cp_{clinicPatientId}</c> that walk-in charts produce. "Unknown Patient" is the literal
+            fallback (:90).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.ListPaymentsHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.ListPaymentsHandler})">
+            <summary>
+            Port of <c>GET /</c> (payments.js:44-98). A physician with no profile answers <c>[]</c>;
+            patients query by their own user id. The spread-then-patientName enrichment resolves
+            display names through TWO id shapes: real user ids, and the synthetic
+            <c>cp_{clinicPatientId}</c> that walk-in charts produce. "Unknown Patient" is the literal
+            fallback (:90).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.PaymentPatientsListHandler">
+            <summary>
+            Port of <c>GET /patients-list</c> (payments.js:109-152). A caller with no physician profile
+            answers <c>[]</c>. Connected patients first (deduplicated, first encounter wins), then
+            clinic files whose linkedUserId is not already listed — a file WITHOUT a linked user gets
+            the synthetic <c>cp_{id}</c> key (:139).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.PaymentPatientsListHandler.#ctor(Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.PaymentPatientsListHandler})">
+            <summary>
+            Port of <c>GET /patients-list</c> (payments.js:109-152). A caller with no physician profile
+            answers <c>[]</c>. Connected patients first (deduplicated, first encounter wins), then
+            clinic files whose linkedUserId is not already listed — a file WITHOUT a linked user gets
+            the synthetic <c>cp_{id}</c> key (:139).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.FeeTemplatesHandler">
+            <summary>The six static presets (payments.js:165-172) — res.json of a literal, nothing
+            reads the database on this route.</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.CreatePaymentHandler">
+            <summary>
+            Port of <c>POST /</c> (payments.js:271-317). Validation order: the required triple →
+            physician profile → clinic-file resolution. Prisma validates <c>method</c> and the
+            Float <c>amount</c> at the write: a non-enum method or a non-numeric amount is the route's
+            500, not a 400. 201 with the row spread plus <c>patientName</c> — null except on the
+            clinic-file path (:312).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.CreatePaymentHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentsDbContext,Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.CreatePaymentHandler})">
+            <summary>
+            Port of <c>POST /</c> (payments.js:271-317). Validation order: the required triple →
+            physician profile → clinic-file resolution. Prisma validates <c>method</c> and the
+            Float <c>amount</c> at the write: a non-enum method or a non-numeric amount is the route's
+            500, not a 400. 201 with the row spread plus <c>patientName</c> — null except on the
+            clinic-file path (:312).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.PayHandler">
+            <summary>
+            Port of <c>PUT /:id/pay</c> (payments.js:328-394): ownership by PROFILE id, partial
+            collection (<c>payAmount</c> capped at the remainder), the
+            <c>method || existing || 'CASH'</c> chain, and an invoice ONLY on the full settlement —
+            generated inside a Serializable transaction in Node, which the port reproduces with its own
+            transaction around the number scan and the insert. PAYMENT_RECEIVED with sendEmail is
+            best-effort (:377-386).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.PayHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentsDbContext,Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.PayHandler})">
+            <summary>
+            Port of <c>PUT /:id/pay</c> (payments.js:328-394): ownership by PROFILE id, partial
+            collection (<c>payAmount</c> capped at the remainder), the
+            <c>method || existing || 'CASH'</c> chain, and an invoice ONLY on the full settlement —
+            generated inside a Serializable transaction in Node, which the port reproduces with its own
+            transaction around the number scan and the insert. PAYMENT_RECEIVED with sendEmail is
+            best-effort (:377-386).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Application.UseCases.RefundHandler">
+            <summary>
+            Port of <c>PUT /:id/refund</c> (payments.js:404-445): 404 by id, ownership by PROFILE id
+            with the different literal "Not your payment", then the update and the best-effort
+            PAYMENT_REFUNDED notification (with reason suffix when supplied).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Application.UseCases.RefundHandler.#ctor(Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentsDbContext,Tebrazi.Payments.Application.Abstractions.Persistence.IPaymentStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Payments.Application.UseCases.RefundHandler})">
+            <summary>
+            Port of <c>PUT /:id/refund</c> (payments.js:404-445): 404 by id, ownership by PROFILE id
+            with the different literal "Not your payment", then the update and the best-effort
+            PAYMENT_REFUNDED notification (with reason suffix when supplied).
+            </summary>
+        </member>
+    </members>
+</doc>

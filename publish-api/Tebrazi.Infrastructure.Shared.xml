@@ -1,0 +1,424 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Infrastructure.Shared</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Infrastructure.Shared.Ai.UnconfiguredAiGateway">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IAiGateway"/>. It is registered so that endpoints depending on AI
+             can be built, wired and route-tested before a provider exists — and so their DEGRADED paths
+             are the ones actually exercised, rather than being dead code nobody has run.
+            
+             It reports <see cref="P:Tebrazi.Infrastructure.Shared.Ai.UnconfiguredAiGateway.IsConfigured"/> false and throws <see cref="T:Tebrazi.SharedKernel.Abstractions.AiUnavailableException"/>
+             from every call, which is exactly what the Node gateway does with no API key present. A
+             handler that catches that and returns its documented fallback therefore behaves correctly
+             against both this and a real implementation.
+            
+             Replacing it means registering a real gateway AFTER
+             <c>AddInfrastructureShared</c> — <c>TryAdd</c> semantics here mean the last registration of
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IAiGateway"/> wins.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Ai.UnconfiguredAiGateway.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Ai.UnconfiguredAiGateway})">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IAiGateway"/>. It is registered so that endpoints depending on AI
+             can be built, wired and route-tested before a provider exists — and so their DEGRADED paths
+             are the ones actually exercised, rather than being dead code nobody has run.
+            
+             It reports <see cref="P:Tebrazi.Infrastructure.Shared.Ai.UnconfiguredAiGateway.IsConfigured"/> false and throws <see cref="T:Tebrazi.SharedKernel.Abstractions.AiUnavailableException"/>
+             from every call, which is exactly what the Node gateway does with no API key present. A
+             handler that catches that and returns its documented fallback therefore behaves correctly
+             against both this and a real implementation.
+            
+             Replacing it means registering a real gateway AFTER
+             <c>AddInfrastructureShared</c> — <c>TryAdd</c> semantics here mean the last registration of
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IAiGateway"/> wins.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.DependencyInjection.InfrastructureSharedModule.AddInfrastructureShared(Microsoft.Extensions.DependencyInjection.IServiceCollection)">
+            <summary>Cross-cutting infrastructure every API host needs. Call once from Program.cs.</summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Logging.AppLogger`1">
+            <summary>
+            Adapts <see cref="T:Microsoft.Extensions.Logging.ILogger`1"/> to the kernel's facade. The optional context object is
+            attached as a logging scope, so structured sinks keep it as fields rather than flattening
+            it into the message text.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Logging.AppLogger`1.#ctor(Microsoft.Extensions.Logging.ILogger{`0})">
+            <summary>
+            Adapts <see cref="T:Microsoft.Extensions.Logging.ILogger`1"/> to the kernel's facade. The optional context object is
+            attached as a logging scope, so structured sinks keep it as fields rather than flattening
+            it into the message text.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Mediation.MediationRegistration.AddMediator(Microsoft.Extensions.DependencyInjection.IServiceCollection)">
+            <summary>
+            Registers the dispatcher itself. Call once, from the API host.
+            Handler registration is separate and lives in the kernel — see
+            <see cref="M:Tebrazi.SharedKernel.Mediation.HandlerRegistration.AddHandlersFromAssembly(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Reflection.Assembly)"/>, which each module calls.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Mediation.Mediator">
+            <summary>
+            Resolves the single <see cref="T:Tebrazi.SharedKernel.Mediation.IRequestHandler`2"/> for a request and invokes it.
+            Unlike the KACCC original this DOES forward the CancellationToken; dropping it there meant
+            no handler could ever observe a cancelled request.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Mediation.Mediator.#ctor(System.IServiceProvider)">
+            <summary>
+            Resolves the single <see cref="T:Tebrazi.SharedKernel.Mediation.IRequestHandler`2"/> for a request and invokes it.
+            Unlike the KACCC original this DOES forward the CancellationToken; dropping it there meant
+            no handler could ever observe a cancelled request.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext">
+            <summary>
+            Every module context derives from this. It centralises audit stamping and UTC handling so
+            no module can bypass either. Do not override <see cref="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.SaveChangesAsync(System.Threading.CancellationToken)"/> in a derived
+            context without calling base — that is how auditing silently stops.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions,Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            Every module context derives from this. It centralises audit stamping and UTC handling so
+            no module can bypass either. Do not override <see cref="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.SaveChangesAsync(System.Threading.CancellationToken)"/> in a derived
+            context without calling base — that is how auditing silently stops.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.ExecuteInTransactionAsync(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task},System.Threading.CancellationToken)">
+            <summary>
+            Runs the operation as one retriable unit: the execution strategy owns the transaction, so
+            a transient fault retries the WHOLE unit rather than failing mid-way with a half-applied
+            write. This is the only transaction API module handlers should use.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.ExecuteInTransactionAsync``1(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task{``0}},System.Threading.CancellationToken)">
+            <inheritdoc cref="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.ExecuteInTransactionAsync(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task},System.Threading.CancellationToken)"/>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.BeginTransactionAsync(System.Threading.CancellationToken)">
+            <summary>
+            Opens a transaction. The handle is held here so Commit/Rollback act on the transaction
+            this context actually started, rather than on whatever the provider last opened.
+            Only safe inside an execution strategy — see <see cref="M:Tebrazi.Infrastructure.Shared.Persistence.BaseDbContext.ExecuteInTransactionAsync(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task},System.Threading.CancellationToken)"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Persistence.DbContextOptionsExtensions.ApplyGlobalSettings(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder,System.String,System.String,System.Boolean)">
+            <summary>
+            The one place SQL Server options are set. EVERY <c>AddDbContext</c> in the solution must
+            route through this — a context registered with a bare <c>UseSqlServer</c> silently loses
+            retry-on-failure and the cartesian-explosion guard, and nothing in the build will say so.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Placeholders.ConsoleEmailSender">
+             <summary>
+             The default <see cref="T:Tebrazi.SharedKernel.Abstractions.IEmailSender"/>: it logs the message and returns.
+            
+             <para><b>This is not a stub standing in for missing behaviour — it is a faithful port of
+             Node's own default.</b> <c>server/src/services/emailService.js</c> auto-detects Resend, then
+             SMTP, then falls back to a console transport that prints the message and resolves
+             successfully. With neither <c>RESEND_API_KEY</c> nor <c>SMTP_HOST</c> set — which is the state
+             of every development environment on this project — the live Node backend logs and answers 200,
+             and so does this.</para>
+            
+             <para>It logs at INFORMATION rather than warning, for the same reason: nothing is being
+             skipped that a configured deployment would have done differently. Configuring real mail means
+             registering a real <see cref="T:Tebrazi.SharedKernel.Abstractions.IEmailSender"/> AFTER <c>AddInfrastructureShared</c>, whose
+             registration then wins.</para>
+            
+             <para>The body is deliberately NOT logged. An invite link is a credential-shaped URL and the
+             message body can carry clinical context; the recipient, subject and size are enough to confirm
+             the send happened.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Placeholders.ConsoleEmailSender.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Placeholders.ConsoleEmailSender})">
+             <summary>
+             The default <see cref="T:Tebrazi.SharedKernel.Abstractions.IEmailSender"/>: it logs the message and returns.
+            
+             <para><b>This is not a stub standing in for missing behaviour — it is a faithful port of
+             Node's own default.</b> <c>server/src/services/emailService.js</c> auto-detects Resend, then
+             SMTP, then falls back to a console transport that prints the message and resolves
+             successfully. With neither <c>RESEND_API_KEY</c> nor <c>SMTP_HOST</c> set — which is the state
+             of every development environment on this project — the live Node backend logs and answers 200,
+             and so does this.</para>
+            
+             <para>It logs at INFORMATION rather than warning, for the same reason: nothing is being
+             skipped that a configured deployment would have done differently. Configuring real mail means
+             registering a real <see cref="T:Tebrazi.SharedKernel.Abstractions.IEmailSender"/> AFTER <c>AddInfrastructureShared</c>, whose
+             registration then wins.</para>
+            
+             <para>The body is deliberately NOT logged. An invite link is a credential-shaped URL and the
+             message body can carry clinical context; the recipient, subject and size are enough to confirm
+             the send happened.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedInventoryDeductionWriter">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IInventoryDeductionWriter"/>, registered so
+             <c>PUT /api/prescriptions/{id}/dispense</c> can be built and route-tested before the Inventory
+             module exists.
+            
+             <para><b>What it does not reproduce.</b> Everything at prescriptions.js:466-508 — the unscoped
+             item read, the inactive-item skip, the per-item transaction pairing an atomic
+             <c>currentStock</c> decrement with a DISPENSED <c>inventory_transactions</c> row, the
+             negative-stock rollback that leaves that transaction row orphaned, and the NaN-quantity path
+             that fails the request outright. Stock levels do NOT change for a prescription dispensed
+             against this implementation, and no transaction history is recorded.</para>
+            
+             <para><b>Why the endpoint still answers correctly.</b> It returns an EMPTY list, which the
+             dispense response renders as <c>"inventoryDeducted": []</c> — a value Node genuinely produces
+             on several of its own paths (no <c>inventoryItems</c> in the body, a non-array value, or every
+             item skipped), and the one the client actually sees today, because
+             <c>PrescriptionsPage.jsx</c> sends no body at all. So for the real client this placeholder is
+             behaviourally complete. What IS lost is the distinction: a caller that DOES send items gets
+             <c>[]</c> with no hint that nothing was taken, and the NaN-quantity 500 becomes a 200.</para>
+            
+             <para>It returns empty rather than null deliberately. Null is this port's "could not be
+             performed" signal and would make the caller emit
+             <c>500 {"error":"Failed to dispense prescription"}</c> on every dispense — a status the
+             endpoint should not carry just because a downstream module is missing, given that the
+             prescription itself was dispensed successfully.</para>
+            
+             <para>Owner: the Inventory module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IInventoryDeductionWriter"/> AFTER <c>AddInfrastructureShared</c>, whose
+             registration then wins.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedInventoryDeductionWriter.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedInventoryDeductionWriter})">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IInventoryDeductionWriter"/>, registered so
+             <c>PUT /api/prescriptions/{id}/dispense</c> can be built and route-tested before the Inventory
+             module exists.
+            
+             <para><b>What it does not reproduce.</b> Everything at prescriptions.js:466-508 — the unscoped
+             item read, the inactive-item skip, the per-item transaction pairing an atomic
+             <c>currentStock</c> decrement with a DISPENSED <c>inventory_transactions</c> row, the
+             negative-stock rollback that leaves that transaction row orphaned, and the NaN-quantity path
+             that fails the request outright. Stock levels do NOT change for a prescription dispensed
+             against this implementation, and no transaction history is recorded.</para>
+            
+             <para><b>Why the endpoint still answers correctly.</b> It returns an EMPTY list, which the
+             dispense response renders as <c>"inventoryDeducted": []</c> — a value Node genuinely produces
+             on several of its own paths (no <c>inventoryItems</c> in the body, a non-array value, or every
+             item skipped), and the one the client actually sees today, because
+             <c>PrescriptionsPage.jsx</c> sends no body at all. So for the real client this placeholder is
+             behaviourally complete. What IS lost is the distinction: a caller that DOES send items gets
+             <c>[]</c> with no hint that nothing was taken, and the NaN-quantity 500 becomes a 200.</para>
+            
+             <para>It returns empty rather than null deliberately. Null is this port's "could not be
+             performed" signal and would make the caller emit
+             <c>500 {"error":"Failed to dispense prescription"}</c> on every dispense — a status the
+             endpoint should not carry just because a downstream module is missing, given that the
+             prescription itself was dispensed successfully.</para>
+            
+             <para>Owner: the Inventory module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IInventoryDeductionWriter"/> AFTER <c>AddInfrastructureShared</c>, whose
+             registration then wins.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedMedicationReminderScheduler">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IMedicationReminderScheduler"/>, registered so
+             <c>PUT /api/prescriptions/{id}/send</c> can be built and route-tested before the Reminders
+             module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>reminders</c> work at
+             prescriptions.js:369-404 — the case-sensitive <c>title contains drugName</c> purge of the
+             patient's ACTIVE medication reminders, and the one row per dose time that replaces them. A
+             patient whose prescription was sent against this implementation gets NO medication reminders,
+             and their previously existing ones are left exactly as they were rather than being purged.
+             The dose schedule itself IS computed — it lives on the caller's side in
+             <c>Tebrazi.Prescriptions.Application.Services.MedicationSchedule</c> — so the rows arrive here
+             fully formed and are simply dropped.</para>
+            
+             <para><b>Why the endpoint still answers correctly.</b> Nothing about the reminders appears in
+             the <c>/send</c> response: no count, no ids, no flag. Returning 0 is a value Node itself
+             produces whenever a prescription's medications carry no usable <c>frequency</c>, and the only
+             consequence is that the caller skips the <c>MEDICATION_REMINDER_SET</c> notification — which
+             is the right answer, because no reminders were set. So the 200 body is byte-identical to
+             Node's and the patient's inbox is honest; what is missing is the reminders themselves.</para>
+            
+             <para>Owner: the Reminders module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IMedicationReminderScheduler"/> AFTER <c>AddInfrastructureShared</c>, whose
+             registration then wins.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedMedicationReminderScheduler.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedMedicationReminderScheduler})">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IMedicationReminderScheduler"/>, registered so
+             <c>PUT /api/prescriptions/{id}/send</c> can be built and route-tested before the Reminders
+             module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>reminders</c> work at
+             prescriptions.js:369-404 — the case-sensitive <c>title contains drugName</c> purge of the
+             patient's ACTIVE medication reminders, and the one row per dose time that replaces them. A
+             patient whose prescription was sent against this implementation gets NO medication reminders,
+             and their previously existing ones are left exactly as they were rather than being purged.
+             The dose schedule itself IS computed — it lives on the caller's side in
+             <c>Tebrazi.Prescriptions.Application.Services.MedicationSchedule</c> — so the rows arrive here
+             fully formed and are simply dropped.</para>
+            
+             <para><b>Why the endpoint still answers correctly.</b> Nothing about the reminders appears in
+             the <c>/send</c> response: no count, no ids, no flag. Returning 0 is a value Node itself
+             produces whenever a prescription's medications carry no usable <c>frequency</c>, and the only
+             consequence is that the caller skips the <c>MEDICATION_REMINDER_SET</c> notification — which
+             is the right answer, because no reminders were set. So the 200 body is byte-identical to
+             Node's and the patient's inbox is honest; what is missing is the reminders themselves.</para>
+            
+             <para>Owner: the Reminders module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IMedicationReminderScheduler"/> AFTER <c>AddInfrastructureShared</c>, whose
+             registration then wins.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedPatientNoteWriter">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/>, registered so
+             <c>POST /api/appointments/{id}/intake-note</c> can be built and route-tested before the
+             PatientNotes module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>patient_notes</c> upsert at
+             appointments.js:1157-1179 — the <c>startsWith</c> dedupe lookup, and the create that always
+             runs because that lookup never matches.</para>
+            
+             <para><b>This one CANNOT degrade gracefully, and does not pretend to.</b> Unlike the
+             notification, waiting-room and payment placeholders, the note is this endpoint's whole
+             product: its id, content and timestamps ARE the 200 body. Returning a synthesised record
+             would report a note that nobody can read back, so it returns null instead, and the calling
+             handler is required to answer with Node's own failure body for the route,
+             <c>500 {"error":"Failed to save intake note"}</c>. Until PatientNotes lands, this endpoint is
+             a documented 500 — which is honest about the missing write, and is a status the client
+             already handles from Node's own catch.</para>
+            
+             <para>Owner: the PatientNotes module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/> AFTER <c>AddInfrastructureShared</c>, whose registration
+             then wins — and, on SQL Server, indexing around
+             <c>@@unique([physicianUserId, patientUserId, subprofileId])</c> with a NULL-tolerant filtered
+             index, or the second note for a physician/patient pair fails where Node's succeeds.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedPatientNoteWriter.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedPatientNoteWriter})">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/>, registered so
+             <c>POST /api/appointments/{id}/intake-note</c> can be built and route-tested before the
+             PatientNotes module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>patient_notes</c> upsert at
+             appointments.js:1157-1179 — the <c>startsWith</c> dedupe lookup, and the create that always
+             runs because that lookup never matches.</para>
+            
+             <para><b>This one CANNOT degrade gracefully, and does not pretend to.</b> Unlike the
+             notification, waiting-room and payment placeholders, the note is this endpoint's whole
+             product: its id, content and timestamps ARE the 200 body. Returning a synthesised record
+             would report a note that nobody can read back, so it returns null instead, and the calling
+             handler is required to answer with Node's own failure body for the route,
+             <c>500 {"error":"Failed to save intake note"}</c>. Until PatientNotes lands, this endpoint is
+             a documented 500 — which is honest about the missing write, and is a status the client
+             already handles from Node's own catch.</para>
+            
+             <para>Owner: the PatientNotes module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/> AFTER <c>AddInfrastructureShared</c>, whose registration
+             then wins — and, on SQL Server, indexing around
+             <c>@@unique([physicianUserId, patientUserId, subprofileId])</c> with a NULL-tolerant filtered
+             index, or the second note for a physician/patient pair fails where Node's succeeds.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedPaymentWriter">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/>, registered so
+             <c>PUT /api/appointments/{id}/check-in</c> can be built and route-tested before the Payments
+             module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>payments</c> insert at
+             appointments.js:1091-1103 — a PENDING, CASH, EGP row for the consultation or follow-up fee —
+             and the <c>findFirst({ appointmentId })</c> duplicate guard in front of it. Reception is NOT
+             shown an amount to collect for a patient checked in against this implementation.</para>
+            
+             <para><b>Why the endpoint still answers correctly.</b> It returns null, which the check-in
+             response renders as <c>"payment": null</c> — a value Node genuinely produces on three of its
+             own paths (a payment already exists, the clinic row could not be read, or the write threw).
+             So the response stays a shape the client already handles, and nothing is fabricated. What
+             IS lost is the distinction: against this implementation <c>payment</c> is ALWAYS null, and a
+             client cannot tell that from "already paid".</para>
+            
+             <para>Owner: the Payments module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/> AFTER <c>AddInfrastructureShared</c>, whose registration then
+             wins.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedPaymentWriter.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedPaymentWriter})">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/>, registered so
+             <c>PUT /api/appointments/{id}/check-in</c> can be built and route-tested before the Payments
+             module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>payments</c> insert at
+             appointments.js:1091-1103 — a PENDING, CASH, EGP row for the consultation or follow-up fee —
+             and the <c>findFirst({ appointmentId })</c> duplicate guard in front of it. Reception is NOT
+             shown an amount to collect for a patient checked in against this implementation.</para>
+            
+             <para><b>Why the endpoint still answers correctly.</b> It returns null, which the check-in
+             response renders as <c>"payment": null</c> — a value Node genuinely produces on three of its
+             own paths (a payment already exists, the clinic row could not be read, or the write threw).
+             So the response stays a shape the client already handles, and nothing is fabricated. What
+             IS lost is the distinction: against this implementation <c>payment</c> is ALWAYS null, and a
+             client cannot tell that from "already paid".</para>
+            
+             <para>Owner: the Payments module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IPaymentWriter"/> AFTER <c>AddInfrastructureShared</c>, whose registration then
+             wins.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedWaitingQueueWriter">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/>, registered so the two endpoints that push
+             onto the waiting room can be built and route-tested before the WaitingRoom module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>waiting_queues</c> insert at
+             appointments.js:670-684 (<c>POST /api/appointments/walk-in</c>) and appointments.js:1048-1060
+             (<c>PUT /api/appointments/{id}/check-in</c>), together with the already-queued test and the
+             <c>queueNumber</c> assignment that precede each. A patient checked in against this
+             implementation is NOT in the clinic's waiting room, and
+             <c>GET /api/waiting-room/...</c> — an endpoint this port's owner will publish — would not
+             list them.</para>
+            
+             <para><b>What is unaffected.</b> Both calling endpoints answer correctly regardless: neither
+             response body carries any queue field, and Node itself swallows a failed enqueue. And
+             <c>GET /api/appointments/queue</c> does not read this table at all — it reads
+             <c>appointments</c> and <c>visits</c> and parses the <c>CHECKIN:</c> marker out of
+             <c>appointments.notes</c> (appointments.js:1236-1287), all of which the Appointments module
+             owns, so it returns real data.</para>
+            
+             <para>Owner: the WaitingRoom module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/> AFTER <c>AddInfrastructureShared</c>, whose registration
+             then wins.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedWaitingQueueWriter.#ctor(Microsoft.Extensions.Logging.ILogger{Tebrazi.Infrastructure.Shared.Placeholders.UnimplementedWaitingQueueWriter})">
+             <summary>
+             The placeholder <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/>, registered so the two endpoints that push
+             onto the waiting room can be built and route-tested before the WaitingRoom module exists.
+            
+             <para><b>What it does not reproduce.</b> The <c>waiting_queues</c> insert at
+             appointments.js:670-684 (<c>POST /api/appointments/walk-in</c>) and appointments.js:1048-1060
+             (<c>PUT /api/appointments/{id}/check-in</c>), together with the already-queued test and the
+             <c>queueNumber</c> assignment that precede each. A patient checked in against this
+             implementation is NOT in the clinic's waiting room, and
+             <c>GET /api/waiting-room/...</c> — an endpoint this port's owner will publish — would not
+             list them.</para>
+            
+             <para><b>What is unaffected.</b> Both calling endpoints answer correctly regardless: neither
+             response body carries any queue field, and Node itself swallows a failed enqueue. And
+             <c>GET /api/appointments/queue</c> does not read this table at all — it reads
+             <c>appointments</c> and <c>visits</c> and parses the <c>CHECKIN:</c> marker out of
+             <c>appointments.notes</c> (appointments.js:1236-1287), all of which the Appointments module
+             owns, so it returns real data.</para>
+            
+             <para>Owner: the WaitingRoom module. Replacing this means registering a real
+             <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/> AFTER <c>AddInfrastructureShared</c>, whose registration
+             then wins.</para>
+             </summary>
+        </member>
+    </members>
+</doc>

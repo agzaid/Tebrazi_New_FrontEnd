@@ -1,0 +1,315 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Notifications.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationsDbContext">
+            <summary>The Notifications module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore">
+            <summary>Data access for the <c>notifications</c> table.</summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore.ListRecentAsync(System.String,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            The newest <paramref name="limit"/> notifications for a user. The notification centre
+            never pages — it shows one capped list — so this skips the <c>COUNT</c>
+            <see cref="M:Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore.PageAsync(System.String,System.Boolean,System.Int32,System.Int32,System.Threading.CancellationToken)"/> would issue.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore.ListUnreadForUpdateAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Every unread notification of a user, TRACKED — mark-all-read mutates each one so the
+            read timestamp and the audit stamps go through the entity, not a bulk UPDATE.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse">
+            <summary>
+            One row of the notification centre, field-for-field the Prisma <c>Notification</c> the Node
+            routes returned.
+            </summary>
+            <param name="Id">The notification id — what <c>PUT /notifications/{id}/read</c> takes.</param>
+            <param name="UserId">The recipient. Always the caller on this surface.</param>
+            <param name="Type">
+            The notification kind, e.g. <c>VISIT_COMPLETED</c>. Free text, not an enum: the client keys a
+            lookup table off it and falls back to a generic bell for anything it does not know.
+            </param>
+            <param name="Title">The headline.</param>
+            <param name="Message">The body line. May be empty — the Node column allows it.</param>
+            <param name="Data">
+            The payload the client navigates on (<c>data.visitId</c>, <c>data.appointmentId</c>, …).
+            Returned as a node, not a quoted string: the Postgres column was <c>Json?</c>.
+            </param>
+            <param name="IsRead">Whether it has been read. Drives the unread dot and the badge count.</param>
+            <param name="ReadAt">When it was read, or <c>null</c> while unread.</param>
+            <param name="CreatedAt">When it was raised. The list is sorted by this, newest first.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.Text.Json.Nodes.JsonNode,System.Boolean,System.Nullable{System.DateTime},System.DateTime)">
+            <summary>
+            One row of the notification centre, field-for-field the Prisma <c>Notification</c> the Node
+            routes returned.
+            </summary>
+            <param name="Id">The notification id — what <c>PUT /notifications/{id}/read</c> takes.</param>
+            <param name="UserId">The recipient. Always the caller on this surface.</param>
+            <param name="Type">
+            The notification kind, e.g. <c>VISIT_COMPLETED</c>. Free text, not an enum: the client keys a
+            lookup table off it and falls back to a generic bell for anything it does not know.
+            </param>
+            <param name="Title">The headline.</param>
+            <param name="Message">The body line. May be empty — the Node column allows it.</param>
+            <param name="Data">
+            The payload the client navigates on (<c>data.visitId</c>, <c>data.appointmentId</c>, …).
+            Returned as a node, not a quoted string: the Postgres column was <c>Json?</c>.
+            </param>
+            <param name="IsRead">Whether it has been read. Drives the unread dot and the badge count.</param>
+            <param name="ReadAt">When it was read, or <c>null</c> while unread.</param>
+            <param name="CreatedAt">When it was raised. The list is sorted by this, newest first.</param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.Id">
+            <summary>The notification id — what <c>PUT /notifications/{id}/read</c> takes.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.UserId">
+            <summary>The recipient. Always the caller on this surface.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.Type">
+            <summary>
+            The notification kind, e.g. <c>VISIT_COMPLETED</c>. Free text, not an enum: the client keys a
+            lookup table off it and falls back to a generic bell for anything it does not know.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.Title">
+            <summary>The headline.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.Message">
+            <summary>The body line. May be empty — the Node column allows it.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.Data">
+            <summary>
+            The payload the client navigates on (<c>data.visitId</c>, <c>data.appointmentId</c>, …).
+            Returned as a node, not a quoted string: the Postgres column was <c>Json?</c>.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.IsRead">
+            <summary>Whether it has been read. Drives the unread dot and the badge count.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.ReadAt">
+            <summary>When it was read, or <c>null</c> while unread.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationResponse.CreatedAt">
+            <summary>When it was raised. The list is sorted by this, newest first.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.ApiModels.Responses.UnreadCountResponse">
+            <summary>
+            The bell badge's body: <c>{ "count": 3 }</c>. A bare integer would also be valid JSON, but the
+            client reads <c>res.data.count</c>, so the object is the contract.
+            </summary>
+            <param name="Count">How many of the caller's notifications are unread.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.ApiModels.Responses.UnreadCountResponse.#ctor(System.Int32)">
+            <summary>
+            The bell badge's body: <c>{ "count": 3 }</c>. A bare integer would also be valid JSON, but the
+            client reads <c>res.data.count</c>, so the object is the contract.
+            </summary>
+            <param name="Count">How many of the caller's notifications are unread.</param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.UnreadCountResponse.Count">
+            <summary>How many of the caller's notifications are unread.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.ApiModels.Responses.MessageResponse">
+            <summary>Generic acknowledgement, matching the Node <c>{ message }</c> bodies.</summary>
+            <param name="Message">The human-readable confirmation.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.ApiModels.Responses.MessageResponse.#ctor(System.String)">
+            <summary>Generic acknowledgement, matching the Node <c>{ message }</c> bodies.</summary>
+            <param name="Message">The human-readable confirmation.</param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.ApiModels.Responses.MessageResponse.Message">
+            <summary>The human-readable confirmation.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationMapper">
+            <summary>Entity to wire shape. The only mapper this module needs.</summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationMapper.ToResponse(Tebrazi.Notifications.Domain.Entities.Notification)">
+            <summary>Projects one stored notification onto its response.</summary>
+            <param name="notification">The row to project.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.ApiModels.Responses.NotificationMapper.ParseData(System.String)">
+            <summary>
+            The <c>data</c> column holds whatever the publisher serialized. Valid JSON is returned as
+            a node so it reaches the client as an object; anything else is passed through as a string
+            rather than dropped, because the client already handles both.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery">
+            <summary>The caller's notification list, newest first.</summary>
+            <param name="UserId">The recipient. Always the bearer token's subject.</param>
+            <param name="Limit">
+            How many rows to return. Anything below 1 falls back to the default 25 — the Node route's
+            <c>parseInt(limit) || 20</c> did the same for a missing or unparseable value. A negative
+            limit is NOT passed through to the query the way Prisma's <c>take</c> would accept it.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery.#ctor(System.String,System.Int32)">
+            <summary>The caller's notification list, newest first.</summary>
+            <param name="UserId">The recipient. Always the bearer token's subject.</param>
+            <param name="Limit">
+            How many rows to return. Anything below 1 falls back to the default 25 — the Node route's
+            <c>parseInt(limit) || 20</c> did the same for a missing or unparseable value. A negative
+            limit is NOT passed through to the query the way Prisma's <c>take</c> would accept it.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery.UserId">
+            <summary>The recipient. Always the bearer token's subject.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery.Limit">
+            <summary>
+            How many rows to return. Anything below 1 falls back to the default 25 — the Node route's
+            <c>parseInt(limit) || 20</c> did the same for a missing or unparseable value. A negative
+            limit is NOT passed through to the query the way Prisma's <c>take</c> would accept it.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery.DefaultLimit">
+            <summary>What the notification centre asks for, and what an absent limit means.</summary>
+        </member>
+        <member name="F:Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery.MaxLimit">
+            <summary>
+            The ceiling. The bell is a dropdown, not a paged archive; an unbounded limit would let a
+            single request materialise a user's entire notification history.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.ListNotificationsHandler">
+             <summary>
+             Port of <c>GET /api/notifications</c> (notifications.js:15-28), re-exposed at
+             <c>/api/patient/notifications</c>.
+            
+             <para>The Node body was <c>{ notifications, total }</c>. This surface returns the array at the
+             top level, like every other list in the patient area, and drops <c>total</c> — nothing pages
+             this list, so the second query that produced the count bought nothing.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.ListNotificationsHandler.#ctor(Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore)">
+             <summary>
+             Port of <c>GET /api/notifications</c> (notifications.js:15-28), re-exposed at
+             <c>/api/patient/notifications</c>.
+            
+             <para>The Node body was <c>{ notifications, total }</c>. This surface returns the array at the
+             top level, like every other list in the patient area, and drops <c>total</c> — nothing pages
+             this list, so the second query that produced the count bought nothing.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.ListNotificationsHandler.Handle(Tebrazi.Notifications.Application.UseCases.ListNotificationsQuery,System.Threading.CancellationToken)">
+            <summary>Reads the newest notifications for the caller.</summary>
+            <param name="request">The query.</param>
+            <param name="cancellationToken">Aborts with the request.</param>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.GetUnreadCountQuery">
+            <summary>How many unread notifications the caller has.</summary>
+            <param name="UserId">The recipient. Always the bearer token's subject.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.GetUnreadCountQuery.#ctor(System.String)">
+            <summary>How many unread notifications the caller has.</summary>
+            <param name="UserId">The recipient. Always the bearer token's subject.</param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.UseCases.GetUnreadCountQuery.UserId">
+            <summary>The recipient. Always the bearer token's subject.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.GetUnreadCountHandler">
+            <summary>
+            Port of <c>GET /api/notifications/unread-count</c> (notifications.js:31-38). Polled every
+            thirty seconds by the bell badge, which is why the index on
+            <c>(user_id, is_read)</c> exists.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.GetUnreadCountHandler.#ctor(Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore)">
+            <summary>
+            Port of <c>GET /api/notifications/unread-count</c> (notifications.js:31-38). Polled every
+            thirty seconds by the bell badge, which is why the index on
+            <c>(user_id, is_read)</c> exists.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.GetUnreadCountHandler.Handle(Tebrazi.Notifications.Application.UseCases.GetUnreadCountQuery,System.Threading.CancellationToken)">
+            <summary>Counts the caller's unread rows.</summary>
+            <param name="request">The query.</param>
+            <param name="cancellationToken">Aborts with the request.</param>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadCommand">
+            <summary>Marks one notification read.</summary>
+            <param name="Id">The notification to mark.</param>
+            <param name="UserId">The caller. A row belonging to anyone else is a 404.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadCommand.#ctor(System.String,System.String)">
+            <summary>Marks one notification read.</summary>
+            <param name="Id">The notification to mark.</param>
+            <param name="UserId">The caller. A row belonging to anyone else is a 404.</param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadCommand.Id">
+            <summary>The notification to mark.</summary>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadCommand.UserId">
+            <summary>The caller. A row belonging to anyone else is a 404.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadHandler">
+             <summary>
+             Port of <c>PUT /api/notifications/:id/read</c> (notifications.js:41-48).
+            
+             <para><b>Deliberate divergence.</b> Node ran an <c>updateMany</c> filtered by id AND userId
+             and answered <c>{ success: true }</c> whether or not it matched, so a foreign id was
+             indistinguishable from one's own. Here a missing or foreign id is
+             <see cref="T:Tebrazi.SharedKernel.Exceptions.NotFoundException"/> — 404, never 403, so the response does not disclose that the
+             row exists.</para>
+            
+             <para>Re-reading an already-read notification succeeds and does not move
+             <c>readAt</c>: <c>Notification.MarkRead</c> is idempotent.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadHandler.#ctor(Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationsDbContext,Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore)">
+             <summary>
+             Port of <c>PUT /api/notifications/:id/read</c> (notifications.js:41-48).
+            
+             <para><b>Deliberate divergence.</b> Node ran an <c>updateMany</c> filtered by id AND userId
+             and answered <c>{ success: true }</c> whether or not it matched, so a foreign id was
+             indistinguishable from one's own. Here a missing or foreign id is
+             <see cref="T:Tebrazi.SharedKernel.Exceptions.NotFoundException"/> — 404, never 403, so the response does not disclose that the
+             row exists.</para>
+            
+             <para>Re-reading an already-read notification succeeds and does not move
+             <c>readAt</c>: <c>Notification.MarkRead</c> is idempotent.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.MarkNotificationReadHandler.Handle(Tebrazi.Notifications.Application.UseCases.MarkNotificationReadCommand,System.Threading.CancellationToken)">
+            <summary>Marks the row read, or 404s.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">Aborts with the request.</param>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadCommand">
+            <summary>Marks every unread notification of the caller read.</summary>
+            <param name="UserId">The caller.</param>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadCommand.#ctor(System.String)">
+            <summary>Marks every unread notification of the caller read.</summary>
+            <param name="UserId">The caller.</param>
+        </member>
+        <member name="P:Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadCommand.UserId">
+            <summary>The caller.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadHandler">
+            <summary>
+            Port of <c>PUT /api/notifications/read-all</c> (notifications.js:51-58). Succeeds with nothing
+            to do when the caller has no unread notifications — the Node <c>updateMany</c> behaved the
+            same way, and the button is clickable with an empty list.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadHandler.#ctor(Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationsDbContext,Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationStore)">
+            <summary>
+            Port of <c>PUT /api/notifications/read-all</c> (notifications.js:51-58). Succeeds with nothing
+            to do when the caller has no unread notifications — the Node <c>updateMany</c> behaved the
+            same way, and the button is clickable with an empty list.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadHandler.Handle(Tebrazi.Notifications.Application.UseCases.MarkAllNotificationsReadCommand,System.Threading.CancellationToken)">
+            <summary>Marks the caller's unread rows read in one unit of work.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">Aborts with the request.</param>
+        </member>
+    </members>
+</doc>

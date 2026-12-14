@@ -142,7 +142,7 @@
     },
     "womensHealth": {
         "title": "Women's Health",
-        "subtitle": "Period tracking, pregnancy monitoring, and baby care"
+        "subtitle": "Period tracking and pregnancy monitoring"
     },
     "newsfeed": {
         "title": "Physician Newsfeed",
@@ -758,6 +758,11 @@
         },
         "signUp": "Sign up",
         "noAccount": "Don't have an account?"
+    },
+    "rx": {
+        "removeMedTitle": "Remove medication?",
+        "removeMedMessage": "{{name}} will be permanently removed from your medications. This action cannot be undone.",
+        "removeMedConfirm": "Remove"
     },
     "common": {
         "welcome": "Welcome",

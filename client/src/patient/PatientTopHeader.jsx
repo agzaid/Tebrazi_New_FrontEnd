@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import {
     Menu, Search, ChevronDown, Sun, Moon, Settings, LogOut,
     Bell, Check, CheckCheck, X,
-    Home, Heart, Bot, Clock, FolderOpen, Shield,
-    Stethoscope, Calendar, FileText, Pill, Users
+    Home, Heart, Bot, Clock, FolderOpen, Shield, Syringe,
+    Stethoscope, Calendar, FileText, Pill, Users, AlarmClock
 } from 'lucide-react';
 import patientApi from './patientApi';
+import toast from '../utils/toast';
 import '../components/TopHeader.css';
 import './patient.css';
 
@@ -33,6 +34,7 @@ const NOTIFICATION_TYPES = {
     REFILL_RESPONSE: { icon: Pill, color: '#22c55e' },
     MEDICATION_STOPPED: { icon: Pill, color: '#ef4444' },
     MEDICATION_REMINDER: { icon: Bell, color: '#E0AA3E' },
+    MEDICATION_DUE: { icon: Bell, color: '#0f9d8a' },
     FOLLOW_UP_REMINDER: { icon: Clock, color: '#f59e0b' },
     LAB_RESULT_UPLOADED: { icon: FileText, color: '#0ea5e9' },
     DOCUMENT_SHARED: { icon: FolderOpen, color: '#06b6d4' },
@@ -56,6 +58,7 @@ const NOTIFICATION_TARGET = {
     REFILL_RESPONSE: '/prescriptions',
     MEDICATION_STOPPED: '/prescriptions',
     MEDICATION_REMINDER: '/reminders',
+    MEDICATION_DUE: '/pill-organizer',
     FOLLOW_UP_REMINDER: '/reminders',
     LAB_RESULT_UPLOADED: '/health-vault',
     DOCUMENT_SHARED: '/health-vault',
@@ -88,16 +91,34 @@ const PatientNotifications = () => {
     const [loading, setLoading] = useState(false);
     const ref = useRef(null);
 
-    // Poll unread count every 30s
+    // Poll the unread count; when it goes UP, pop the newest notification up so a due dose is
+    // noticed even when the bell is out of sight.
+    const lastCount = useRef(null);
     useEffect(() => {
         const fetchCount = () => {
             patientApi.get('/notifications/unread-count')
-                .then(r => setUnreadCount(r.data?.count || 0))
+                .then(r => {
+                    const count = r.data?.count || 0;
+                    if (lastCount.current !== null && count > lastCount.current) {
+                        patientApi.get('/notifications?limit=1')
+                            .then(n => {
+                                const latest = Array.isArray(n.data) ? n.data[0] : null;
+                                if (latest) toast.info(`${latest.title} — ${latest.message}`);
+                            })
+                            .catch(() => { });
+                    }
+                    lastCount.current = count;
+                    setUnreadCount(count);
+                })
                 .catch(() => { });
         };
         fetchCount();
-        const interval = setInterval(fetchCount, 30000);
-        return () => clearInterval(interval);
+        const interval = setInterval(fetchCount, 15000);
+        window.addEventListener('focus', fetchCount);
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('focus', fetchCount);
+        };
     }, []);
 
     // Fetch the list when the panel opens
@@ -304,11 +325,13 @@ const PatientTopHeader = ({ onOpenSidebar }) => {
         { id: 'health-timeline', label: t('nav.timeline', 'Timeline'), path: '/health-timeline', icon: Clock },
         { id: 'health-vault', label: t('nav.healthVault', 'Health Vault'), path: '/health-vault', icon: FolderOpen },
         { id: 'womens-health', label: t('nav.womensHealth', "Women's Health"), path: '/womens-health', icon: Heart },
+        { id: 'child-vaccines', label: t('nav.childVaccines', 'Child Vaccines'), path: '/child-vaccines', icon: Syringe },
         { id: 'health-alerts', label: t('nav.healthAlerts', 'Health Alerts'), path: '/health-alerts', icon: Shield },
         { id: 'connections', label: t('nav.careTeam', 'Care Team'), path: '/connections', icon: Stethoscope },
         { id: 'appointments', label: t('nav.appointments', 'Appointments'), path: '/appointments', icon: Calendar },
         { id: 'visit-inbox', label: t('nav.myVisits', 'My Visits'), path: '/visit-inbox', icon: FileText },
         { id: 'prescriptions', label: t('nav.prescriptions', 'Prescriptions'), path: '/prescriptions', icon: Pill },
+        { id: 'pill-organizer', label: t('nav.pillOrganizer', 'Pill Organiser'), path: '/pill-organizer', icon: AlarmClock },
         { id: 'family', label: t('nav.familyHub', 'Family Hub'), path: '/family', icon: Users },
         { id: 'reminders', label: t('nav.reminders', 'Reminders'), path: '/reminders', icon: Bell },
         { id: 'settings', label: t('nav.settings', 'Settings'), path: '/settings', icon: Settings },

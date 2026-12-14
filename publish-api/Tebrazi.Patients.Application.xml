@@ -1,0 +1,1273 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Patients.Application</name>
+    </assembly>
+    <members>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore.ListAllAsync(System.String,System.Threading.CancellationToken)">
+             <summary>
+             EVERY dependant on the account, deactivated ones included.
+            
+             <para><c>GET /api/patients/health-summary</c> needs it: its include is a bare
+             <c>subprofiles: { include: … }</c> with NO <c>where</c> (patients.js:945-947), so a
+             deactivated dependant still appears under "## Family Members" and still counts towards
+             <c>stats.familyMembers</c>. <see cref="M:Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore.ListActiveAsync(System.String,System.Threading.CancellationToken)"/> would silently drop them.</para>
+            
+             <para><c>/dashboard</c> and <c>/medications/reconciled</c> need it for a different
+             reason: a visit or a prescription may reference a dependant who has since been
+             deactivated, and <c>v.subprofile?.name</c> resolves through the relation, which no
+             <c>isActive</c> filter touches. Resolving <c>forMember</c> from the ACTIVE list only
+             would print "Self" for that row.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore.BelongsToAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Confirms a subprofile belongs to a profile before its records are touched.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore">
+            <summary>
+            The three health-record types share an interface because their endpoints are identical apart
+            from the payload. Every read here excludes soft-deleted rows.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListAllergiesForAccountAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.String},System.Boolean,System.Threading.CancellationToken)">
+             <summary>
+             The account holder's allergies plus those of the named dependants, in one query.
+             </summary>
+             <param name="patientProfileId">The account holder's profile id.</param>
+             <param name="subprofileIds">
+             The dependants to include. Empty means "the account holder's own rows only" — it is a
+             filter that matches no dependant, never one that matches every dependant.
+             </param>
+             <param name="newestFirst">
+             <c>true</c> — the default — orders by <c>createdAt</c> DESC, which is what the Node reads
+             that PIN an order ask for (<c>/medications/reconciled</c>, patients.js:558, and the
+             dashboard's medication strip, patients.js:730-741, both of which then cap the result).
+            
+             <para><c>false</c> orders by <c>createdAt</c> ASC, for the callers whose Node counterpart
+             pins NO order: <c>/health-summary</c> reads these three collections off a bare nested
+             include (patients.js:942-948), so Prisma emits no ORDER BY and Postgres hands back the
+             rows of these append-only tables in insertion order — oldest first. Ascending is the
+             faithful reproduction; leaving the default DESC in place printed every summary bullet
+             backwards.</para>
+             </param>
+             <param name="ct">Cancellation.</param>
+             <returns>The union, newest first unless <paramref name="newestFirst"/> says otherwise.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListConditionsForAccountAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.String},System.Boolean,System.Threading.CancellationToken)">
+            <inheritdoc cref="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListAllergiesForAccountAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.String},System.Boolean,System.Threading.CancellationToken)"/>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListMedicationsForAccountAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.String},System.Boolean,System.Threading.CancellationToken)">
+            <inheritdoc cref="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListAllergiesForAccountAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.String},System.Boolean,System.Threading.CancellationToken)"/>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListMedicationsForUpdateAsync(System.String,System.String,System.Threading.CancellationToken)">
+             <summary>
+             One owner's medications, TRACKED, for the clear-all write
+             (<c>DELETE /api/patient/medications</c>).
+            
+             <para><see cref="M:Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore.ListMedicationsAsync(System.String,System.String,System.Threading.CancellationToken)"/> cannot serve it: its rows are
+             <c>AsNoTracking</c>, so soft-deleting them would stage nothing and
+             <c>SaveChangesAsync</c> would write zero rows. Owner selection is the same —
+             a null <paramref name="subprofileId"/> means the account holder's own rows.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Abstractions.Persistence.IExternalCareStore.ListAllVisitsForPatientAsync(System.String,System.Int32,System.Threading.CancellationToken)">
+             <summary>
+             The patient's external visits across ALL owners — their own and every dependant's —
+             newest first, capped at <paramref name="limit"/>.
+            
+             <para><see cref="M:Tebrazi.Patients.Application.Abstractions.Persistence.IExternalCareStore.ListVisitsAsync(System.String,System.String,System.Threading.CancellationToken)"/> cannot express this: passing a null subprofile there
+             means "the account holder's OWN visits" and adds <c>SubprofileId == null</c>.
+             <c>GET /api/patients/health-summary</c> queries
+             <c>where: { patientUserId }</c> with no subprofile clause at all
+             (patients.js:1033-1037), so a consultation logged for a child appears in the summary and
+             its medications count towards <c>stats.medications</c>.</para>
+             </summary>
+             <param name="patientUserId">The account holder's USER id — external visits are keyed by user, not by profile.</param>
+             <param name="limit">Node's <c>take</c>; the health summary passes 10.</param>
+             <param name="ct">Cancellation.</param>
+             <returns>The visits, <c>visitDate</c> descending.</returns>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardResponse">
+             <summary>
+             The dashboard body. Node builds it in two places and the two DIFFER BY ONE KEY.
+            
+             <para>The no-profile early return (patients.js:688-698) sends <c>profile: null</c>, six empty
+             arrays and a four-zero <c>stats</c> — and NO <c>upcomingFollowUps</c> key at all. The
+             populated return (patients.js:868-915) adds it. Hence
+             <see cref="P:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardResponse.UpcomingFollowUps"/> is nullable and ignored when null: null means "Node did not
+             send this key", not "Node sent an empty array". Every new patient's very first dashboard load
+             takes the early branch, so getting this wrong is not an edge case.</para>
+            
+             <para>The early return is a <b>200</b>, not a 404.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardResponse.#ctor(Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardProfile,System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardDoctor},System.Collections.Generic.IReadOnlyList{System.Object},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardAppointment},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardVisit},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardFamilyMember},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardReminder},Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardStats,System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardFollowUp})">
+             <summary>
+             The dashboard body. Node builds it in two places and the two DIFFER BY ONE KEY.
+            
+             <para>The no-profile early return (patients.js:688-698) sends <c>profile: null</c>, six empty
+             arrays and a four-zero <c>stats</c> — and NO <c>upcomingFollowUps</c> key at all. The
+             populated return (patients.js:868-915) adds it. Hence
+             <see cref="P:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardResponse.UpcomingFollowUps"/> is nullable and ignored when null: null means "Node did not
+             send this key", not "Node sent an empty array". Every new patient's very first dashboard load
+             takes the early branch, so getting this wrong is not an edge case.</para>
+            
+             <para>The early return is a <b>200</b>, not a 404.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardProfile">
+            <summary>
+            The eight keys of the dashboard's <c>profile</c> object (patients.js:869-877). Not the
+            patient profile row — <c>name</c> and <c>email</c> come from the USER, and the three counts
+            are collection lengths, not columns.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardProfile.#ctor(System.String,System.String,System.String,System.String,System.Nullable{System.DateTime},System.Int32,System.Int32,System.Int32)">
+            <summary>
+            The eight keys of the dashboard's <c>profile</c> object (patients.js:869-877). Not the
+            patient profile row — <c>name</c> and <c>email</c> come from the USER, and the three counts
+            are collection lengths, not columns.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardDoctor">
+            <summary>
+            One connected-doctor card. <c>ConnectedAt</c> is nullable because the column is — Node
+            emits <c>connectedAt: null</c> for an ACCEPTED row whose stamp was never set.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardDoctor.#ctor(System.String,System.String,System.String,System.Boolean,System.Nullable{System.DateTime},System.String)">
+            <summary>
+            One connected-doctor card. <c>ConnectedAt</c> is nullable because the column is — Node
+            emits <c>connectedAt: null</c> for an ACCEPTED row whose stamp was never set.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardSelfMedication">
+            <summary>
+            A self-reported medication on the dashboard: Node spreads the WHOLE Prisma
+            <c>CurrentMedication</c> row and appends <c>source</c> (<c>{ ...m, source: 'SELF_REPORTED' }</c>,
+            patients.js:753-755), so all thirteen columns are on the wire — <c>updatedAt</c> and
+            <c>deletedAt</c> included, which the narrower <c>MedicationResponse</c> used by the CRUD
+            routes does not carry.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardSelfMedication.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Boolean,System.DateTime,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.String)">
+            <summary>
+            A self-reported medication on the dashboard: Node spreads the WHOLE Prisma
+            <c>CurrentMedication</c> row and appends <c>source</c> (<c>{ ...m, source: 'SELF_REPORTED' }</c>,
+            patients.js:753-755), so all thirteen columns are on the wire — <c>updatedAt</c> and
+            <c>deletedAt</c> included, which the narrower <c>MedicationResponse</c> used by the CRUD
+            routes does not carry.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardPrescribedMedication">
+            <summary>
+            A prescribed medication on the dashboard (patients.js:758-765) — SIX keys, and deliberately
+            not the thirteen above. One prescription flattens into one entry per drug line in its opaque
+            <c>medications</c> JSON.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardPrescribedMedication.#ctor(System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            A prescribed medication on the dashboard (patients.js:758-765) — SIX keys, and deliberately
+            not the thirteen above. One prescription flattens into one entry per drug line in its opaque
+            <c>medications</c> JSON.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardAppointment">
+             <summary>
+             An upcoming appointment (patients.js:891-900) — the shape
+             <c>client/src/pages/PatientDashboardPage.jsx:190-215</c> reads.
+            
+             <para>These keys are NEW. The pre-fix Node mapping emitted <c>date</c> and <c>type</c> read
+             from <c>a.date</c> / <c>a.type</c>, neither of which is a column, and the query above it
+             filtered on <c>date</c> and status <c>'SCHEDULED'</c> — so it always threw into a
+             <c>.catch(() =&gt; [])</c> and the array was permanently empty. No client has ever received
+             an element, which is why changing the element shape breaks nothing.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardAppointment.#ctor(System.String,System.DateTime,System.String,System.String,System.String,System.String,System.String,System.String)">
+             <summary>
+             An upcoming appointment (patients.js:891-900) — the shape
+             <c>client/src/pages/PatientDashboardPage.jsx:190-215</c> reads.
+            
+             <para>These keys are NEW. The pre-fix Node mapping emitted <c>date</c> and <c>type</c> read
+             from <c>a.date</c> / <c>a.type</c>, neither of which is a column, and the query above it
+             filtered on <c>date</c> and status <c>'SCHEDULED'</c> — so it always threw into a
+             <c>.catch(() =&gt; [])</c> and the array was permanently empty. No client has ever received
+             an element, which is why changing the element shape breaks nothing.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardVisit">
+            <summary>
+            A recent visit (patients.js:901-910). <c>Diagnosis</c> is a Postgres text ARRAY and reaches
+            the client as a JSON array, never a string.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardVisit.#ctor(System.String,System.DateTime,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Nullable{System.DateTime},System.String,System.String)">
+            <summary>
+            A recent visit (patients.js:901-910). <c>Diagnosis</c> is a Postgres text ARRAY and reaches
+            the client as a JSON array, never a string.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardFamilyMember">
+            <summary>A dependant summary card (patients.js:842-850).</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardFamilyMember.#ctor(System.String,System.String,System.String,System.String,System.Int32,System.Int32,System.Int32,System.Int32)">
+            <summary>A dependant summary card (patients.js:842-850).</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardReminder">
+             <summary>
+             A reminder (patients.js:911-916).
+            
+             <para><b>Never populated, and that is byte-exact rather than a shortfall.</b> The Node query
+             (patients.js:822-832) filters <c>isActive</c> and <c>dueDate</c>, and the Prisma
+             <c>Reminder</c> model (schema.prisma:1518-1543) has NEITHER — its fields are <c>status</c>
+             and <c>remindAt</c>. Every call raises a <c>PrismaClientValidationError</c> straight into the
+             trailing <c>.catch(() =&gt; [])</c>, so live Node returns <c>[]</c> here for every patient,
+             always. The mapping below it reads <c>r.dueDate</c>, which is not a column either.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardReminder.#ctor(System.String,System.String,System.Nullable{System.DateTime},System.String)">
+             <summary>
+             A reminder (patients.js:911-916).
+            
+             <para><b>Never populated, and that is byte-exact rather than a shortfall.</b> The Node query
+             (patients.js:822-832) filters <c>isActive</c> and <c>dueDate</c>, and the Prisma
+             <c>Reminder</c> model (schema.prisma:1518-1543) has NEITHER — its fields are <c>status</c>
+             and <c>remindAt</c>. Every call raises a <c>PrismaClientValidationError</c> straight into the
+             trailing <c>.catch(() =&gt; [])</c>, so live Node returns <c>[]</c> here for every patient,
+             always. The mapping below it reads <c>r.dueDate</c>, which is not a column either.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardStats">
+            <summary>
+            The four counters (patients.js:852-857). Each has its OWN source: <c>TotalVisits</c> is a
+            dedicated <c>visit.count</c> over ALL statuses — not <c>recentVisits.Count</c>, which is
+            capped at 5 and filtered — and <c>ActiveMedications</c> is the length of the merged
+            self + prescribed array, not of either half.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardStats.#ctor(System.Int32,System.Int32,System.Int32,System.Int32)">
+            <summary>
+            The four counters (patients.js:852-857). Each has its OWN source: <c>TotalVisits</c> is a
+            dedicated <c>visit.count</c> over ALL statuses — not <c>recentVisits.Count</c>, which is
+            capped at 5 and filtered — and <c>ActiveMedications</c> is the length of the merged
+            self + prescribed array, not of either half.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardFollowUp">
+            <summary>
+            An outstanding follow-up (patients.js:903-915), derived from the SAME five recent visits —
+            Node does not re-query — keeping only those with a <c>followUpDate</c>, sorted ASCENDING by
+            that date, which reverses the parent list's ordering.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientDashboardFollowUp.#ctor(System.String,System.DateTime,System.String,System.String,System.String,System.Boolean,System.String)">
+            <summary>
+            An outstanding follow-up (patients.js:903-915), derived from the SAME five recent visits —
+            Node does not re-query — keeping only those with a <c>followUpDate</c>, sorted ASCENDING by
+            that date, which reverses the parent list's ordering.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryResponse">
+            <summary>
+            The health summary (patients.js:1128-1138): one big Markdown string, the instant it was
+            generated, and five counters.
+            </summary>
+            <param name="Summary">
+            Markdown, newline-joined. Assembled line by line in the handler — the assembly IS the
+            contract, down to the blank lines between sections.
+            </param>
+            <param name="GeneratedAt">
+            <c>new Date().toISOString()</c> — a STRING in Node, and kept a string here so it serializes
+            with the same millisecond-precision "Z" form rather than through the DateTime converter.
+            </param>
+            <param name="Stats">The five counters.</param>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryResponse.#ctor(System.String,System.String,Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryStats)">
+            <summary>
+            The health summary (patients.js:1128-1138): one big Markdown string, the instant it was
+            generated, and five counters.
+            </summary>
+            <param name="Summary">
+            Markdown, newline-joined. Assembled line by line in the handler — the assembly IS the
+            contract, down to the blank lines between sections.
+            </param>
+            <param name="GeneratedAt">
+            <c>new Date().toISOString()</c> — a STRING in Node, and kept a string here so it serializes
+            with the same millisecond-precision "Z" form rather than through the DateTime converter.
+            </param>
+            <param name="Stats">The five counters.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryResponse.Summary">
+            <summary>
+            Markdown, newline-joined. Assembled line by line in the handler — the assembly IS the
+            contract, down to the blank lines between sections.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryResponse.GeneratedAt">
+            <summary>
+            <c>new Date().toISOString()</c> — a STRING in Node, and kept a string here so it serializes
+            with the same millisecond-precision "Z" form rather than through the DateTime converter.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryResponse.Stats">
+            <summary>The five counters.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryStats">
+             <summary>
+             The summary's counters (patients.js:1131-1137).
+            
+             <para><c>Allergies</c> and <c>Conditions</c> count the SELF subprofile's records when one
+             exists and the account holder's own only when it does not — the same either/or the summary
+             text uses. <c>Medications</c> is the sum of three separately-sourced lists, and
+             <c>RecentVisits</c> the sum of platform visits and self-logged external ones.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientHealthSummaryStats.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)">
+             <summary>
+             The summary's counters (patients.js:1131-1137).
+            
+             <para><c>Allergies</c> and <c>Conditions</c> count the SELF subprofile's records when one
+             exists and the account holder's own only when it does not — the same either/or the summary
+             text uses. <c>Medications</c> is the sum of three separately-sourced lists, and
+             <c>RecentVisits</c> the sum of platform visits and self-logged external ones.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsResponse">
+            <summary>
+            The reconciled medication list (patients.js:640-651): every entry from both sources in one
+            array, plus the tallies.
+            </summary>
+            <param name="Medications">
+            Heterogeneous — <see cref="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication"/> and
+            <see cref="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication"/> — sorted by <c>addedAt</c> DESCENDING across
+            both sources.
+            </param>
+            <param name="Summary">The four tallies.</param>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsResponse.#ctor(System.Collections.Generic.IReadOnlyList{System.Object},Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsSummary)">
+            <summary>
+            The reconciled medication list (patients.js:640-651): every entry from both sources in one
+            array, plus the tallies.
+            </summary>
+            <param name="Medications">
+            Heterogeneous — <see cref="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication"/> and
+            <see cref="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication"/> — sorted by <c>addedAt</c> DESCENDING across
+            both sources.
+            </param>
+            <param name="Summary">The four tallies.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsResponse.Medications">
+            <summary>
+            Heterogeneous — <see cref="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication"/> and
+            <see cref="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication"/> — sorted by <c>addedAt</c> DESCENDING across
+            both sources.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsResponse.Summary">
+            <summary>The four tallies.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication">
+            <summary>
+            A patient-managed entry (patients.js:585-598), plus the <c>isDuplicate</c> flag stamped on
+            afterwards (patients.js:636).
+            </summary>
+            <param name="Id">The <c>CurrentMedication</c> row id, unprefixed.</param>
+            <param name="DrugName">The column, always a string.</param>
+            <param name="Dosage">The column.</param>
+            <param name="Frequency">The column.</param>
+            <param name="Source">Always <c>"SELF_REPORTED"</c>.</param>
+            <param name="PrescribedBy">
+            Free text the PATIENT typed — <c>m.prescribedBy || null</c>, so an empty string becomes null.
+            It is not a resolved physician name, unlike the prescribed entry's field of the same name.
+            </param>
+            <param name="StartDate">The column.</param>
+            <param name="EndDate">The column.</param>
+            <param name="IsActive">Always true — the query filters on it.</param>
+            <param name="ForMember">The dependant's name, or <c>"Self"</c>.</param>
+            <param name="AddedAt">The row's <c>createdAt</c>, which is also the sort key.</param>
+            <param name="CanDelete">Always true: the patient owns this row.</param>
+            <param name="IsDuplicate">True when the same drug name also arrives from a prescription.</param>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Boolean,System.String,System.DateTime,System.Boolean,System.Boolean)">
+            <summary>
+            A patient-managed entry (patients.js:585-598), plus the <c>isDuplicate</c> flag stamped on
+            afterwards (patients.js:636).
+            </summary>
+            <param name="Id">The <c>CurrentMedication</c> row id, unprefixed.</param>
+            <param name="DrugName">The column, always a string.</param>
+            <param name="Dosage">The column.</param>
+            <param name="Frequency">The column.</param>
+            <param name="Source">Always <c>"SELF_REPORTED"</c>.</param>
+            <param name="PrescribedBy">
+            Free text the PATIENT typed — <c>m.prescribedBy || null</c>, so an empty string becomes null.
+            It is not a resolved physician name, unlike the prescribed entry's field of the same name.
+            </param>
+            <param name="StartDate">The column.</param>
+            <param name="EndDate">The column.</param>
+            <param name="IsActive">Always true — the query filters on it.</param>
+            <param name="ForMember">The dependant's name, or <c>"Self"</c>.</param>
+            <param name="AddedAt">The row's <c>createdAt</c>, which is also the sort key.</param>
+            <param name="CanDelete">Always true: the patient owns this row.</param>
+            <param name="IsDuplicate">True when the same drug name also arrives from a prescription.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.Id">
+            <summary>The <c>CurrentMedication</c> row id, unprefixed.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.DrugName">
+            <summary>The column, always a string.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.Dosage">
+            <summary>The column.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.Frequency">
+            <summary>The column.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.Source">
+            <summary>Always <c>"SELF_REPORTED"</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.PrescribedBy">
+            <summary>
+            Free text the PATIENT typed — <c>m.prescribedBy || null</c>, so an empty string becomes null.
+            It is not a resolved physician name, unlike the prescribed entry's field of the same name.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.StartDate">
+            <summary>The column.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.EndDate">
+            <summary>The column.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.IsActive">
+            <summary>Always true — the query filters on it.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.ForMember">
+            <summary>The dependant's name, or <c>"Self"</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.AddedAt">
+            <summary>The row's <c>createdAt</c>, which is also the sort key.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.CanDelete">
+            <summary>Always true: the patient owns this row.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication.IsDuplicate">
+            <summary>True when the same drug name also arrives from a prescription.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication">
+             <summary>
+             A physician-prescribed entry (patients.js:604-618), one per drug line in a prescription's
+             opaque <c>medications</c> JSON, plus <c>isDuplicate</c>.
+            
+             <para>Note the key set differs from the self-reported entry in BOTH directions: this one adds
+             <c>duration</c>, <c>instructions</c>, <c>visitDate</c>, <c>visitComplaint</c> and
+             <c>prescriptionId</c>, and omits <c>startDate</c>, <c>endDate</c> and <c>isActive</c>.</para>
+             </summary>
+             <param name="Id">
+             <c>rx-{prescriptionId}-{drugName}</c> — and the <c>{drugName}</c> half is the RAW JSON value
+             interpolated by JavaScript, NOT the fallback chain used for <see cref="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.DrugName"/>. A drug
+             line carrying only <c>name</c> therefore yields an id ending in the literal text
+             <c>undefined</c> while its <c>drugName</c> reads correctly. Reproduced deliberately: the id
+             is a client-side React key.
+             </param>
+             <param name="DrugName"><c>m.drugName || m.name || "Unknown"</c>, in that order.</param>
+             <param name="Dosage">From the drug line; empty becomes null.</param>
+             <param name="Frequency">From the drug line; empty becomes null.</param>
+             <param name="Duration">From the drug line; empty becomes null.</param>
+             <param name="Instructions">From the drug line; empty becomes null.</param>
+             <param name="Source">Always <c>"PRESCRIBED"</c>.</param>
+             <param name="PrescribedBy">The physician's display name, or <c>"Doctor"</c>.</param>
+             <param name="VisitDate">The prescribing visit's date.</param>
+             <param name="VisitComplaint">The prescribing visit's chief complaint; null when it has none.</param>
+             <param name="PrescriptionId">The prescription row id, for the refill and PDF routes.</param>
+             <param name="ForMember">The dependant's name, or <c>"Self"</c>.</param>
+             <param name="AddedAt">The PRESCRIPTION's <c>createdAt</c> — shared by every line it flattens into.</param>
+             <param name="CanDelete">Always false: the patient cannot delete a physician's prescription.</param>
+             <param name="IsDuplicate">True when the same drug name is also self-reported.</param>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Nullable{System.DateTime},System.String,System.String,System.String,System.DateTime,System.Boolean,System.Boolean)">
+             <summary>
+             A physician-prescribed entry (patients.js:604-618), one per drug line in a prescription's
+             opaque <c>medications</c> JSON, plus <c>isDuplicate</c>.
+            
+             <para>Note the key set differs from the self-reported entry in BOTH directions: this one adds
+             <c>duration</c>, <c>instructions</c>, <c>visitDate</c>, <c>visitComplaint</c> and
+             <c>prescriptionId</c>, and omits <c>startDate</c>, <c>endDate</c> and <c>isActive</c>.</para>
+             </summary>
+             <param name="Id">
+             <c>rx-{prescriptionId}-{drugName}</c> — and the <c>{drugName}</c> half is the RAW JSON value
+             interpolated by JavaScript, NOT the fallback chain used for <see cref="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.DrugName"/>. A drug
+             line carrying only <c>name</c> therefore yields an id ending in the literal text
+             <c>undefined</c> while its <c>drugName</c> reads correctly. Reproduced deliberately: the id
+             is a client-side React key.
+             </param>
+             <param name="DrugName"><c>m.drugName || m.name || "Unknown"</c>, in that order.</param>
+             <param name="Dosage">From the drug line; empty becomes null.</param>
+             <param name="Frequency">From the drug line; empty becomes null.</param>
+             <param name="Duration">From the drug line; empty becomes null.</param>
+             <param name="Instructions">From the drug line; empty becomes null.</param>
+             <param name="Source">Always <c>"PRESCRIBED"</c>.</param>
+             <param name="PrescribedBy">The physician's display name, or <c>"Doctor"</c>.</param>
+             <param name="VisitDate">The prescribing visit's date.</param>
+             <param name="VisitComplaint">The prescribing visit's chief complaint; null when it has none.</param>
+             <param name="PrescriptionId">The prescription row id, for the refill and PDF routes.</param>
+             <param name="ForMember">The dependant's name, or <c>"Self"</c>.</param>
+             <param name="AddedAt">The PRESCRIPTION's <c>createdAt</c> — shared by every line it flattens into.</param>
+             <param name="CanDelete">Always false: the patient cannot delete a physician's prescription.</param>
+             <param name="IsDuplicate">True when the same drug name is also self-reported.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.Id">
+            <summary>
+            <c>rx-{prescriptionId}-{drugName}</c> — and the <c>{drugName}</c> half is the RAW JSON value
+            interpolated by JavaScript, NOT the fallback chain used for <see cref="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.DrugName"/>. A drug
+            line carrying only <c>name</c> therefore yields an id ending in the literal text
+            <c>undefined</c> while its <c>drugName</c> reads correctly. Reproduced deliberately: the id
+            is a client-side React key.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.DrugName">
+            <summary><c>m.drugName || m.name || "Unknown"</c>, in that order.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.Dosage">
+            <summary>From the drug line; empty becomes null.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.Frequency">
+            <summary>From the drug line; empty becomes null.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.Duration">
+            <summary>From the drug line; empty becomes null.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.Instructions">
+            <summary>From the drug line; empty becomes null.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.Source">
+            <summary>Always <c>"PRESCRIBED"</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.PrescribedBy">
+            <summary>The physician's display name, or <c>"Doctor"</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.VisitDate">
+            <summary>The prescribing visit's date.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.VisitComplaint">
+            <summary>The prescribing visit's chief complaint; null when it has none.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.PrescriptionId">
+            <summary>The prescription row id, for the refill and PDF routes.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.ForMember">
+            <summary>The dependant's name, or <c>"Self"</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.AddedAt">
+            <summary>The PRESCRIPTION's <c>createdAt</c> — shared by every line it flattens into.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.CanDelete">
+            <summary>Always false: the patient cannot delete a physician's prescription.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication.IsDuplicate">
+            <summary>True when the same drug name is also self-reported.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsSummary">
+            <summary>
+            The tallies (patients.js:642-649). <c>Duplicates</c> counts ENTRIES flagged duplicate, not
+            distinct drug names — a drug held once self-reported and twice prescribed contributes 3.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.ReconciledMedicationsSummary.#ctor(System.Int32,System.Int32,System.Int32,System.Int32)">
+            <summary>
+            The tallies (patients.js:642-649). <c>Duplicates</c> counts ENTRIES flagged duplicate, not
+            distinct drug names — a drug held once self-reported and twice prescribed contributes 3.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientProfileResponse">
+            <summary>
+            The patient profile, with the nested collections the Node route included: allergies, ACTIVE
+            conditions, ACTIVE medications, and active subprofiles.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientProfileResponse.#ctor(System.String,System.String,System.Nullable{System.DateTime},System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Patients.Application.ApiModels.Responses.PatientUserResponse,System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.AllergyResponse},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.ConditionResponse},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.MedicationResponse},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.SubprofileResponse})">
+            <summary>
+            The patient profile, with the nested collections the Node route included: allergies, ACTIVE
+            conditions, ACTIVE medications, and active subprofiles.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.PatientUserResponse">
+            <summary>Only the three user fields the Node <c>select</c> exposed — no more.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientUserResponse.#ctor(System.String,System.String,System.String)">
+            <summary>Only the three user fields the Node <c>select</c> exposed — no more.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.ApiModels.Responses.MessageResponse">
+            <summary>Generic acknowledgement, matching the Node <c>{ message }</c> bodies.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.MessageResponse.#ctor(System.String)">
+            <summary>Generic acknowledgement, matching the Node <c>{ message }</c> bodies.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.ApiModels.Responses.PatientMapper.ParseJson(System.String)">
+            <summary>
+            Stored JSON is returned as a node so it serializes as an array, not a quoted string —
+            the medication list on an external visit was a Postgres <c>Json?</c> column.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.Services.PatientProfileResolver">
+             <summary>
+             Resolves the caller's patient profile, creating one on first use.
+            
+             Registration does not create a profile — the Node routes upsert it lazily — so every entry
+             point into this module has to be able to make one. Centralised here so the twenty-odd
+             handlers do not each repeat the get-or-create.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Services.PatientProfileResolver.#ctor(Tebrazi.Patients.Application.Abstractions.Persistence.IPatientsDbContext,Tebrazi.Patients.Application.Abstractions.Persistence.IPatientProfileStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore)">
+             <summary>
+             Resolves the caller's patient profile, creating one on first use.
+            
+             Registration does not create a profile — the Node routes upsert it lazily — so every entry
+             point into this module has to be able to make one. Centralised here so the twenty-odd
+             handlers do not each repeat the get-or-create.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Services.PatientProfileResolver.GetOrCreateAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Gets the caller's profile, creating and committing one if absent.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Services.PatientProfileResolver.FindAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The profile, or null. Use where an absent profile means "no data" not "make one".</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.Services.PatientProfileResolver.EnsureSubprofileOwnedAsync(System.String,System.String,System.Threading.CancellationToken)">
+             <summary>
+             Validates that a subprofile named in a request belongs to the caller.
+            
+             This is the module's main authorization check. Without it, passing another account's
+             subprofile id would attach a record to — or read one from — someone else's dependant.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand">
+             <summary>
+             Soft-deletes EVERY self-reported medication of one owner in a single pass.
+            
+             <para>Scope is one owner, never the whole account: a null <see cref="P:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand.SubprofileId"/> clears
+             the account holder's own list and leaves each dependant's list alone, which is what the
+             Family Hub needs — it shows one person at a time and sends that person's subprofile id.</para>
+            
+             <para>Prescribed medications are NOT touched. They belong to the prescribing visit, and
+             <c>GET /medications/reconciled</c> keeps showing them after this runs.</para>
+             </summary>
+             <param name="UserId">The caller, whose patient profile scopes the delete.</param>
+             <param name="SubprofileId">The dependant whose list is cleared, or null for the caller's own.</param>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand.#ctor(System.String,System.String)">
+             <summary>
+             Soft-deletes EVERY self-reported medication of one owner in a single pass.
+            
+             <para>Scope is one owner, never the whole account: a null <see cref="P:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand.SubprofileId"/> clears
+             the account holder's own list and leaves each dependant's list alone, which is what the
+             Family Hub needs — it shows one person at a time and sends that person's subprofile id.</para>
+            
+             <para>Prescribed medications are NOT touched. They belong to the prescribing visit, and
+             <c>GET /medications/reconciled</c> keeps showing them after this runs.</para>
+             </summary>
+             <param name="UserId">The caller, whose patient profile scopes the delete.</param>
+             <param name="SubprofileId">The dependant whose list is cleared, or null for the caller's own.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand.UserId">
+            <summary>The caller, whose patient profile scopes the delete.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand.SubprofileId">
+            <summary>The dependant whose list is cleared, or null for the caller's own.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.ClearMedicationsHandler">
+             <summary>
+             Handler for <see cref="T:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand"/>.
+            
+             <para>An account with no profile row is <b>not</b> an error: there is nothing to clear, and a
+             DELETE that asks for a state the row set is already in answers 200. Same for an owner whose
+             list is already empty.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.ClearMedicationsHandler.#ctor(Tebrazi.Patients.Application.Abstractions.Persistence.IPatientsDbContext,Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore)">
+             <summary>
+             Handler for <see cref="T:Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand"/>.
+            
+             <para>An account with no profile row is <b>not</b> an error: there is nothing to clear, and a
+             DELETE that asks for a state the row set is already in answers 200. Same for an owner whose
+             list is already empty.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.ClearMedicationsHandler.Handle(Tebrazi.Patients.Application.UseCases.ClearMedicationsCommand,System.Threading.CancellationToken)">
+            <summary>Clears the owner's medication list.</summary>
+            <param name="request">The owner to clear.</param>
+            <param name="cancellationToken">Aborts with the HTTP request.</param>
+            <returns>The <c>{ message }</c> acknowledgement.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.AddExternalVisitHandler.SerializeMedications(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            The medication list arrives as an arbitrary JSON array and is stored verbatim — the Node
+            column was <c>Json?</c> and nothing on the server reads into it.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.ListFamilyHandler">
+            <summary>
+            Port of <c>GET /api/patients/family</c>. A caller with no profile yet gets an empty list
+            rather than a created profile — reading the family list should not write.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.ListFamilyHandler.#ctor(Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore)">
+            <summary>
+            Port of <c>GET /api/patients/family</c>. A caller with no profile yet gets an empty list
+            rather than a created profile — reading the family list should not write.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.ListFamilyMembersHandler">
+            <summary>
+            Port of <c>GET /api/patients/:userId/family-members</c> — used by a physician viewing a
+            patient's file, so the target is someone else's account.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.ListFamilyMembersHandler.#ctor(Tebrazi.Patients.Application.Abstractions.Persistence.IPatientProfileStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore)">
+            <summary>
+            Port of <c>GET /api/patients/:userId/family-members</c> — used by a physician viewing a
+            patient's file, so the target is someone else's account.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.RemoveFamilyMemberHandler">
+            <summary>
+            Deactivates rather than deletes. The dependant's visits, prescriptions and documents still
+            reference them, and a hard delete would orphan or cascade away real clinical history.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.RemoveFamilyMemberHandler.#ctor(Tebrazi.Patients.Application.Abstractions.Persistence.IPatientsDbContext,Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore)">
+            <summary>
+            Deactivates rather than deletes. The dependant's visits, prescriptions and documents still
+            reference them, and a hard delete would orphan or cascade away real clinical history.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.HealthRecordGuard">
+             <summary>
+             Ownership check shared by the three delete handlers.
+            
+             A record belongs to the caller either directly, or through a dependant the caller owns.
+             Checking only the direct column would let anyone delete records attached to any subprofile.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.PatientOverviewErrors">
+             <summary>
+             The error bodies of the three aggregate routes, as kernel exceptions.
+            
+             <para>Every error body in patients.js is a bare <c>{ "error": "…" }</c> with no
+             <c>message</c> and no <c>details</c>, which is why nothing here reaches for
+             <see cref="T:Tebrazi.SharedKernel.Exceptions.ValidationException"/>: it would prepend a "Validation failed" label and push the
+             real text into a second key the React client does not read.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewErrors.Node(System.String,System.Int32)">
+            <summary>
+            A bare <c>{ "error": message }</c> at an arbitrary status.
+            <see cref="T:Tebrazi.SharedKernel.Exceptions.BusinessException"/> drops the <c>message</c> key when it equals the error
+            label, which is what produces the single-key body.
+            </summary>
+            <param name="message">The exact literal from the Node route.</param>
+            <param name="statusCode">The exact status from the Node route.</param>
+            <returns>The exception to throw.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewErrors.BadRequest(System.String)">
+            <summary>400 with a bare <c>{ "error": message }</c>.</summary>
+            <param name="message">The exact literal from the Node route.</param>
+            <returns>The exception to throw.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewErrors.NotFound(System.String)">
+            <summary>404 with a bare <c>{ "error": message }</c>.</summary>
+            <param name="message">The exact literal from the Node route.</param>
+            <returns>The exception to throw.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewErrors.ServerError(System.String)">
+            <summary>
+            500 with a bare <c>{ "error": message }</c> — each route's OWN failure literal, which the
+            middleware's generic <c>{"error":"Internal Server Error"}</c> would not reproduce.
+            </summary>
+            <param name="message">The exact literal from the Node route's catch block.</param>
+            <returns>The exception to throw.</returns>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.PatientOverviewGuard">
+             <summary>
+             The route-level guard for this file, mapping any unexpected failure onto the route's own 500
+             body.
+            
+             <para>Each Node handler is wrapped in a try/catch whose only outcome is a named literal —
+             <c>"Failed to load patient dashboard"</c>, <c>"Failed to generate health summary"</c>,
+             <c>"Failed to load reconciled medications"</c>. The try covers the WHOLE handler, so a
+             failure in the profile lookup, in a cross-module port read or in the summary renderer all
+             answer the same 500 as a failure in the primary query. That is why this wraps
+             <c>HandleCore</c> end to end rather than one statement.</para>
+            
+             <para>It also carries the TypeErrors. Node dereferences <c>profile.user.displayName</c> on
+             two of these routes; a user that cannot be resolved is an
+             <see cref="T:System.InvalidOperationException"/> here, which lands on the same logged 500 Node
+             produces rather than a body with a blank name.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewGuard.RunAsync``2(Tebrazi.SharedKernel.Logging.IAppLogger{``0},System.String,System.String,System.Threading.CancellationToken,System.Func{System.Threading.Tasks.Task{``1}})">
+            <summary>
+            Runs <paramref name="body"/> under the route's catch-all.
+            </summary>
+            <typeparam name="THandler">The calling handler, for the logger category.</typeparam>
+            <typeparam name="TResponse">The route's response type.</typeparam>
+            <param name="logger">The handler's logger.</param>
+            <param name="logMessage">The Node log line, verbatim (e.g. "[Patients] Dashboard error").</param>
+            <param name="failureError">The route's own 500 literal, verbatim.</param>
+            <param name="cancellationToken">
+            A client disconnect must not be logged and re-thrown as a server error.
+            </param>
+            <param name="body">The handler body.</param>
+            <returns>The handler's response.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewGuard.RequireUserId(Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The caller id. <c>401 {"error":"No token provided"}</c> is the literal <c>authCheck</c>
+            body, which is why this is a <see cref="T:Tebrazi.SharedKernel.Exceptions.BusinessException"/> rather than
+            <see cref="T:Tebrazi.SharedKernel.Exceptions.UnauthorizedException"/> (that one emits a two-key body no patients route
+            produces). Unreachable behind <c>[Authorize]</c>, and kept so a handler cannot read a null
+            id as a filter value and answer 200 with somebody else's records.
+            </summary>
+            <param name="currentUser">The ambient caller.</param>
+            <returns>The caller's user id.</returns>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.PatientOverviewJs">
+            <summary>
+            The JavaScript semantics these three routes depend on. Every helper here exists because a
+            straight C# translation of the Node expression would be subtly different.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.Truthy(System.String)">
+            <summary>
+            JavaScript truthiness for a string: the empty string is FALSY, so <c>x || 'Doctor'</c>
+            falls back on <c>""</c> and not only on null.
+            </summary>
+            <param name="value">The candidate.</param>
+            <returns>The value when truthy, otherwise null.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.DrugLines(System.String)">
+             <summary>
+             The drug lines inside a prescription's opaque <c>medications</c> column, as
+             <c>Array.isArray(rx.medications) ? rx.medications : []</c> does: a non-array value — an
+             object, a string, SQL null — yields no lines rather than an error.
+            
+             <para>Elements are cloned so they outlive the <see cref="T:System.Text.Json.JsonDocument"/>. Non-object
+             elements are kept, not skipped: Node iterates them too and every property read on them
+             comes back <c>undefined</c>, which is what <see cref="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.ReadString(System.Text.Json.JsonElement,System.String)"/> returns for them.</para>
+             </summary>
+             <param name="medicationsJson">The stored column, verbatim.</param>
+             <returns>The drug lines, in stored order.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.ReadString(System.Text.Json.JsonElement,System.String)">
+             <summary>
+             A drug line's property as a TRUTHY string, for the <c>m.dosage || null</c> family.
+            
+             <para>Only a JSON string counts. A number or a boolean would be truthy in JavaScript and
+             would then reach <c>drugName.toLowerCase()</c>, which throws a TypeError into the route's
+             catch and answers the route's 500 — so treating a non-string as absent is the one place
+             this port is deliberately kinder than Node, and it is unreachable from any client that
+             writes a prescription through the API.</para>
+             </summary>
+             <param name="line">The drug line.</param>
+             <param name="name">The property name.</param>
+             <returns>The string when present, non-empty and a string; otherwise null.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.IsTruthy(System.Text.Json.JsonElement,System.String)">
+            <summary>
+            True when a drug line's property is TRUTHY in JavaScript — the <c>!m.stoppedAt</c> test
+            on the health summary. Any object, array, non-empty string, non-zero number or
+            <c>true</c> counts; an absent key, null, false, 0 and "" do not.
+            </summary>
+            <param name="line">The drug line.</param>
+            <param name="name">The property name.</param>
+            <returns>Whether the property is truthy.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.Interpolate(System.Text.Json.JsonElement,System.String)">
+             <summary>
+             A drug line's property as JavaScript would splice it into a template literal.
+            
+             <para>Needed for the reconciled entry's id, <c>`rx-${rx.id}-${m.drugName}`</c>, which
+             interpolates the RAW value rather than the <c>|| 'Unknown'</c> fallback used for the
+             <c>drugName</c> field. A line carrying only <c>name</c> therefore produces an id ending
+             in the literal five characters <c>undefined</c> — a quirk, and a reproduced one, because
+             the id is a React key and changing it would change client behaviour.</para>
+             </summary>
+             <param name="line">The drug line.</param>
+             <param name="name">The property name.</param>
+             <returns>The interpolated text.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.StripDr(System.String)">
+             <summary>
+             The Node <c>stripDr</c> (patients.js:1046), which removes a leading
+             <c>/^Dr\.?\s*/i</c> so the templates below never print "Dr. Dr Ahmed".
+            
+             <para>Hand-written rather than a <c>Regex</c> because the quirk has to survive: the
+             pattern is NOT word-anchored, so "Drew Smith" loses its first two letters and becomes
+             "ew Smith". A falsy name yields "Unknown".</para>
+             </summary>
+             <param name="name">The stored doctor name.</param>
+             <returns>The name without its title, or "Unknown".</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.LongDate(System.DateTime)">
+            <summary>
+            <c>toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' })</c> —
+            "September 6, 2026".
+            </summary>
+            <param name="value">The instant to render.</param>
+            <returns>The formatted date.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.ShortDate(System.DateTime)">
+            <summary>
+            <c>toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' })</c> —
+            "Sep 6, 2026".
+            </summary>
+            <param name="value">The instant to render.</param>
+            <returns>The formatted date.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientOverviewJs.IsoString(System.DateTime)">
+            <summary>
+            <c>new Date().toISOString()</c> — always exactly three fractional digits and a literal
+            "Z", which the default DateTime converter would not guarantee.
+            </summary>
+            <param name="value">The instant to render.</param>
+            <returns>The ISO-8601 text.</returns>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.PatientAccount">
+             <summary>
+             The account-wide picture the three routes each start from: the profile, every dependant, and
+             the health records of both, partitioned the way Node's <c>include</c> tree partitions them.
+            
+             <para>Node gets the account holder's rows and each dependant's rows from ONE nested include.
+             The Patients stores read the union in one query per record type, so this splits the union
+             back into the two collections each route reads. A row belongs to exactly one owner — the Node
+             writers store <c>patientProfileId: subprofileId ? null : profile.id</c> (patients.js:324) —
+             so the split is clean.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientAccount.#ctor(Tebrazi.Patients.Domain.Entities.PatientProfile,System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.FamilySubprofile},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.Allergy},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.ChronicCondition},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.CurrentMedication})">
+            <summary>
+            Partitions the three unions once. The lookups below are then free, which matters because
+            <see cref="M:Tebrazi.Patients.Application.UseCases.PatientAccount.MemberName(System.String)"/> is called per visit, per prescription and per drug line.
+            </summary>
+            <param name="profile">The account holder's profile row.</param>
+            <param name="subprofiles">Every dependant, deactivated ones included.</param>
+            <param name="allergies">The union of the account holder's and the dependants' allergies.</param>
+            <param name="conditions">The same union for conditions, unfiltered by <c>isActive</c>.</param>
+            <param name="medications">The same union for medications, unfiltered by <c>isActive</c>.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.PatientAccount.Profile">
+            <summary>The account holder's profile row.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.PatientAccount.Subprofiles">
+            <summary>Every dependant on the account, deactivated ones included.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.PatientAccount.Medications">
+            <summary>The whole union of medications, both owners, unfiltered by <c>isActive</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.PatientAccount.OwnAllergies">
+            <summary>The account holder's OWN allergies — Node's <c>profile.allergies</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.PatientAccount.OwnConditions">
+            <summary>The account holder's OWN conditions, unfiltered by <c>isActive</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.PatientAccount.OwnMedications">
+            <summary>The account holder's OWN medications, unfiltered by <c>isActive</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientAccount.AllergiesOf(System.String)">
+            <summary>One dependant's allergies — Node's <c>subprofile.allergies</c>.</summary>
+            <param name="subprofileId">The dependant.</param>
+            <returns>Their allergies, empty when they have none.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientAccount.ConditionsOf(System.String)">
+            <summary>One dependant's conditions, unfiltered by <c>isActive</c>.</summary>
+            <param name="subprofileId">The dependant.</param>
+            <returns>Their conditions, empty when they have none.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientAccount.MedicationsOf(System.String)">
+            <summary>One dependant's medications, unfiltered by <c>isActive</c>.</summary>
+            <param name="subprofileId">The dependant.</param>
+            <returns>Their medications, empty when they have none.</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientAccount.MemberName(System.String)">
+             <summary>
+             The Node <c>subprofile?.name || 'Self'</c>, for a row that may name no dependant or one
+             this account cannot see.
+            
+             <para>Resolved over ALL dependants including deactivated ones: a visit or a prescription
+             reaches its dependant through the relation, which no <c>isActive</c> filter touches.</para>
+             </summary>
+             <param name="subprofileId">The dependant id on the row, possibly null.</param>
+             <returns>The dependant's name, or "Self".</returns>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.PatientAccount.Partition``1(System.Collections.Generic.IReadOnlyList{``0},System.Func{``0,System.String})">
+            <summary>
+            Groups the union's dependant-owned rows by owner, preserving the store's ordering within
+            each group. Rows with no dependant belong to the account holder and are skipped.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientDashboardQuery">
+            <summary>
+            Everything the patient home screen needs, in one call. Takes no parameters — the caller comes
+            from <see cref="T:Tebrazi.SharedKernel.Abstractions.ICurrentUser"/>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler">
+             <summary>
+             Port of <c>GET /api/patients/dashboard</c> (patients.js:664-916).
+            
+             <para><b>A patient with no profile row gets 200, not 404</b> (patients.js:688-698): a fully
+             shaped empty body with <c>profile: null</c>, six empty arrays, four zeroed counters, and NO
+             <c>upcomingFollowUps</c> key. Every new patient's first load takes that branch, and the
+             profile is NOT created on the way through — this route uses <c>findUnique</c>, unlike
+             <c>GET /profile</c> which upserts.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler.#ctor(Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IVisitDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPrescriptionDirectory,Tebrazi.SharedKernel.Abstractions.ICurrentUser,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler})">
+             <summary>
+             Port of <c>GET /api/patients/dashboard</c> (patients.js:664-916).
+            
+             <para><b>A patient with no profile row gets 200, not 404</b> (patients.js:688-698): a fully
+             shaped empty body with <c>profile: null</c>, six empty arrays, four zeroed counters, and NO
+             <c>upcomingFollowUps</c> key. Every new patient's first load takes that branch, and the
+             profile is NOT created on the way through — this route uses <c>findUnique</c>, unlike
+             <c>GET /profile</c> which upserts.</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler.DispensableStatuses">
+            <summary>The prescription statuses the dashboard's medication strip shows (patients.js:746).</summary>
+        </member>
+        <member name="F:Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler.PatientVisibleStatuses">
+            <summary>Patients see only finished visits, never IN_PROGRESS ones (patients.js:806).</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler.BuildMedications(System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.CurrentMedication},System.Collections.Generic.IReadOnlyList{Tebrazi.SharedKernel.Abstractions.Directory.PatientPrescriptionRow},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.PhysicianSummary})">
+            <summary>
+            The merged medication strip (patients.js:752-766). The two halves have DIFFERENT key sets
+            — the self-reported half is a spread of the whole row, the prescribed half is six hand-
+            picked keys — so they stay separate types in one <c>object</c> list.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientDashboardHandler.DoctorName(System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.PhysicianSummary},System.String)">
+            <summary>
+            <c>physician?.user?.displayName || 'Doctor'</c> — the dashboard's fallback, which is
+            "Doctor" here and "Unknown" on the health summary.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryQuery">
+            <summary>
+            A print-ready Markdown summary of the patient's record. Takes no parameters.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler">
+             <summary>
+             Port of <c>GET /api/patients/health-summary</c> (patients.js:917-1143).
+            
+             <para>The body is one Markdown string, so the LINE ASSEMBLY is the contract: which sections
+             appear, in what order, with which blank lines between them, and which lines are suppressed
+             when their field is empty. The section builders below follow patients.js statement for
+             statement.</para>
+            
+             <para>Unlike the dashboard, an absent profile is a <b>404</b> here (patients.js:951).</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.#ctor(Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore,Tebrazi.Patients.Application.Abstractions.Persistence.IExternalCareStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IVisitDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPrescriptionDirectory,Tebrazi.SharedKernel.Abstractions.ICurrentUser,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler})">
+             <summary>
+             Port of <c>GET /api/patients/health-summary</c> (patients.js:917-1143).
+            
+             <para>The body is one Markdown string, so the LINE ASSEMBLY is the contract: which sections
+             appear, in what order, with which blank lines between them, and which lines are suppressed
+             when their field is empty. The section builders below follow patients.js statement for
+             statement.</para>
+            
+             <para>Unlike the dashboard, an absent profile is a <b>404</b> here (patients.js:951).</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryVisitStatuses">
+            <summary>
+            The summary shows IN_PROGRESS visits too (patients.js:956) — a consultation still under
+            way is context a new doctor wants. The dashboard deliberately does not.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.ActiveRxStatuses">
+            <summary>
+            FOUR statuses, one more than the dashboard's three: a SIGNED prescription counts as
+            current medication here even before it has been sent (patients.js:1012).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendPersonalInformation(System.Collections.Generic.List{System.String},Tebrazi.Patients.Domain.Entities.PatientProfile,System.DateTime)">
+            <summary>
+            The whole "## Personal Information" block, which is omitted outright when none of date of
+            birth, gender and blood type is set (patients.js:983).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendAllergies(System.Collections.Generic.List{System.String},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.Allergy})">
+            <summary>The "## Allergies" block, which always renders — empty means one placeholder line.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendConditions(System.Collections.Generic.List{System.String},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.ChronicCondition})">
+            <summary>The "## Chronic Conditions" block. Diagnosed dates print as a YEAR only.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendMedications(System.Collections.Generic.List{System.String},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.CurrentMedication},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryMedication},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryExternalMedication})">
+             <summary>
+             "## Current Medications" and its two optional sub-sections.
+            
+             <para>The blank-line rules are load-bearing and asymmetric (patients.js:1057-1071): the
+             prescribed sub-heading is preceded by a blank line only when self-reported medications
+             were printed, and the external one only when EITHER of the previous two was. The
+             "no current medications" line appears only when all three lists are empty.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendPlatformVisits(System.Collections.Generic.List{System.String},System.Collections.Generic.IReadOnlyList{Tebrazi.SharedKernel.Abstractions.Directory.PatientVisitRow},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.PhysicianSummary},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.ClinicSummary},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.SharedKernel.Abstractions.Directory.PrescriptionRow}})">
+            <summary>
+            The "## Recent Visits" block for platform visits. The whole block, heading included, is
+            skipped when there are none — and the external-visit block below then prints the heading
+            itself.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendExternalVisits(System.Collections.Generic.List{System.String},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.ExternalVisit},System.Int32)">
+            <summary>
+            The self-logged visits. They share the "## Recent Visits" heading with the platform
+            visits, and print it themselves only when there were no platform visits at all.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.AppendFamilyMembers(System.Collections.Generic.List{System.String},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.FamilySubprofile},Tebrazi.Patients.Application.UseCases.PatientAccount)">
+            <summary>
+            The "## Family Members" block. Note it adds NO trailing blank line, so the summary ends
+            without one whenever the patient has dependants.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.Detail(System.String,System.String)">
+            <summary>
+            The shared <c>{dosage}{ — frequency}</c> tail of every medication line. Both segments are
+            dropped when empty, and the separator before the frequency is an EM DASH.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.BuildPrescribedMeds(System.Collections.Generic.IReadOnlyList{Tebrazi.SharedKernel.Abstractions.Directory.PatientPrescriptionRow},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.PhysicianSummary})">
+            <summary>
+            Flattens the active prescriptions into drug lines, keeping only those with a drug name and
+            WITHOUT a <c>stoppedAt</c> stamp (patients.js:1017-1026) — a stopped line is history, and
+            this is the only one of the three routes that checks for it.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.BuildExternalMeds(System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Domain.Entities.ExternalVisit})">
+            <summary>
+            The same flattening for self-logged external visits (patients.js:1047-1060). No
+            <c>stoppedAt</c> check here — the Node loop does not have one.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryMedication">
+            <summary>One flattened prescribed drug line, as the summary text needs it.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryMedication.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>One flattened prescribed drug line, as the summary text needs it.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryExternalMedication">
+            <summary>
+            One flattened self-logged drug line. Its doctor is free text the patient typed, which is
+            why it goes through <c>stripDr</c> and the prescribed one does not.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryHandler.SummaryExternalMedication.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>
+            One flattened self-logged drug line. Its doctor is free text the patient typed, which is
+            why it goes through <c>stripDr</c> and the prescribed one does not.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsQuery">
+            <summary>
+            The patient's medications from BOTH sources in one list, with duplicates flagged. Takes no
+            parameters.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler">
+             <summary>
+             Port of <c>GET /api/patients/medications/reconciled</c> (patients.js:536-663).
+            
+             <para>It is a DIFF, not a list. Both sources are emitted in full — nothing is merged away —
+             and a drug appearing on both sides is marked <c>isDuplicate</c> on EVERY entry that carries
+             its name, so the client can show the conflict rather than pick a winner. The matching rule is
+             the drug name lower-cased and trimmed; dosage, frequency and prescriber are not compared.</para>
+            
+             <para>An absent profile is a <b>400</b> here (patients.js:546) — not the dashboard's 200 and
+             not the health summary's 404. All three differ and all three are reproduced.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.#ctor(Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IVisitDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPrescriptionDirectory,Tebrazi.SharedKernel.Abstractions.ICurrentUser,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler})">
+             <summary>
+             Port of <c>GET /api/patients/medications/reconciled</c> (patients.js:536-663).
+            
+             <para>It is a DIFF, not a list. Both sources are emitted in full — nothing is merged away —
+             and a drug appearing on both sides is marked <c>isDuplicate</c> on EVERY entry that carries
+             its name, so the client can show the conflict rather than pick a winner. The matching rule is
+             the drug name lower-cased and trimmed; dosage, frequency and prescriber are not compared.</para>
+            
+             <para>An absent profile is a <b>400</b> here (patients.js:546) — not the dashboard's 200 and
+             not the health summary's 404. All three differ and all three are reproduced.</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.DispensableStatuses">
+            <summary>The same three statuses the dashboard uses (patients.js:565).</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.DuplicateKey(System.String)">
+            <summary>
+            <c>m.drugName.toLowerCase().trim()</c>. Invariant lower-casing, because JavaScript's
+            <c>toLowerCase</c> is locale-independent and a Turkish server locale must not fold a
+            dotted I differently from an English one.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.ReconciledEntry">
+            <summary>
+            One entry while it is still being assembled: the two keys the algorithm needs — the drug
+            name for the duplicate map and the timestamp for the sort — beside the finished payload,
+            which is one of two record types with different key sets.
+            </summary>
+            <param name="DrugName">The reconciled name, after its fallback chain.</param>
+            <param name="AddedAt">The sort key.</param>
+            <param name="Payload">The response object, with <c>isDuplicate</c> not yet computed.</param>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.ReconciledEntry.#ctor(System.String,System.DateTime,System.Object)">
+            <summary>
+            One entry while it is still being assembled: the two keys the algorithm needs — the drug
+            name for the duplicate map and the timestamp for the sort — beside the finished payload,
+            which is one of two record types with different key sets.
+            </summary>
+            <param name="DrugName">The reconciled name, after its fallback chain.</param>
+            <param name="AddedAt">The sort key.</param>
+            <param name="Payload">The response object, with <c>isDuplicate</c> not yet computed.</param>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.ReconciledEntry.DrugName">
+            <summary>The reconciled name, after its fallback chain.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.ReconciledEntry.AddedAt">
+            <summary>The sort key.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.ReconciledEntry.Payload">
+            <summary>The response object, with <c>isDuplicate</c> not yet computed.</summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Application.UseCases.GetReconciledMedicationsHandler.ReconciledEntry.Source">
+            <summary>Which half of the diff this came from.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.GetPatientProfileHandler">
+            <summary>
+            Port of <c>GET /api/patients/profile</c>. Creates the profile on first read, as the Node
+            route does, so a new patient sees an empty record rather than a 404.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientProfileHandler.#ctor(Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Port of <c>GET /api/patients/profile</c>. Creates the profile on first read, as the Node
+            route does, so a new patient sees an empty record rather than a 404.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.GetPatientProfileHandler.LoadAsync(System.String,Tebrazi.Patients.Domain.Entities.PatientProfile,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,System.Threading.CancellationToken)">
+            <summary>
+            Loads the profile with its four collections. Conditions and medications are filtered to
+            ACTIVE only, matching the Node include — an inactive one is history, not current state.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Application.UseCases.UpdatePatientProfileHandler">
+            <summary>Port of <c>PUT /api/patients/profile</c> — an upsert, as in the Node route.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Application.UseCases.UpdatePatientProfileHandler.#ctor(Tebrazi.Patients.Application.Abstractions.Persistence.IPatientsDbContext,Tebrazi.Patients.Application.Services.PatientProfileResolver,Tebrazi.Patients.Application.Abstractions.Persistence.IHealthRecordStore,Tebrazi.Patients.Application.Abstractions.Persistence.IFamilySubprofileStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>Port of <c>PUT /api/patients/profile</c> — an upsert, as in the Node route.</summary>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,281 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Connections.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Connections.Domain.Entities.ConnectionPin">
+             <summary>
+             Port of the Prisma <c>ConnectionPin</c> model (table <c>connection_pins</c>,
+             schema.prisma:549-563) — the short-lived four-digit code a physician reads out so a patient can
+             pair instantly, without a handshake.
+            
+             <para><b>This is NOT the clinic STAFF pin.</b> Clinics already owns an unrelated
+             <c>StaffPin</c> (<c>staff_pins</c>, driven by
+             <c>Modules/Clinics/…/UseCases/Commands/StaffPinCommands.cs</c>) that lets a receptionist unlock
+             a shared terminal. Different table, different lifetime, different meaning. Do not reach for
+             one when you want the other.</para>
+            
+             <para>Lifecycle, from <c>connections.js</c>:</para>
+             <list type="number">
+             <item><c>POST /generate-pin</c> force-expires every live pin the physician holds
+             (<see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.ForceExpire(System.DateTime)"/>, connections.js:1546-1553), then inserts a new one with
+             <c>expiresAt = now + 5 minutes</c> (:1571-1581).</item>
+             <item><c>POST /connect-by-pin</c> looks the code up among pins that are unused AND unexpired
+             (:1618-1624) and stamps <see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.MarkUsed(System.DateTime,System.String)"/> (:1644-1647, :1684-1687).</item>
+             </list>
+            
+             <para>There is no <c>updatedAt</c> column in the Prisma model, which is why this derives from
+             <see cref="T:Tebrazi.SharedKernel.Base.ImmutableEntity`1"/> rather than <c>MutableEntity</c>: the two mutations it does
+             have (expire, mark-used) are explicit column writes, not audited modifications.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.PhysicianUserId">
+            <summary>The physician the pin connects TO. A USER id.</summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.ClinicId">
+            <summary>
+            The clinic the pin was issued at, or null. Nullable in the Node schema and written as
+            <c>clinicId || null</c> from the body or the <c>X-Clinic-Id</c> header
+            (connections.js:1518, :1577). Nothing reads it back on the connect path.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.Pin">
+            <summary>
+            The code itself — four decimal digits as TEXT, e.g. <c>"4821"</c>, never a number. Leading
+            zeros are impossible because Node generates in the range 1000-9999
+            (connections.js:1559), but the column stays textual because the connect route compares it
+            to the raw request body.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.ExpiresAt">
+            <summary>Absolute expiry. <c>now + 5 minutes</c> at creation; moved to <c>now</c> by
+            <see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.ForceExpire(System.DateTime)"/>.</summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.UsedAt">
+            <summary>When the pin was redeemed. Null while unused. A used pin never becomes reusable.</summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.UsedByUserId">
+            <summary>The patient who redeemed it. Null while unused.</summary>
+        </member>
+        <member name="F:Tebrazi.Connections.Domain.Entities.ConnectionPin.Lifetime">
+            <summary>The five-minute window <c>POST /generate-pin</c> opens (connections.js:1571-1572).</summary>
+        </member>
+        <member name="F:Tebrazi.Connections.Domain.Entities.ConnectionPin.LifetimeSeconds">
+            <summary>
+            The value <c>POST /generate-pin</c> echoes as <c>expiresInSeconds</c>
+            (connections.js:1593). It is a HARD-CODED 300 in the response, not a recomputation of
+            <see cref="P:Tebrazi.Connections.Domain.Entities.ConnectionPin.ExpiresAt"/> minus now — reproduce the literal, not the arithmetic.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.Create(System.String,System.String,System.DateTime,System.String)">
+            <param name="physicianUserId">The physician the pin connects to. A USER id.</param>
+            <param name="pin">Four decimal digits as text.</param>
+            <param name="expiresAt">Absolute expiry — <c>now + <see cref="F:Tebrazi.Connections.Domain.Entities.ConnectionPin.Lifetime"/></c> at the one call site.</param>
+            <param name="clinicId">The issuing clinic, or null.</param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.GeneratePin">
+             <summary>
+             Generates one candidate code, exactly as
+             <c>String(Math.floor(1000 + Math.random() * 9000))</c> does (connections.js:1559): a
+             uniform integer in <b>1000-9999 inclusive</b>, rendered with no padding.
+            
+             <para><see cref="P:System.Random.Shared"/> rather than a cryptographic source, matching
+             <c>Math.random()</c>. The pin is a five-minute pairing convenience read out loud in a
+             consulting room, not a secret; the collision loop in the route is what keeps it unique
+             among LIVE pins, and there are at most 9000 of those.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.IsRedeemable(System.DateTime)">
+             <summary>
+             True when the pin is still redeemable at <paramref name="now"/> — unused AND not yet
+             expired, which is the <c>{ usedAt: null, expiresAt: { gt: new Date() } }</c> filter both
+             PIN routes apply (connections.js:1549-1550, :1561, :1621-1622).
+            
+             <para>The bound is STRICTLY greater than: a pin whose <c>expiresAt</c> equals now is
+             already dead. That is what makes <see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.ForceExpire(System.DateTime)"/> effective.</para>
+             </summary>
+             <param name="now">The instant to test against, normally <c>DateTime.UtcNow</c>.</param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.ForceExpire(System.DateTime)">
+            <summary>
+            The <c>data: { expiresAt: new Date() }</c> force-expire that <c>POST /generate-pin</c>
+            applies to a physician's existing live pins before issuing a new one
+            (connections.js:1546-1553). Sets expiry to <paramref name="now"/>, which
+            <see cref="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.IsRedeemable(System.DateTime)"/>'s strict comparison then treats as dead.
+            </summary>
+            <param name="now">The expiry instant to write.</param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.ConnectionPin.MarkUsed(System.DateTime,System.String)">
+             <summary>
+             Redeems the pin (connections.js:1644-1647 and :1684-1687):
+             <c>{ usedAt: new Date(), usedByUserId }</c>.
+            
+             <para>Written unconditionally in both branches — including the branch where the patient was
+             ALREADY connected, so a pin is burned even when it changes nothing.</para>
+             </summary>
+             <param name="usedAt">The redemption instant.</param>
+             <param name="usedByUserId">The redeeming patient's USER id.</param>
+        </member>
+        <member name="T:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection">
+             <summary>
+             Port of the Prisma <c>DoctorPatientConnection</c> model (table
+             <c>doctor_patient_connections</c>) — the social graph edge between a physician account and a
+             patient account, optionally narrowed to one of the patient's family dependants.
+            
+             <para>Either party may initiate; <see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.InitiatedBy"/> records which, and the ACCEPT route
+             refuses the initiator so a request cannot self-approve. Several routes skip the handshake
+             entirely and insert an already-ACCEPTED row (<c>add-by-phone</c>, <c>create-patient</c>,
+             <c>assign-subprofile</c>, <c>connect-by-pin</c>, <c>link-account</c>) — there is no state
+             machine forcing PENDING first.</para>
+            
+             <para><b>The row is the edge and the edge is the permission.</b> A physician's access to a
+             patient's chart is decided by the presence of an ACCEPTED row here, so deleting one revokes
+             clinical access. Both delete routes are HARD deletes: there is no <c>deletedAt</c> column on
+             this model and nothing in <c>connections.js</c> mentions one.</para>
+            
+             <para><b>⚠ Cascade safety, carried over from the Prisma model's own comment
+             (schema.prisma:518-520).</b> There, both User relations are <c>onDelete: Cascade</c> and the
+             schema warns: the app only ever SOFT-deletes users (<c>active = false</c>), and hard-deleting
+             a User would destroy every connection and with it every clinical link. This port honours the
+             intent by declaring NO database foreign key at all on
+             <see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.PhysicianUserId"/>/<see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.PatientUserId"/>/<see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.SubprofileId"/> — those
+             rows live in the Identity and Patients contexts, which this module may not map, so there is no
+             cascade path for a hard delete to travel down. The relationship is enforced by the published
+             ports, not by the database. See <c>ConnectionsDbContext</c>.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.PhysicianUserId">
+            <summary>The physician side. A USER id, never a physician-profile id.</summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.PatientUserId">
+            <summary>The patient side — the account holder, even when the edge is for a dependant.</summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.SubprofileId">
+             <summary>
+             The family dependant this edge covers, or null for the account holder's own edge.
+            
+             <para>Null is a VALUE in the composite unique key, not an absence: one physician/patient
+             pair may hold one parent edge (null) plus one edge per dependant.</para>
+            
+             <para>⚠ <b>PostgreSQL and SQL Server disagree about NULL in a unique index</b>, and this
+             column is where it shows. Postgres treats NULLs as distinct, so Node's
+             <c>@@unique([physicianUserId, patientUserId, subprofileId])</c> does NOT actually prevent a
+             second parent edge for the same pair; SQL Server treats them as equal and would reject it.
+             The EF configuration therefore FILTERS the unique index to non-null subprofiles and leaves
+             parent edges unconstrained, which is the behaviour Node has. See
+             <c>ConnectionConfigurations.cs</c>.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.InitiatedBy">
+            <summary>
+            The USER id of whoever created or last re-sent the request. Read by
+            <c>PUT /{id}/accept</c>, which answers <c>400 {"error":"Cannot accept your own request"}</c>
+            when it equals the caller. Note the staff path writes the STAFF member's id here even
+            though <see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.PhysicianUserId"/> is the clinic's physician (connections.js:207, :218).
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.ConnectedAt">
+             <summary>
+             When the edge became ACCEPTED. Null while PENDING.
+            
+             <para><b>Never cleared.</b> <c>PUT /{id}/reject</c> writes only <c>status</c>
+             (connections.js:289-292), so a rejected edge that was once accepted keeps its original
+             stamp, and a re-request (<see cref="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.Reopen(System.String)"/>) keeps it too. The patient dashboard orders
+             doctors by this column, so the value is wire-visible.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.Create(System.String,System.String,System.String,Tebrazi.Connections.Domain.Entities.ConnectionStatus,System.String,System.Nullable{System.DateTime})">
+            <summary>
+            The raw factory. Prefer <see cref="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.CreatePending(System.String,System.String,System.String,System.String)"/> or <see cref="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.CreateAccepted(System.String,System.String,System.String,System.String)"/> — every
+            route in <c>connections.js</c> creates one of those two shapes and nothing else.
+            </summary>
+            <param name="physicianUserId">The physician side's USER id.</param>
+            <param name="patientUserId">The patient side's USER id.</param>
+            <param name="initiatedBy">The USER id of whoever is sending the request.</param>
+            <param name="status">The status to insert with.</param>
+            <param name="subprofileId">The dependant, or null for the account holder's own edge.</param>
+            <param name="connectedAt">
+            The acceptance stamp. Passed explicitly rather than derived from
+            <paramref name="status"/> because the two are independent columns in Node.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.CreatePending(System.String,System.String,System.String,System.String)">
+            <summary>
+            The handshake path: a PENDING edge with no <c>connectedAt</c>, which
+            <c>POST /api/connections/request</c> inserts (connections.js:212-224).
+            </summary>
+            <param name="physicianUserId">The physician side's USER id.</param>
+            <param name="patientUserId">The patient side's USER id.</param>
+            <param name="initiatedBy">The caller's USER id — the staff member's, on the staff path.</param>
+            <param name="subprofileId">The dependant, or null. Node passes <c>subprofileId || null</c>.</param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.CreateAccepted(System.String,System.String,System.String,System.String)">
+            <summary>
+            The no-handshake path: an ACCEPTED edge stamped <c>connectedAt = now</c>. Used by
+            <c>assign-subprofile</c> (connections.js:344-352), <c>add-by-phone</c> (:571-579),
+            <c>create-patient</c> (:701-709) and <c>connect-by-pin</c> (:1675-1683).
+            </summary>
+            <param name="physicianUserId">The physician side's USER id.</param>
+            <param name="patientUserId">The patient side's USER id.</param>
+            <param name="initiatedBy">
+            The USER id recorded as initiator. It is NOT always the caller: <c>create-patient</c>
+            records the PHYSICIAN's id even when a staff member made the call (connections.js:706).
+            </param>
+            <param name="subprofileId">The dependant, or null.</param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.Accept">
+             <summary>
+             <c>PUT /api/connections/{id}/accept</c> (connections.js:262-265):
+             <c>{ status: 'ACCEPTED', connectedAt: new Date() }</c>.
+            
+             <para>No guard here — the route's own PENDING precondition and its
+             "cannot accept your own request" test run in the handler, because both produce specific
+             wire bodies. <c>connectedAt</c> is overwritten unconditionally, so re-accepting moves the
+             stamp.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.Reject">
+             <summary>
+             <c>PUT /api/connections/{id}/reject</c> (connections.js:289-292):
+             <c>{ status: 'REJECTED' }</c> and nothing else.
+            
+             <para><b>It does not clear <see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.ConnectedAt"/></b>, and it has NO status
+             precondition — an ACCEPTED edge can be rejected straight to REJECTED while keeping the
+             timestamp that says when it was accepted. That asymmetry with <see cref="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.Accept"/> is the
+             contract.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.Reopen(System.String)">
+             <summary>
+             The re-request branch of <c>POST /api/connections/request</c> (connections.js:205-208):
+             an existing REJECTED edge is updated to <c>{ status: 'PENDING', initiatedBy: userId }</c>.
+            
+             <para>Reachable only from REJECTED — the ACCEPTED and PENDING cases answer 409 before this
+             point — but no guard is applied here, matching the unconditional Prisma update.
+             <see cref="P:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.ConnectedAt"/> is left alone, so a previously-accepted-then-rejected edge goes
+             back to PENDING still carrying its old acceptance stamp.</para>
+             </summary>
+             <param name="initiatedBy">The re-requesting caller's USER id.</param>
+        </member>
+        <member name="M:Tebrazi.Connections.Domain.Entities.DoctorPatientConnection.InvolvesUser(System.String)">
+            <summary>
+            True when <paramref name="userId"/> is either end of the edge — the
+            <c>conn.physicianUserId !== userId &amp;&amp; conn.patientUserId !== userId</c> test that
+            guards accept, reject and delete (connections.js:254, :285, :423).
+            </summary>
+            <param name="userId">The caller's USER id.</param>
+        </member>
+        <member name="T:Tebrazi.Connections.Domain.Entities.ConnectionStatus">
+             <summary>
+             Port of the Prisma <c>ConnectionStatus</c> enum (schema.prisma:1119-1124). Member names and
+             order match exactly; it persists and serializes as its NAME, never as an int.
+            
+             <para><b><see cref="F:Tebrazi.Connections.Domain.Entities.ConnectionStatus.REMOVED"/> is declared and never written.</b> No route in
+             <c>connections.js</c> assigns it — disconnection is a hard <c>delete</c>, not a status change.
+             It exists so the column's domain matches Prisma's and so a legacy row carrying it still
+             materialises.</para>
+             </summary>
+        </member>
+    </members>
+</doc>

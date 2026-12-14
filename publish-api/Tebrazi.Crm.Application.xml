@@ -1,0 +1,674 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Crm.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmDbContext">
+            <summary>The CRM module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore">
+             <summary>
+             The reads and writes the 15 <c>crm</c> routes need over the three tables this module owns:
+             <c>patient_segments</c>, <c>campaigns</c>, <c>campaign_deliveries</c>. Charts
+             (<c>clinic_patients</c>) and tags (<c>patient_tags</c>) are NOT here — they belong to
+             Clinics and PatientNotes and arrive through <c>IClinicPatientDirectory</c> and
+             <c>IPatientTagDirectory</c>.
+            
+             <para>Every lookup is scoped by <c>physicianUserId</c> because Node's are: each :id route
+             runs <c>findFirst({ where: { id, physicianUserId } })</c> and answers
+             <c>404 {"error":"Not found"}</c> on a miss, so "no such row" and "somebody else's row" are
+             deliberately indistinguishable.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.ListSegmentsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The physician's ACTIVE segments, newest first, each with its campaign count — the list
+            route's <c>include: { _count: { select: { campaigns: true } } }</c> (crm.js:26-30). The
+            count is projected in SQL; loading the campaigns to count them would be the N+1 this
+            signature exists to avoid.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.GetSegmentAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>One segment owned by this physician, TRACKED for the update routes. Includes
+            soft-deleted ones: only the list route filters on <c>isActive</c> (crm.js:49, :68, :79,
+            :89 all omit it), so a deleted segment can still be edited, refreshed and previewed.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.SaveSegmentAsync(Tebrazi.Crm.Domain.Entities.PatientSegment,System.Threading.CancellationToken)">
+            <summary>Commits a mutation already applied to a TRACKED segment.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.CountActiveSegmentsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The overview's <c>totalSegments</c> — active only (crm.js:355).</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.ListCampaignsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The physician's campaigns, newest first, with the target segment's name and colour and
+            the delivery count — the list route's two includes (crm.js:204-208). NO status filter:
+            cancelled and completed campaigns stay in the list.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.GetCampaignAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>One campaign owned by this physician, TRACKED.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.GetCampaignWithSegmentAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The send route's variant: the campaign plus its segment materialised, because the send
+            resolves the segment's <c>filters</c> (crm.js:249-252, :260).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.SaveCampaignAsync(Tebrazi.Crm.Domain.Entities.Campaign,System.Threading.CancellationToken)">
+            <summary>Commits a mutation already applied to a TRACKED campaign.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.CountCampaignsByStatusAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)">
+            <summary>
+            The overview's campaign tallies (crm.js:356-357): <c>status IN (…)</c>. One round trip
+            per status set, as Node does.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.SegmentExistsAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Whether this segment exists and belongs to the caller — the create route's segment probe
+            (crm.js:220-223), which answers <c>404 {"error":"Segment not found"}</c>, a DIFFERENT
+            body from every other 404 in the file.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore.ListDeliveriesAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The campaign's delivery rows, newest first (crm.js:337-340). The caller has
+            already proven the campaign belongs to the physician.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.ApiModels.Requests.CreateSegmentRequest">
+            <summary>
+            <c>POST /api/crm/segments</c> (crm.js:37-38). <c>filters</c> is a raw
+            <see cref="T:System.Text.Json.JsonElement"/> because it is a Prisma <c>Json</c> column: the route stores
+            whatever arrives — the client posts an object whose unset members are EMPTY STRINGS
+            (CRMPage.jsx:34) — and the resolution engine then reads it with JS truthiness, where an
+            empty string is falsy. Binding it to a typed filter record would silently normalise both
+            halves of that.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Requests.CreateSegmentRequest.#ctor(System.String,System.String,System.Nullable{System.Text.Json.JsonElement},System.String)">
+            <summary>
+            <c>POST /api/crm/segments</c> (crm.js:37-38). <c>filters</c> is a raw
+            <see cref="T:System.Text.Json.JsonElement"/> because it is a Prisma <c>Json</c> column: the route stores
+            whatever arrives — the client posts an object whose unset members are EMPTY STRINGS
+            (CRMPage.jsx:34) — and the resolution engine then reads it with JS truthiness, where an
+            empty string is falsy. Binding it to a typed filter record would silently normalise both
+            halves of that.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.ApiModels.Requests.UpdateSegmentRequest">
+             <summary>
+             <c>PUT /api/crm/segments/:id</c> (crm.js:52). Presence matters as much as value: Node builds
+             <c>data</c> with <c>!== undefined</c> tests, so an absent key leaves the column and an
+             explicit null CLEARS it.
+            
+             <para>The members are non-nullable <see cref="T:System.Text.Json.JsonElement"/> on purpose. A
+             <c>JsonElement?</c> cannot carry the distinction — System.Text.Json binds a JSON
+             <c>null</c> to the C# <c>null</c>, which is indistinguishable from an absent key, and the
+             column would silently keep its old value where Node nulls it. With the plain struct, an
+             absent key arrives as <see cref="F:System.Text.Json.JsonValueKind.Undefined"/> and an explicit null as
+             <see cref="F:System.Text.Json.JsonValueKind.Null"/>. Caught by the dual-backend diff on 2026-09-23.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Requests.UpdateSegmentRequest.#ctor(System.Text.Json.JsonElement,System.Text.Json.JsonElement,System.Text.Json.JsonElement,System.Text.Json.JsonElement)">
+             <summary>
+             <c>PUT /api/crm/segments/:id</c> (crm.js:52). Presence matters as much as value: Node builds
+             <c>data</c> with <c>!== undefined</c> tests, so an absent key leaves the column and an
+             explicit null CLEARS it.
+            
+             <para>The members are non-nullable <see cref="T:System.Text.Json.JsonElement"/> on purpose. A
+             <c>JsonElement?</c> cannot carry the distinction — System.Text.Json binds a JSON
+             <c>null</c> to the C# <c>null</c>, which is indistinguishable from an absent key, and the
+             column would silently keep its old value where Node nulls it. With the plain struct, an
+             absent key arrives as <see cref="F:System.Text.Json.JsonValueKind.Undefined"/> and an explicit null as
+             <see cref="F:System.Text.Json.JsonValueKind.Null"/>. Caught by the dual-backend diff on 2026-09-23.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.ApiModels.Requests.CreateCampaignRequest">
+            <summary>
+            <c>POST /api/crm/campaigns</c> (crm.js:216). <c>channel</c> is free text in the schema, not
+            an enum, and defaults to IN_APP through JS truthiness (<c>channel || 'IN_APP'</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Requests.CreateCampaignRequest.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>
+            <c>POST /api/crm/campaigns</c> (crm.js:216). <c>channel</c> is free text in the schema, not
+            an enum, and defaults to IN_APP through JS truthiness (<c>channel || 'IN_APP'</c>).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.ApiModels.Requests.UpdateCampaignRequest">
+            <summary>
+            <c>PUT /api/crm/campaigns/:id</c> (crm.js:236) — DRAFT-only, spread semantics, same
+            absent-versus-null rule as <see cref="T:Tebrazi.Crm.Application.ApiModels.Requests.UpdateSegmentRequest"/> and the same reason for the
+            non-nullable members. Not called by the client; ported because the route exists.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Requests.UpdateCampaignRequest.#ctor(System.Text.Json.JsonElement,System.Text.Json.JsonElement,System.Text.Json.JsonElement,System.Text.Json.JsonElement)">
+            <summary>
+            <c>PUT /api/crm/campaigns/:id</c> (crm.js:236) — DRAFT-only, spread semantics, same
+            absent-versus-null rule as <see cref="T:Tebrazi.Crm.Application.ApiModels.Requests.UpdateSegmentRequest"/> and the same reason for the
+            non-nullable members. Not called by the client; ported because the route exists.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.ApiModels.Responses.CrmMapper">
+            <summary>
+            The wire mappers for the three CRM tables and the two computed patient shapes. Key ORDER is
+            part of the contract the differ checks, and Prisma serializes a row in SCHEMA order, with
+            each <c>include</c> appended in the order the include object declares it —
+            segment: <c>id, physicianUserId, name, description, filters, color, patientCount, isActive,
+            createdAt, updatedAt</c> (+ <c>_count</c>);
+            campaign: <c>id, physicianUserId, segmentId, name, channel, messageTemplate, status,
+            scheduledAt, sentAt, recipientCount, deliveredCount, createdAt, updatedAt</c>
+            (+ <c>segment</c>, + <c>_count</c>);
+            delivery: <c>id, campaignId, patientUserId, clinicPatientId, patientName, status, sentAt,
+            errorMessage, createdAt</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Responses.CrmMapper.ToJson(Tebrazi.Crm.Domain.Entities.PatientSegment,System.Nullable{System.Int32})">
+            <summary>A segment row. <paramref name="campaignCount"/> non-null adds the list route's
+            <c>_count</c>; the create/update/refresh routes return the row WITHOUT it.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Responses.CrmMapper.ToJson(Tebrazi.Crm.Domain.Entities.Campaign,System.Boolean,System.String,System.String,System.Nullable{System.Int32})">
+            <summary>
+            A campaign row. The list route adds <c>segment: { name, color }</c> — a PARTIAL select,
+            so those two keys and nothing else — and <c>_count: { deliveries }</c>; the write routes
+            return the bare row.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Responses.CrmMapper.ToSegmentMemberJson(Tebrazi.SharedKernel.Abstractions.Directory.ClinicPatientRecord,System.Nullable{System.Int32})">
+            <summary>
+            A resolved segment member (crm.js:126-155): the nine selected chart columns in SELECT
+            order, then the two keys the spread appends — <c>source</c>, a constant <c>"clinic"</c>,
+            and the computed <c>age</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.ApiModels.Responses.CrmMapper.ToInactiveJson(Tebrazi.SharedKernel.Abstractions.Directory.ClinicPatientRecord,System.Nullable{System.Int32})">
+            <summary>An inactive-patient row (crm.js:372-385): five selected columns, then
+            <c>daysSinceVisit</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.Services.CrmErrors">
+            <summary>
+            The bare-body errors <c>crm</c> routes produce. Note how uniform they are: apart from the
+            create-campaign probe, EVERY catch in crm.js answers the same
+            <c>500 {"error":"Failed"}</c> and every ownership miss the same
+            <c>404 {"error":"Not found"}</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmErrors.Node(System.String,System.Int32)">
+            <summary>A bare <c>{ "error": message }</c> at an arbitrary status.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmErrors.PhysiciansOnly">
+            <summary>
+            The <c>physicianOnly</c> middleware (crm.js:12-15), which runs after <c>authCheck</c> on
+            EVERY route in the file — including the ones whose own handler would have 404'd.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmErrors.NotFound">
+            <summary>The shared ownership miss (crm.js:51, :70, :80, :90, :233, :251, :325, :336).</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmErrors.SegmentNotFound">
+            <summary>
+            The create-campaign segment probe (crm.js:222) — the ONE 404 in the file with a
+            different body. The update route has no such probe.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Crm.Application.Services.CrmErrors.Failed">
+            <summary>Every per-route catch literal in crm.js is this one string.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.Services.CrmErrors.Messages">
+            <summary>400 literals, verbatim.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.Services.CrmJs">
+            <summary>
+            The JavaScript semantics crm.js relies on, in one place. Every method here answers a
+            question the Node file asks implicitly — "is this truthy?", "what does
+            <c>new Date(x)</c> do to it?", "what does <c>a - b</c> do when b is a string?" — and the
+            answers decide response bodies, so they are reproduced rather than approximated.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.IsTruthy(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            JS truthiness. <c>undefined</c> (an absent key), <c>null</c>, <c>false</c>, <c>0</c>
+            (and <c>-0</c>) and the EMPTY STRING are falsy; everything else — including
+            <c>[]</c>, <c>{}</c> and the string <c>"0"</c> — is truthy. The CRM page posts empty
+            strings for every unset filter (CRMPage.jsx:34), so this is the gate that keeps them
+            out of the query.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.IsPresent(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            Node's <c>x !== undefined</c> — the test every spread-semantic PUT in crm.js uses to
+            decide whether a column is written at all. A key that was NOT in the body binds as
+            <see cref="F:System.Text.Json.JsonValueKind.Undefined"/>; a key sent as JSON null binds as
+            <see cref="F:System.Text.Json.JsonValueKind.Null"/> and IS present, so it clears the column.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.AsString(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>The value as a JS string, for the three <c>name</c>/<c>description</c>/
+            <c>color</c>-shaped columns. A JSON string yields its text; anything else yields null,
+            which is what the port stores when Prisma would have rejected it anyway.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.ToDate(System.Text.Json.JsonElement)">
+            <summary>
+            <c>new Date(value)</c> for a filter member. A STRING parses as a date (ISO date-only
+            strings are UTC midnight in JS, which is what every date picker in the client sends); a
+            NUMBER is epoch milliseconds; anything else, and any unparseable string, is JS's
+            <c>Invalid Date</c> — which Prisma rejects, so the caller turns it into the route's 500.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.ToNumber(System.Text.Json.JsonElement)">
+            <summary>
+            JS numeric coercion for the age bounds, which the client may send as a number OR as the
+            string a text input produced (CRMPage.jsx:196-197 posts <c>parseInt(value)</c> but the
+            stored segment can hold either). <c>true</c> coerces to 1, as <c>-</c> does in JS.
+            Returns null for NaN — the caller raises the 500 Prisma's <c>Invalid Date</c> would.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.LocalMidnightUtc(System.Double,System.Int32,System.Int32)">
+            <summary>
+            <c>new Date(year, month, day)</c> — LOCAL midnight, and the year is truncated toward
+            zero the way JS's <c>ToInteger</c> does. Returned as the UTC instant that local
+            midnight IS, because that is what Node hands Prisma.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.AgeYears(System.Nullable{System.DateTime},System.DateTime)">
+            <summary>
+            <c>Math.floor((now - dob) / (365.25 * 24 * 60 * 60 * 1000))</c> (crm.js:152) — the age
+            the segment preview renders. Null date of birth yields null, as Node's ternary does.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.DaysSince(System.Nullable{System.DateTime},System.DateTime)">
+            <summary>
+            <c>Math.floor((now - lastVisit) / 86400000)</c> (crm.js:383) — whole days since the last
+            visit, null when there has never been one.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.MonthLabel(System.DateTime)">
+            <summary>
+            <c>start.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })</c>
+            (crm.js:404) — "Apr 2026". Fixed to en-US, as the call is.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.ToChartQuery(System.Text.Json.JsonElement,System.DateTime,System.Collections.Generic.IReadOnlyList{System.String}@,System.Boolean@)">
+             <summary>
+             Turns a segment's stored <c>filters</c> into the chart predicate — the port of
+             <c>resolveSegmentPatients</c>/<c>resolveSegmentCount</c>'s shared clause builder
+             (crm.js:103-127, duplicated at :159-183).
+            
+             <para>Anything Prisma would refuse raises <paramref name="invalid"/> instead of being
+             quietly dropped: an unparseable date, a NaN age bound, a <c>conditions</c> that is not an
+             array of strings, a <c>gender</c> that is not a <c>Gender</c> member. Each of those is a
+             <c>PrismaClientValidationError</c> inside the route's own try, i.e. its 500.</para>
+             </summary>
+             <param name="filters">The parsed filters document. A non-object — Node's
+             <c>JSON.parse</c> of a stored string can yield a number, an array or a bare string —
+             has no members to read, so it produces the empty predicate, exactly as property access
+             on a JS primitive does.</param>
+             <param name="nowUtc">The instant the request is being served at.</param>
+             <param name="tags">The <c>tags</c> filter, if the document carries a non-empty one.</param>
+             <param name="invalid">True when the document holds a value Prisma would reject.</param>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.HasLength(System.Text.Json.JsonElement)">
+            <summary>
+            <c>x?.length</c> — truthy for a non-empty array and for a non-empty string, absent for
+            everything else (an object has no <c>length</c>, and <c>undefined?.length</c> is
+            <c>undefined</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.Services.CrmJs.ToStoredJson(System.Text.Json.JsonElement)">
+            <summary>
+            The canonical <c>jsonb</c> text for a value being stored in a Prisma <c>Json</c> column
+            — see <see cref="T:Tebrazi.SharedKernel.Json.Jsonb"/> for why the raw request text is not what comes back out.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.ListCampaignsHandler">
+            <summary>
+            Port of <c>GET /campaigns</c> (crm.js:202-211): every campaign the caller owns, newest
+            first, with the target segment's name and colour and the delivery count. No status filter —
+            cancelled campaigns stay in the list, which is what lets the client render them greyed out.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.ListCampaignsHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.ListCampaignsHandler})">
+            <summary>
+            Port of <c>GET /campaigns</c> (crm.js:202-211): every campaign the caller owns, newest
+            first, with the target segment's name and colour and the delivery count. No status filter —
+            cancelled campaigns stay in the list, which is what lets the client render them greyed out.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.CreateCampaignHandler">
+            <summary>
+            Port of <c>POST /campaigns</c> (crm.js:214-227). Gate order matters: the
+            <c>400 "name and messageTemplate required"</c> comes first, THEN the segment probe whose
+            miss is the file's only <c>404 {"error":"Segment not found"}</c>. A falsy
+            <c>segmentId</c> — the client's "Select segment…" option posts the empty string — skips the
+            probe entirely and stores NULL, producing a campaign that can never send.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.CreateCampaignHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.CreateCampaignHandler})">
+            <summary>
+            Port of <c>POST /campaigns</c> (crm.js:214-227). Gate order matters: the
+            <c>400 "name and messageTemplate required"</c> comes first, THEN the segment probe whose
+            miss is the file's only <c>404 {"error":"Segment not found"}</c>. A falsy
+            <c>segmentId</c> — the client's "Select segment…" option posts the empty string — skips the
+            probe entirely and stores NULL, producing a campaign that can never send.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.UpdateCampaignHandler">
+            <summary>
+            Port of <c>PUT /campaigns/:id</c> (crm.js:230-244): DRAFT-only, spread semantics, and —
+            unlike create — NO segment probe, so a <c>segmentId</c> that does not exist reaches the
+            foreign key and becomes the route's 500. Not called by the client.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.UpdateCampaignHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.UpdateCampaignHandler})">
+            <summary>
+            Port of <c>PUT /campaigns/:id</c> (crm.js:230-244): DRAFT-only, spread semantics, and —
+            unlike create — NO segment probe, so a <c>segmentId</c> that does not exist reaches the
+            foreign key and becomes the route's 500. Not called by the client.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.SendCampaignHandler">
+             <summary>
+             Port of <c>POST /campaigns/:id/send</c> (crm.js:247-319).
+            
+             <para><b>This route cannot succeed in Node, and the port reproduces that.</b> Once the
+             segment resolves to at least one chart, crm.js:264-273 calls
+             <c>campaignDelivery.createMany</c> with a <c>phone</c> field — and
+             <c>model CampaignDelivery</c> (schema.prisma:848-865) has no such column, nor does the
+             generated <c>CampaignDeliveryCreateManyInput</c>. Prisma raises
+             <c>PrismaClientValidationError: Unknown argument `phone`</c> INSIDE the route's own try, so
+             the answer is <c>500 {"error":"Failed"}</c> with no delivery rows written, no notifications
+             raised and the campaign still DRAFT — confirmed live against a local Node fixture on
+             2026-09-23 (docs/crm-surface.md §4). Every branch after that line — the IN_APP notification
+             loop, the SENT sweep, the COMPLETED/SENDING status writes, the background worker hand-off —
+             is unreachable code, which is why this handler has no counterpart for any of it.</para>
+            
+             <para>The reachable outcomes are therefore exactly: <c>403</c> (not a physician),
+             <c>404 {"error":"Not found"}</c>, <c>400 "Campaign already sent or cancelled"</c>,
+             <c>400 "No patients match this segment"</c> — and otherwise the 500.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.SendCampaignHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.Crm.Application.UseCases.SegmentResolver,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.SendCampaignHandler})">
+             <summary>
+             Port of <c>POST /campaigns/:id/send</c> (crm.js:247-319).
+            
+             <para><b>This route cannot succeed in Node, and the port reproduces that.</b> Once the
+             segment resolves to at least one chart, crm.js:264-273 calls
+             <c>campaignDelivery.createMany</c> with a <c>phone</c> field — and
+             <c>model CampaignDelivery</c> (schema.prisma:848-865) has no such column, nor does the
+             generated <c>CampaignDeliveryCreateManyInput</c>. Prisma raises
+             <c>PrismaClientValidationError: Unknown argument `phone`</c> INSIDE the route's own try, so
+             the answer is <c>500 {"error":"Failed"}</c> with no delivery rows written, no notifications
+             raised and the campaign still DRAFT — confirmed live against a local Node fixture on
+             2026-09-23 (docs/crm-surface.md §4). Every branch after that line — the IN_APP notification
+             loop, the SENT sweep, the COMPLETED/SENDING status writes, the background worker hand-off —
+             is unreachable code, which is why this handler has no counterpart for any of it.</para>
+            
+             <para>The reachable outcomes are therefore exactly: <c>403</c> (not a physician),
+             <c>404 {"error":"Not found"}</c>, <c>400 "Campaign already sent or cancelled"</c>,
+             <c>400 "No patients match this segment"</c> — and otherwise the 500.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.CancelCampaignHandler">
+            <summary>
+            Port of <c>POST /campaigns/:id/cancel</c> (crm.js:322-330). Only COMPLETED is refused
+            (<c>400 "Already completed"</c>); cancelling an already-CANCELLED campaign is allowed and
+            rewrites the same status.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.CancelCampaignHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.CancelCampaignHandler})">
+            <summary>
+            Port of <c>POST /campaigns/:id/cancel</c> (crm.js:322-330). Only COMPLETED is refused
+            (<c>400 "Already completed"</c>); cancelling an already-CANCELLED campaign is allowed and
+            rewrites the same status.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.ListDeliveriesHandler">
+             <summary>
+             Port of <c>GET /campaigns/:id/deliveries</c> (crm.js:333-343). The ownership check is on the
+             CAMPAIGN; the delivery query is then unscoped, as Node's is.
+            
+             <para>It answers <c>[]</c> for every campaign on both backends, because the only writer of
+             <c>campaign_deliveries</c> is the send route's broken <c>createMany</c> — see
+             <see cref="T:Tebrazi.Crm.Application.UseCases.SendCampaignHandler"/>.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.ListDeliveriesHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.ListDeliveriesHandler})">
+             <summary>
+             Port of <c>GET /campaigns/:id/deliveries</c> (crm.js:333-343). The ownership check is on the
+             CAMPAIGN; the delivery query is then unscoped, as Node's is.
+            
+             <para>It answers <c>[]</c> for every campaign on both backends, because the only writer of
+             <c>campaign_deliveries</c> is the send route's broken <c>createMany</c> — see
+             <see cref="T:Tebrazi.Crm.Application.UseCases.SendCampaignHandler"/>.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.CrmInsights">
+            <summary>The inactivity threshold the overview hardcodes — <c>getInactiveCount</c>
+            (crm.js:411-421) subtracts 90 days and the list route defaults to the same number.</summary>
+        </member>
+        <member name="F:Tebrazi.Crm.Application.UseCases.CrmInsights.InactiveTake">
+            <summary>The <c>/inactive-patients</c> cap (crm.js:378).</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.CrmOverviewHandler">
+             <summary>
+             Port of <c>GET /overview</c> (crm.js:350-362) — the five KPI counts the CRM page and the
+             physician dashboard both read.
+            
+             <para>Node wraps this route in <c>cacheMiddleware(30)</c>. Not reproduced, per the standing
+             decision recorded in docs/PORT-STATUS.md: the cache has no invalidation anywhere, and a
+             fresher count cannot break a client.</para>
+            
+             <para>The five queries run concurrently in Node (<c>Promise.all</c>). Here they are
+             sequential: they share one DbContext, which is not thread-safe, and five counts against
+             indexed columns are not what makes this endpoint slow.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.CrmOverviewHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.CrmOverviewHandler})">
+             <summary>
+             Port of <c>GET /overview</c> (crm.js:350-362) — the five KPI counts the CRM page and the
+             physician dashboard both read.
+            
+             <para>Node wraps this route in <c>cacheMiddleware(30)</c>. Not reproduced, per the standing
+             decision recorded in docs/PORT-STATUS.md: the cache has no invalidation anywhere, and a
+             fresher count cannot break a client.</para>
+            
+             <para>The five queries run concurrently in Node (<c>Promise.all</c>). Here they are
+             sequential: they share one DbContext, which is not thread-safe, and five counts against
+             indexed columns are not what makes this endpoint slow.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.InactivePatientsHandler">
+             <summary>
+             Port of <c>GET /inactive-patients?days=90</c> (crm.js:365-386).
+            
+             <para><c>parseInt(req.query.days) || 90</c>: a missing, unparseable or ZERO <c>days</c> all
+             fall back to 90, and <c>parseInt</c> takes the leading digits of something like
+             <c>"30abc"</c>. A NEGATIVE value survives (<c>-30</c> is truthy), moving the cutoff into the
+             future so every chart matches.</para>
+            
+             <para>Charts never visited MATCH (the query's null arm) and sort LAST, because Postgres puts
+             nulls last on an ascending sort — see <see cref="F:Tebrazi.SharedKernel.Abstractions.Directory.ChartOrder.LastVisitAscendingNullsLast"/>,
+             which matters because the list is cut at 50.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.InactivePatientsHandler.#ctor(Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.InactivePatientsHandler})">
+             <summary>
+             Port of <c>GET /inactive-patients?days=90</c> (crm.js:365-386).
+            
+             <para><c>parseInt(req.query.days) || 90</c>: a missing, unparseable or ZERO <c>days</c> all
+             fall back to 90, and <c>parseInt</c> takes the leading digits of something like
+             <c>"30abc"</c>. A NEGATIVE value survives (<c>-30</c> is truthy), moving the cutoff into the
+             future so every chart matches.</para>
+            
+             <para>Charts never visited MATCH (the query's null arm) and sort LAST, because Postgres puts
+             nulls last on an ascending sort — see <see cref="F:Tebrazi.SharedKernel.Abstractions.Directory.ChartOrder.LastVisitAscendingNullsLast"/>,
+             which matters because the list is cut at 50.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.InactivePatientsHandler.ParseInt(System.String)">
+            <summary>
+            JS <c>parseInt</c>: leading whitespace, an optional sign, then as many digits as it can
+            read; anything else is NaN, which the <c>|| 90</c> turns into the default.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.PatientGrowthHandler">
+             <summary>
+             Port of <c>GET /growth?months=6</c> (crm.js:389-409) — one count per calendar month, oldest
+             first, labelled <c>"MMM yyyy"</c> in en-US.
+            
+             <para>The month boundaries are LOCAL midnights (<c>setMonth(…, 1)</c> then
+             <c>setHours(0,0,0,0)</c>), and <c>setMonth</c> with an explicit day-of-1 is what keeps a
+             31st from rolling into the next month. The count has NO <c>isActive</c> clause — a chart
+             deactivated later still counts as growth in the month it was created.</para>
+            
+             <para><c>parseInt(req.query.months) || 6</c>, and the loop runs <c>months - 1 … 0</c>, so a
+             negative value produces an EMPTY array rather than an error.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.PatientGrowthHandler.#ctor(Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.PatientGrowthHandler})">
+             <summary>
+             Port of <c>GET /growth?months=6</c> (crm.js:389-409) — one count per calendar month, oldest
+             first, labelled <c>"MMM yyyy"</c> in en-US.
+            
+             <para>The month boundaries are LOCAL midnights (<c>setMonth(…, 1)</c> then
+             <c>setHours(0,0,0,0)</c>), and <c>setMonth</c> with an explicit day-of-1 is what keeps a
+             31st from rolling into the next month. The count has NO <c>isActive</c> clause — a chart
+             deactivated later still counts as growth in the month it was created.</para>
+            
+             <para><c>parseInt(req.query.months) || 6</c>, and the loop runs <c>months - 1 … 0</c>, so a
+             negative value produces an EMPTY array rather than an error.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.CrmGuards">
+            <summary>The route's catch-all plus the physicianOnly middleware, in Node's order. An
+            AppException is the route's DELIBERATE failure and keeps its body; anything else becomes
+            <c>500 {"error":"Failed"}</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.SegmentResolver">
+            <summary>
+            The segment resolution engine — <c>resolveSegmentPatients</c> (crm.js:101-155) and
+            <c>resolveSegmentCount</c> (:157-195). Node duplicates the clause builder between them and
+            this does not, because the duplication is the only reason a segment's cached
+            <c>patientCount</c> could ever disagree with its own preview.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.SegmentResolver.#ctor(Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPatientTagDirectory)">
+            <summary>
+            The segment resolution engine — <c>resolveSegmentPatients</c> (crm.js:101-155) and
+            <c>resolveSegmentCount</c> (:157-195). Node duplicates the clause builder between them and
+            this does not, because the duplication is the only reason a segment's cached
+            <c>patientCount</c> could ever disagree with its own preview.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Crm.Application.UseCases.SegmentResolver.MaxPatients">
+            <summary>Node's <c>take: 500</c> (crm.js:130) — a segment preview, and therefore a
+            campaign's recipient list, is silently capped at 500 charts.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.SegmentResolver.ResolveAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The charts a segment resolves to, ordered by name. <paramref name="filters"/> is the
+            stored column: a JSON STRING is re-parsed (crm.js:102), and an unparseable one throws —
+            which is the route's 500, exactly as <c>JSON.parse</c> throwing inside the try is.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.SegmentResolver.CountAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The match count. Without tags it is a <c>count</c>; WITH tags Node falls back to the
+            full resolution and takes its length (crm.js:186-189), which caps the count at 500 too.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.SegmentResolver.Parse(System.String)">
+            <summary>
+            Parses the stored column and builds the predicate. A value Prisma would reject raises
+            the route's 500 here rather than returning a wrong row set.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.ListSegmentsHandler">
+            <summary>
+            Port of <c>GET /segments</c> (crm.js:23-32): the caller's ACTIVE segments, newest first,
+            each carrying its campaign count. Soft-deleted segments are invisible here and nowhere else.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.ListSegmentsHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.ListSegmentsHandler})">
+            <summary>
+            Port of <c>GET /segments</c> (crm.js:23-32): the caller's ACTIVE segments, newest first,
+            each carrying its campaign count. Soft-deleted segments are invisible here and nowhere else.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.CreateSegmentHandler">
+            <summary>
+            Port of <c>POST /segments</c> (crm.js:35-45). The gate is JS truthiness on BOTH members
+            (<c>!name || !filters</c>): an empty name, an empty-string filters and a missing key all
+            answer <c>400 "name and filters required"</c>, while <c>filters: {}</c> — an object — passes
+            and produces a segment matching every active chart. The count is resolved BEFORE the insert,
+            so a filter Prisma would reject 500s with nothing written.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.CreateSegmentHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.Crm.Application.UseCases.SegmentResolver,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.CreateSegmentHandler})">
+            <summary>
+            Port of <c>POST /segments</c> (crm.js:35-45). The gate is JS truthiness on BOTH members
+            (<c>!name || !filters</c>): an empty name, an empty-string filters and a missing key all
+            answer <c>400 "name and filters required"</c>, while <c>filters: {}</c> — an object — passes
+            and produces a segment matching every active chart. The count is resolved BEFORE the insert,
+            so a filter Prisma would reject 500s with nothing written.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.UpdateSegmentHandler">
+            <summary>
+            Port of <c>PUT /segments/:id</c> (crm.js:48-64). Spread semantics: only keys PRESENT in the
+            body are written, and <c>patientCount</c> is recomputed only when <c>filters</c> is one of
+            them. There is no truthiness gate here at all — <c>{"name":""}</c> blanks the name and
+            <c>{"filters":null}</c> writes SQL NULL into a non-null column, which is the route's 500.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.UpdateSegmentHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.Crm.Application.UseCases.SegmentResolver,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.UpdateSegmentHandler})">
+            <summary>
+            Port of <c>PUT /segments/:id</c> (crm.js:48-64). Spread semantics: only keys PRESENT in the
+            body are written, and <c>patientCount</c> is recomputed only when <c>filters</c> is one of
+            them. There is no truthiness gate here at all — <c>{"name":""}</c> blanks the name and
+            <c>{"filters":null}</c> writes SQL NULL into a non-null column, which is the route's 500.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.DeleteSegmentHandler">
+            <summary>
+            Port of <c>DELETE /segments/:id</c> (crm.js:67-74) — a SOFT delete
+            (<c>isActive: false</c>) answering <c>{"message":"Deleted"}</c>. Campaigns pointing at the
+            segment are untouched and keep resolving it, so a "deleted" segment can still send.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.DeleteSegmentHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.DeleteSegmentHandler})">
+            <summary>
+            Port of <c>DELETE /segments/:id</c> (crm.js:67-74) — a SOFT delete
+            (<c>isActive: false</c>) answering <c>{"message":"Deleted"}</c>. Campaigns pointing at the
+            segment are untouched and keep resolving it, so a "deleted" segment can still send.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.ListSegmentPatientsHandler">
+            <summary>
+            Port of <c>GET /segments/:id/patients</c> (crm.js:77-84) — the preview modal. Resolves the
+            segment's CURRENT filters live, so the list can disagree with the row's cached
+            <c>patientCount</c>, and appends <c>source: "clinic"</c> and the computed age to every row.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.ListSegmentPatientsHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.Crm.Application.UseCases.SegmentResolver,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.ListSegmentPatientsHandler})">
+            <summary>
+            Port of <c>GET /segments/:id/patients</c> (crm.js:77-84) — the preview modal. Resolves the
+            segment's CURRENT filters live, so the list can disagree with the row's cached
+            <c>patientCount</c>, and appends <c>source: "clinic"</c> and the computed age to every row.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Application.UseCases.RefreshSegmentHandler">
+            <summary>
+            Port of <c>POST /segments/:id/refresh</c> (crm.js:87-95) — recounts the stored filters and
+            returns the updated row. NOT called by the client; ported because the route exists.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Application.UseCases.RefreshSegmentHandler.#ctor(Tebrazi.Crm.Application.Abstractions.Persistence.ICrmStore,Tebrazi.Crm.Application.UseCases.SegmentResolver,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Crm.Application.UseCases.RefreshSegmentHandler})">
+            <summary>
+            Port of <c>POST /segments/:id/refresh</c> (crm.js:87-95) — recounts the stored filters and
+            returns the updated row. NOT called by the client; ported because the route exists.
+            </summary>
+        </member>
+    </members>
+</doc>

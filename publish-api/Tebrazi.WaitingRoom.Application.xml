@@ -1,0 +1,301 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WaitingRoom.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingRoomDbContext">
+            <summary>The WaitingRoom module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore">
+            <summary>
+            The reads and writes the six waiting-room routes and the published
+            <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/> need. "Today" is the
+            caller's computed [start, end] window (local midnight to 23:59:59.999, as in
+            waitingRoom.js:69-74), never recomputed inside the store.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.ListForClinicTodayAsync(System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>Today's rows for a clinic, ascending by queueNumber — the TV board and the
+            physician queue read (waitingRoom.js:38-46, :100-103).</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.GetEntryAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            One entry by id, ANY clinic — <c>PATCH /{id}/status</c> looks the entry up by id alone
+            with no clinic scoping (waitingRoom.js:318).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.GetActiveEntryAsync(System.String,System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>
+            The dup check behind <see cref="T:Tebrazi.SharedKernel.Abstractions.IWaitingQueueWriter"/>:
+            the first WAITING or BEING_SEEN row for (clinic, patient) in the window
+            (waitingRoom.js:143-149, and :143 of the add route).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.NextQueueNumberAsync(System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>
+            The next queue number: today's highest for the clinic plus one — Node's
+            <c>findFirst({ orderBy: { queueNumber: 'desc' } })?.queueNumber || 0) + 1</c>
+            (waitingRoom.js:77-85). Runs OUTSIDE any transaction in Node, so two concurrent adds can
+            draw the same number; the port keeps that race honest rather than adding a lock Node
+            does not have.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.ListCompletedDurationsTodayAsync(System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>
+            The completed-today rows with both stamps, for the my-position wait estimate
+            (waitingRoom.js:416-425).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.CountActiveAheadAsync(System.String,System.DateTime,System.DateTime,System.Int32,System.Threading.CancellationToken)">
+            <summary>Enriches my-position's patientsAhead count (waitingRoom.js:406-413).</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.GetActiveEntryForPatientTodayAsync(System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>
+            The FIRST active row (WAITING or BEING_SEEN) for a PATIENT today across ALL clinics —
+            the my-position read (waitingRoom.js:395-401). No orderBy, so neither backend promises
+            which row wins when a patient is queued at two clinics at once.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.GetFirstWaitingAsync(System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>The first WAITING row today, ascending — call-next's "next" (:488-491) and
+            the you're-next notification (:351-358).</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.GetFirstBeingSeenAsync(System.String,System.DateTime,System.DateTime,System.Threading.CancellationToken)">
+            <summary>The first BEING_SEEN row today — call-next completes it first (:477-485).
+            No orderBy in the Node query.</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore.Update(Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue)">
+            <summary>Applies a status mutation to a TRACKED entry so SaveChanges writes it.</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.ApiModels.Requests.AddToQueueRequest">
+            <summary>
+            The body of <c>POST /api/waiting-room/{clinicId}/add</c> —
+            <c>{ patientUserId?, patientName, source?, appointmentId?, reason?, subprofileId?,
+            subprofileName? }</c> (waitingRoom.js:129). All nullable-bound: an absent body reaches the
+            handler's own "Patient name is required" 400 rather than the model binder's validation body.
+            A NUMERIC patientUserId is not validated — Node carries it straight to Prisma, where a
+            number into a string column is the route's 500; the port binds strings only and lets the
+            DB constraint produce the same 500.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Requests.AddToQueueRequest.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            The body of <c>POST /api/waiting-room/{clinicId}/add</c> —
+            <c>{ patientUserId?, patientName, source?, appointmentId?, reason?, subprofileId?,
+            subprofileName? }</c> (waitingRoom.js:129). All nullable-bound: an absent body reaches the
+            handler's own "Patient name is required" 400 rather than the model binder's validation body.
+            A NUMERIC patientUserId is not validated — Node carries it straight to Prisma, where a
+            number into a string column is the route's 500; the port binds strings only and lets the
+            DB constraint produce the same 500.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.ApiModels.Requests.UpdateStatusRequest">
+            <summary>
+            The body of <c>PATCH /api/waiting-room/{id}/status</c> — <c>{ status }</c>
+            (waitingRoom.js:311). Null-bound: a missing key and a wrong value take the SAME 400, which
+            is what Node's <c>!validStatuses.includes(status)</c> does for undefined too.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Requests.UpdateStatusRequest.#ctor(System.String)">
+            <summary>
+            The body of <c>PATCH /api/waiting-room/{id}/status</c> — <c>{ status }</c>
+            (waitingRoom.js:311). Null-bound: a missing key and a wrong value take the SAME 400, which
+            is what Node's <c>!validStatuses.includes(status)</c> does for undefined too.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.ApiModels.Responses.WaitingRoomResponses">
+            <summary>
+            The waiting-room wire bodies. The ENTRY row is serialized in Prisma schema order —
+            <c>id, clinicId, physicianUserId, patientUserId, clinicPatientId, subprofileId,
+            subprofileName, patientName, queueNumber, status, source, appointmentId, reason, notes,
+            checkedInAt, calledAt, completedAt, queueDate, createdAt, updatedAt</c> — which is what the
+            differ compares and what res.json(entry) emits.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Responses.WaitingRoomResponses.EntryRow(Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue)">
+            <summary>One full queue row as JSON — keys in Prisma schema order.</summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Responses.WaitingRoomResponses.TvRow(Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue)">
+            <summary>
+            The TV projection of one row: exactly the nine keys the select carries, in select order
+            (waitingRoom.js:41-45) — NOT the full row.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Responses.WaitingRoomResponses.TvBoard(Tebrazi.SharedKernel.Abstractions.Directory.ClinicSummary,System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue})">
+            <summary>
+            The TV board body (waitingRoom.js:52-59): clinic branding, WAITING+BEING_SEEN rows,
+            the first BEING_SEEN row (or null), and the four-counter stats.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Responses.WaitingRoomResponses.PhysicianQueue(System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue})">
+            <summary>
+            The physician queue body (waitingRoom.js:112-116): clinic name (literally "Clinic" when
+            the clinic does not exist), the FULL rows, and stats.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.ApiModels.Responses.WaitingRoomResponses.MyPosition(Tebrazi.WaitingRoom.Domain.Entities.WaitingQueue,System.Int32,System.Int32,System.String,System.String)">
+            <summary>The my-position body (waitingRoom.js:443-454) — ten keys, no total size and no
+            other patients' data.</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.Services.WaitingRoomErrors">
+            <summary>
+            The bare-body errors <c>waiting-room</c> routes produce. The catch-all in every handler
+            rethrows <see cref="T:Tebrazi.SharedKernel.Exceptions.AppException"/> untouched and converts anything else into the route's OWN
+            named 500 literal — Node's per-route catch blocks (waitingRoom.js:60-63, :117-120, :190-193,
+            :294-297, :373-376, :455-458, :535-538) — never a generic middleware body.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.Services.WaitingRoomErrors.Node(System.String,System.Int32)">
+            <summary>A bare <c>{ "error": message }</c> at an arbitrary status.</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.WaitingRoomDays">
+            <summary>
+            Node's todayRange() (:69-74): the server's LOCAL midnight to 23:59:59.999 of the same day.
+            Both ends are UTC instants by the time they reach SQL. <c>QueueDate</c> is stored as the
+            same local-midnight instant the create paths write (:167, :287).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.WaitingRoomDays.QueueDateUtc">
+            <summary>The queueDate the create paths write: LOCAL midnight as a UTC instant
+            (:167 — <c>new Date(new Date().setHours(0, 0, 0, 0))</c>).</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.WaitingRoomGuards">
+            <summary>Each route's own catch, wrapped like Node's per-route try/catch.</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.TvBoardHandler">
+            <summary>
+            Port of <c>GET /{clinicId}/tv</c> (waitingRoom.js:25-64) — the TV display board, mounted
+            BEFORE router.use(authCheck), so it needs no token. 404 on an unknown clinic; the queue is
+            projected to the nine keys Node's select asks for, WAITING/BEING_SEEN rows only in
+            <c>queue</c>, and <c>currentlyBeingSeen</c> is the FIRST BEING_SEEN row or null. A clinic
+            whose owner cannot be read answers physicianName "Doctor" (Node's
+            <c>?.user?.displayName || 'Doctor'</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.TvBoardHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.TvBoardHandler})">
+            <summary>
+            Port of <c>GET /{clinicId}/tv</c> (waitingRoom.js:25-64) — the TV display board, mounted
+            BEFORE router.use(authCheck), so it needs no token. 404 on an unknown clinic; the queue is
+            projected to the nine keys Node's select asks for, WAITING/BEING_SEEN rows only in
+            <c>queue</c>, and <c>currentlyBeingSeen</c> is the FIRST BEING_SEEN row or null. A clinic
+            whose owner cannot be read answers physicianName "Doctor" (Node's
+            <c>?.user?.displayName || 'Doctor'</c>).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.GetQueueHandler">
+            <summary>
+            Port of <c>GET /{clinicId}</c> (waitingRoom.js:95-121) — today's FULL rows ascending by
+            queueNumber, plus the clinic name and stats. NO physician/staff check of any kind: a valid
+            token is the only requirement. An unknown clinic still answers 200 with the literal
+            "Clinic" (Node's <c>clinic?.name || 'Clinic'</c>); there is no clinic-existence gate.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.GetQueueHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.GetQueueHandler})">
+            <summary>
+            Port of <c>GET /{clinicId}</c> (waitingRoom.js:95-121) — today's FULL rows ascending by
+            queueNumber, plus the clinic name and stats. NO physician/staff check of any kind: a valid
+            token is the only requirement. An unknown clinic still answers 200 with the literal
+            "Clinic" (Node's <c>clinic?.name || 'Clinic'</c>); there is no clinic-existence gate.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.AddToQueueHandler">
+            <summary>
+            Port of <c>POST /{clinicId}/add</c> (waitingRoom.js:131-194). Validation order is Node's:
+            missing patientName → 400, THEN the same-day duplicate probe (only when patientUserId is
+            truthy) → 400 "Patient is already in the queue". <c>source || 'WALK_IN'</c>; the queue
+            number = today's max + 1; 201 with the created row. A PATIENT_ARRIVED notification goes to
+            the clinic's owning physician — never to the caller themself — best-effort.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.AddToQueueHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingRoomDbContext,Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.AddToQueueHandler})">
+            <summary>
+            Port of <c>POST /{clinicId}/add</c> (waitingRoom.js:131-194). Validation order is Node's:
+            missing patientName → 400, THEN the same-day duplicate probe (only when patientUserId is
+            truthy) → 400 "Patient is already in the queue". <c>source || 'WALK_IN'</c>; the queue
+            number = today's max + 1; 201 with the created row. A PATIENT_ARRIVED notification goes to
+            the clinic's owning physician — never to the caller themself — best-effort.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.AddToQueueHandler.JsonNull(System.String)">
+            <summary>JSON-null when the id is absent, a quoted string otherwise — Node's
+            <c>patientUserId || null</c> in the notification data object.</summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.AutoPopulateHandler">
+            <summary>
+            Port of <c>POST /{clinicId}/auto-populate</c> (waitingRoom.js:204-298). Physician
+            resolution is Node's two-step: the caller's OWN physician profile first (:211), then the
+            staff fallback through the clinic's owning physician — 403 "Not authorized for this clinic"
+            when the caller is neither (:218), 404 "Clinic physician not found" when the clinic has no
+            owner (:224), and 400 "Physician profile required" when the resolved user still has no
+            profile row (:229). Queue numbers continue from the current max, one per imported
+            appointment, skipping appointments and patients already queued today.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.AutoPopulateHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingRoomDbContext,Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.AutoPopulateHandler})">
+            <summary>
+            Port of <c>POST /{clinicId}/auto-populate</c> (waitingRoom.js:204-298). Physician
+            resolution is Node's two-step: the caller's OWN physician profile first (:211), then the
+            staff fallback through the clinic's owning physician — 403 "Not authorized for this clinic"
+            when the caller is neither (:218), 404 "Clinic physician not found" when the clinic has no
+            owner (:224), and 400 "Physician profile required" when the resolved user still has no
+            profile row (:229). Queue numbers continue from the current max, one per imported
+            appointment, skipping appointments and patients already queued today.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.UpdateEntryStatusHandler">
+            <summary>
+            Port of <c>PATCH /{id}/status</c> (waitingRoom.js:308-377). The status list is literal —
+            WAITING, BEING_SEEN, COMPLETED, NO_SHOW, CANCELLED — anything else (including a missing key)
+            is the 400. There is NO clinic or caller scoping on the lookup: any authenticated caller may
+            move any queue entry by id, which is what the route does. BEING_SEEN stamps calledAt; the
+            three terminal statuses stamp completedAt; the QUEUE_CALLED and QUEUE_NEXT notifications are
+            best-effort.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.UpdateEntryStatusHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingRoomDbContext,Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.UpdateEntryStatusHandler})">
+            <summary>
+            Port of <c>PATCH /{id}/status</c> (waitingRoom.js:308-377). The status list is literal —
+            WAITING, BEING_SEEN, COMPLETED, NO_SHOW, CANCELLED — anything else (including a missing key)
+            is the 400. There is NO clinic or caller scoping on the lookup: any authenticated caller may
+            move any queue entry by id, which is what the route does. BEING_SEEN stamps calledAt; the
+            three terminal statuses stamp completedAt; the QUEUE_CALLED and QUEUE_NEXT notifications are
+            best-effort.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.MyPositionHandler">
+            <summary>
+            Port of <c>GET /my-position/check</c> (waitingRoom.js:389-459). A patient with no active
+            entry today answers the literal JSON null (res.json(null)), never a 404. The wait estimate
+            is patientsAhead × the average COMPLETED duration today (outliers over 2 hours excluded),
+            defaulting to 15 minutes until two completed visits exist.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.MyPositionHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.MyPositionHandler})">
+            <summary>
+            Port of <c>GET /my-position/check</c> (waitingRoom.js:389-459). A patient with no active
+            entry today answers the literal JSON null (res.json(null)), never a 404. The wait estimate
+            is patientsAhead × the average COMPLETED duration today (outliers over 2 hours excluded),
+            defaulting to 15 minutes until two completed visits exist.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WaitingRoom.Application.UseCases.CallNextHandler">
+            <summary>
+            Port of <c>POST /{clinicId}/call-next</c> (waitingRoom.js:471-539): complete any BEING_SEEN
+            patient, then promote the first WAITING one. When nobody waits the answer is
+            <c>{"message":"No more patients waiting","called":null}</c>; otherwise
+            <c>{"message":"Called &lt;name&gt;","called":{row}}</c>. Notifications mirror PATCH
+            status's best-effort pair.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WaitingRoom.Application.UseCases.CallNextHandler.#ctor(Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingRoomDbContext,Tebrazi.WaitingRoom.Application.Abstractions.Persistence.IWaitingQueueStore,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WaitingRoom.Application.UseCases.CallNextHandler})">
+            <summary>
+            Port of <c>POST /{clinicId}/call-next</c> (waitingRoom.js:471-539): complete any BEING_SEEN
+            patient, then promote the first WAITING one. When nobody waits the answer is
+            <c>{"message":"No more patients waiting","called":null}</c>; otherwise
+            <c>{"message":"Called &lt;name&gt;","called":{row}}</c>. Notifications mirror PATCH
+            status's best-effort pair.
+            </summary>
+        </member>
+    </members>
+</doc>

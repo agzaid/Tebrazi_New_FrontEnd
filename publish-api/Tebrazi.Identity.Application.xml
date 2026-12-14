@@ -1,0 +1,796 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Identity.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.IPasswordHasher">
+            <summary>
+            Password hashing. The implementation MUST be bcrypt at cost 10 — every existing Tebrazi
+            user's <c>passwordHash</c> was produced by Node's <c>bcrypt.hash(password, 10)</c>, and a
+            different algorithm would lock out the entire user base on cutover.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.IPasswordHasher.Verify(System.String,System.String)">
+            <summary>False rather than throwing when the stored hash is malformed or not bcrypt.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.IJwtTokenGenerator">
+            <summary>
+            Issues the access token. The output must be an HS256 JWT whose payload carries exactly
+            <c>{ id, email, role, userType, displayName, organizationId }</c> — the Node backend signs
+            the same shape with the same secret, so tokens stay valid across both during the migration.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.IJwtTokenGenerator.Generate(Tebrazi.Identity.Domain.Entities.User,System.String)">
+            <param name="organizationId">The user's primary organization, or null when they have none.</param>
+            <returns>The signed token and the instant it expires.</returns>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.ISecureTokenGenerator">
+            <summary>Cryptographically random opaque tokens for password reset, invitations and OTPs.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.ISecureTokenGenerator.CreateToken(System.Int32)">
+            <summary>A hex token of <paramref name="byteLength"/> random bytes (Node used 32).</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.ISecureTokenGenerator.CreateNumericCode(System.Int32)">
+            <summary>A numeric OTP of the given length, drawn from a cryptographic RNG.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.Persistence.IIdentityDbContext">
+             <summary>
+             The Identity module's unit of work. Handlers inject THIS, never the concrete
+             <c>IdentityDbContext</c> and never the bare <c>IDbContext</c>.
+            
+             This is the boundary that was breached in KACCC, where five of six modules injected the
+             concrete IdentityDbContext and reached into Identity's tables directly. Anything outside
+             this module that needs identity data goes through a published service port instead.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore">
+            <summary>Read-side access to users. Every method here is non-tracking.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore.GetByPhoneAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Exact match on the normalized phone number, which is globally unique.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore.GetByEmailAsync(System.String,System.Nullable{Tebrazi.SharedKernel.Enums.UserType},System.Threading.CancellationToken)">
+             <summary>
+             Case-insensitive email lookup, optionally narrowed by user type.
+            
+             Email alone is NOT unique — the Node schema keys on (email, userType) so one address can
+             hold both a physician and a patient account. Callers that omit
+             <paramref name="userType"/> may match either, so pass it whenever the caller knows which
+             portal is being logged into.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore.GetMembershipsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The user's organizations, ordered as the Node route returns them.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.Persistence.IUserWriteStore">
+            <summary>Write-side access to users. Stages changes; the handler commits.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.Persistence.IOrganizationStore">
+            <summary>Read and write access to organizations and their subscriptions.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.Persistence.ISessionStore">
+            <summary>Session issuance and revocation, backing the active-sessions screen.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.Persistence.ISessionStore.ListForUserIncludingExpiredAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The user's sessions, newest first, INCLUDING expired ones — expiry is the handler's gate.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Abstractions.Persistence.ITokenStore">
+            <summary>Password reset and invitation tokens.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Abstractions.Persistence.ITokenStore.CountOtpIssuedSinceAsync(System.String,System.DateTime,System.Threading.CancellationToken)">
+            <summary>How many codes were issued for a phone since a moment — the request-otp limiter.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.ApiModels.Responses.AuthUserResponse">
+             <summary>
+             The user object inside a login/register response.
+            
+             <c>name</c> and <c>displayName</c> both carry the display name and both must stay: the React
+             code reads <c>user.name</c> in some places and <c>user.displayName</c> in others. Dropping
+             either breaks a screen.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.ApiModels.Responses.AuthUserResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+             <summary>
+             The user object inside a login/register response.
+            
+             <c>name</c> and <c>displayName</c> both carry the display name and both must stay: the React
+             code reads <c>user.name</c> in some places and <c>user.displayName</c> in others. Dropping
+             either breaks a screen.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.ApiModels.Responses.LoginResponse">
+            <summary>Body of <c>POST /api/auth/login</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.ApiModels.Responses.LoginResponse.#ctor(System.String,Tebrazi.Identity.Application.ApiModels.Responses.AuthUserResponse)">
+            <summary>Body of <c>POST /api/auth/login</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.ApiModels.Responses.RegisterResponse">
+            <summary>
+            Body of <c>POST /api/auth/register</c> (201). Carries the resolved plan alongside the user
+            so the signup screen can route straight to the right onboarding step.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.ApiModels.Responses.RegisterResponse.#ctor(System.String,Tebrazi.Identity.Application.ApiModels.Responses.AuthUserResponse,System.String,System.String)">
+            <summary>
+            Body of <c>POST /api/auth/register</c> (201). Carries the resolved plan alongside the user
+            so the signup screen can route straight to the right onboarding step.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.ApiModels.Responses.CurrentUserResponse">
+             <summary>
+             Body of <c>GET /api/auth/me</c>. Deliberately flat, not nested under <c>user</c> — the Node
+             route returns the fields at the top level and the client reads them there.
+            
+             <c>organizationId</c> here is the user's CURRENT organization
+             (<c>users.current_organization_id</c>), which is not necessarily the one embedded in the
+             token: the token holds the primary membership at issue time.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.ApiModels.Responses.CurrentUserResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+             <summary>
+             Body of <c>GET /api/auth/me</c>. Deliberately flat, not nested under <c>user</c> — the Node
+             route returns the fields at the top level and the client reads them there.
+            
+             <c>organizationId</c> here is the user's CURRENT organization
+             (<c>users.current_organization_id</c>), which is not necessarily the one embedded in the
+             token: the token holds the primary membership at issue time.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.Configuration.PlanDefinition">
+            <summary>
+            Port of <c>server/src/config/planConfig.js</c> — the single source of truth for plans.
+            A limit of -1 means unlimited, as in the original.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Configuration.PlanDefinition.#ctor(Tebrazi.SharedKernel.Enums.SubscriptionPlan,System.String,System.String,System.Decimal,System.String,Tebrazi.Identity.Application.Configuration.PlanLimits,System.Collections.Generic.IReadOnlyList{System.String},System.Boolean)">
+            <summary>
+            Port of <c>server/src/config/planConfig.js</c> — the single source of truth for plans.
+            A limit of -1 means unlimited, as in the original.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Configuration.PlanCatalog.Resolve(System.String)">
+            <summary>
+            Parses a requested plan name, falling back to FREE when it is missing or unrecognised —
+            the same forgiving behaviour as the Node register route.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.Configuration.PlanCatalog.IsSelfService(Tebrazi.SharedKernel.Enums.SubscriptionPlan)">
+            <summary>
+            Self-service plans activate immediately; the rest begin a trial and notify the owner.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.DependencyInjection.IdentityApplicationModule.AddIdentityApplication(Microsoft.Extensions.DependencyInjection.IServiceCollection)">
+            <summary>
+            Registers this module's command and query handlers. Called from the API host's
+            composition root alongside <c>AddIdentityInfrastructure</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.DependencyInjection.IdentityApplicationMarker">
+            <summary>Assembly marker for this module — used for handler scanning and localization lookup.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.Login.WrongPortalException">
+             <summary>
+             401 with the Node route's distinctive body:
+             <c>{ error: "WrongPortal", message: "This is a X account.", redirectRole: "x" }</c>.
+            
+             The login screen branches on <c>error === "WrongPortal"</c> and redirects using
+             <c>redirectRole</c>, so this needs its own shape rather than a plain 401.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Login.WrongPortalException.#ctor(System.String)">
+             <summary>
+             401 with the Node route's distinctive body:
+             <c>{ error: "WrongPortal", message: "This is a X account.", redirectRole: "x" }</c>.
+            
+             The login screen branches on <c>error === "WrongPortal"</c> and redirects using
+             <c>redirectRole</c>, so this needs its own shape rather than a plain 401.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.Login.WrongPortalException.RedirectRole">
+            <summary>Lowercased role, the value the client redirects on.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginCommand">
+             <summary>
+             <c>POST /api/auth/login</c>.
+            
+             <paramref name="Username"/> is an email OR a phone number — the Node route auto-detects
+             which. <paramref name="Email"/> is accepted as an alias because parts of the client still
+             post that field name.
+             </summary>
+             <param name="LoginAs">
+             Optional user type, sent when one email address holds both a physician and a patient
+             account, to pick which one to authenticate.
+             </param>
+             <param name="LoginContext">
+             Optional portal name for role-aware login. "default" (or absent) allows every role.
+             </param>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+             <summary>
+             <c>POST /api/auth/login</c>.
+            
+             <paramref name="Username"/> is an email OR a phone number — the Node route auto-detects
+             which. <paramref name="Email"/> is accepted as an alias because parts of the client still
+             post that field name.
+             </summary>
+             <param name="LoginAs">
+             Optional user type, sent when one email address holds both a physician and a patient
+             account, to pick which one to authenticate.
+             </param>
+             <param name="LoginContext">
+             Optional portal name for role-aware login. "default" (or absent) allows every role.
+             </param>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginCommand.LoginAs">
+            <summary>
+            Optional user type, sent when one email address holds both a physician and a patient
+            account, to pick which one to authenticate.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginCommand.LoginContext">
+            <summary>
+            Optional portal name for role-aware login. "default" (or absent) allows every role.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginHandler">
+             <summary>
+             Port of <c>POST /api/auth/login</c> in <c>server/src/routes/auth.js</c>, step for step,
+             including which failures are 400 and which are 401.
+            
+             Note this deliberately does NOT create a Session row. Neither does the Node route — sessions
+             are only written by the phone claim-account flow, so the active-sessions screen shows only
+             devices claimed that way. Reproducing the gap keeps the two backends consistent; closing it
+             is a product change, not a port.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginHandler.#ctor(Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore,Tebrazi.Identity.Application.Abstractions.IPasswordHasher,Tebrazi.Identity.Application.Abstractions.IJwtTokenGenerator,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Identity.Application.UseCases.Commands.Login.LoginHandler})">
+             <summary>
+             Port of <c>POST /api/auth/login</c> in <c>server/src/routes/auth.js</c>, step for step,
+             including which failures are 400 and which are 401.
+            
+             Note this deliberately does NOT create a Session row. Neither does the Node route — sessions
+             are only written by the phone claim-account flow, so the active-sessions screen shows only
+             devices claimed that way. Reproducing the gap keeps the two backends consistent; closing it
+             is a product change, not a port.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginHandler.FindUserAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Phone first when the identifier looks like a phone number, then email. An identifier that
+            looks like a phone but matches no phone row still falls through to the email lookup,
+            exactly as the Node route does.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginHandler.NormalizePhone(System.String)">
+            <summary>Strips spaces and dashes; the stored phone is kept in this normalized form.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Login.LoginHandler.PhonePattern">
+            <remarks>
+            Pattern:<br/>
+            <code>^\\+?\\d[\\d\\s\\-]{6,}$</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match if at the beginning of the string.<br/>
+            ○ Match '+' atomically, optionally.<br/>
+            ○ Match a Unicode digit.<br/>
+            ○ Match a character in the set [\-\d\s] greedily at least 6 times.<br/>
+            ○ Match if at the end of the string or if before an ending newline.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.AcceptInvite.AcceptInviteCommand">
+             <summary>
+             <c>POST /api/auth/accept-invite</c> — creates the user from an invitation and joins the
+             organization, all in one transaction (auth.js:601-626). 201 on success, like register.
+            
+             The new user is <c>role = USER</c> and <c>userType = PATIENT</c> — Node passes neither to
+             <c>tx.user.create</c> (auth.js:604-612), so the schema default PATIENT applies and the
+             invitation's role lives on the MEMBERSHIP, not on the user.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.AcceptInvite.AcceptInviteCommand.#ctor(System.String,System.String,System.String)">
+             <summary>
+             <c>POST /api/auth/accept-invite</c> — creates the user from an invitation and joins the
+             organization, all in one transaction (auth.js:601-626). 201 on success, like register.
+            
+             The new user is <c>role = USER</c> and <c>userType = PATIENT</c> — Node passes neither to
+             <c>tx.user.create</c> (auth.js:604-612), so the schema default PATIENT applies and the
+             invitation's role lives on the MEMBERSHIP, not on the user.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.CheckPhone.CheckPhoneCommand">
+             <summary>
+             <c>POST /api/auth/check-phone</c> (auth.js:1012-1050). Public — the claim-account wizard's
+             first step: does a live PATIENT account hold this phone, and is it a stub?
+            
+             A stub is an account whose email is a synthetic <c>patient-&lt;digits&gt;@tebrazi.local</c>
+             created by the physician's create-patient flow; the claim flow upgrades it. The response
+             carries the display name but deliberately never the email — the comment in the Node source
+             says "Don't expose real email for security" and the client relies on its absence.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.CheckPhone.CheckPhoneCommand.#ctor(System.String)">
+             <summary>
+             <c>POST /api/auth/check-phone</c> (auth.js:1012-1050). Public — the claim-account wizard's
+             first step: does a live PATIENT account hold this phone, and is it a stub?
+            
+             A stub is an account whose email is a synthetic <c>patient-&lt;digits&gt;@tebrazi.local</c>
+             created by the physician's create-patient flow; the claim flow upgrades it. The response
+             carries the display name but deliberately never the email — the comment in the Node source
+             says "Don't expose real email for security" and the client relies on its absence.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.ClaimAccount.ClaimAccountCommand">
+             <summary>
+             <c>POST /api/auth/claim-account</c> (auth.js:1112-1250). Public — upgrades a physician-created
+             stub PATIENT account with real credentials, after a phone OTP.
+            
+             ORDER, carried from Node because the client tests it: missing-inputs 400 → no-valid-OTP 400 →
+             attempts-exhausted 400 → increment attempts → mismatch 400 with remaining count → mark
+             verified → stub lookup 404 → email-taken 409 → upgrade → token → session row (swallowed on
+             failure) → 200.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.ClaimAccount.ClaimAccountCommand.#ctor(System.String,System.String,System.String,System.String,System.String)">
+             <summary>
+             <c>POST /api/auth/claim-account</c> (auth.js:1112-1250). Public — upgrades a physician-created
+             stub PATIENT account with real credentials, after a phone OTP.
+            
+             ORDER, carried from Node because the client tests it: missing-inputs 400 → no-valid-OTP 400 →
+             attempts-exhausted 400 → increment attempts → mismatch 400 with remaining count → mark
+             verified → stub lookup 404 → email-taken 409 → upgrade → token → session row (swallowed on
+             failure) → 200.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.DeleteAccount.DeleteAccountCommand">
+             <summary>
+             <c>DELETE /api/auth/delete-account</c> (auth.js:1252-1293). SOFT-delete: the row stays,
+             PII is anonymized, active goes false, every session row goes. Clinical records keyed by
+             user id keep working — physicians see "Deleted User", which is the point.
+            
+             The confirmation gate is literal: Node compares the raw body string to
+             <c>"DELETE MY ACCOUNT"</c>. The body this port receives is bound by MVC, so an absent
+             <c>confirmation</c> arrives as null and fails the same check.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.DeleteAccount.DeleteAccountCommand.#ctor(System.String,System.String)">
+             <summary>
+             <c>DELETE /api/auth/delete-account</c> (auth.js:1252-1293). SOFT-delete: the row stays,
+             PII is anonymized, active goes false, every session row goes. Clinical records keyed by
+             user id keep working — physicians see "Deleted User", which is the point.
+            
+             The confirmation gate is literal: Node compares the raw body string to
+             <c>"DELETE MY ACCOUNT"</c>. The body this port receives is bound by MVC, so an absent
+             <c>confirmation</c> arrives as null and fails the same check.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.DeleteProfilePicture.DeleteProfilePictureCommand">
+            <summary>
+            <c>DELETE /api/auth/profile-picture</c> (auth.js:1590-1605) — clears the column and removes
+            the file when it lived under the profile-pictures tree. 200 whether or not there was one.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.DeleteProfilePicture.DeleteProfilePictureCommand.#ctor(System.String)">
+            <summary>
+            <c>DELETE /api/auth/profile-picture</c> (auth.js:1590-1605) — clears the column and removes
+            the file when it lived under the profile-pictures tree. 200 whether or not there was one.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.ForgotPassword.ForgotPasswordCommand">
+             <summary>
+             <c>POST /api/auth/forgot-password</c> (auth.js:704-800). Public.
+            
+             The Node handler is wrapped so that EVERY outcome — validation failure on the shape, a
+             database error, the email transport dying — answers <c>200 {"message": "If an account with
+             that email exists, a password reset link has been sent."}</c>. Enumeration-proofing by
+             construction. The three input guards at :710-719 DO answer 400 before the catch-all wraps
+             anything: a missing email is 400 <c>{ "error": "Email is required" }</c> and a malformed one
+             is 400 <c>{ "error": "Please enter a valid email address" }</c>. Only everything after the
+             lookup is unconditionally 200.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.ForgotPassword.ForgotPasswordCommand.#ctor(System.String)">
+             <summary>
+             <c>POST /api/auth/forgot-password</c> (auth.js:704-800). Public.
+            
+             The Node handler is wrapped so that EVERY outcome — validation failure on the shape, a
+             database error, the email transport dying — answers <c>200 {"message": "If an account with
+             that email exists, a password reset link has been sent."}</c>. Enumeration-proofing by
+             construction. The three input guards at :710-719 DO answer 400 before the catch-all wraps
+             anything: a missing email is 400 <c>{ "error": "Email is required" }</c> and a malformed one
+             is 400 <c>{ "error": "Please enter a valid email address" }</c>. Only everything after the
+             lookup is unconditionally 200.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterCommand">
+            <summary>
+            <c>POST /api/auth/register</c> — self-service signup. Creates, in one transaction:
+            organization, user, an OWNER membership, a subscription, and for physicians a
+            PhysicianProfile.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            <c>POST /api/auth/register</c> — self-service signup. Creates, in one transaction:
+            organization, user, an OWNER membership, a subscription, and for physicians a
+            PhysicianProfile.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterHandler">
+            <summary>
+            Port of <c>POST /api/auth/register</c>. The five writes happen inside one transaction, as in
+            the Prisma <c>$transaction</c> the original used — a half-created tenant (an organization
+            with no owner, or a user with no subscription) is not a recoverable state.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterHandler.#ctor(Tebrazi.Identity.Application.Abstractions.Persistence.IIdentityDbContext,Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore,Tebrazi.Identity.Application.Abstractions.Persistence.IUserWriteStore,Tebrazi.Identity.Application.Abstractions.Persistence.IOrganizationStore,Tebrazi.Identity.Application.Abstractions.IPasswordHasher,Tebrazi.Identity.Application.Abstractions.IJwtTokenGenerator,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterHandler})">
+            <summary>
+            Port of <c>POST /api/auth/register</c>. The five writes happen inside one transaction, as in
+            the Prisma <c>$transaction</c> the original used — a half-created tenant (an organization
+            with no owner, or a user with no subscription) is not a recoverable state.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterHandler.Validate(System.String,System.String,System.String,System.String,Tebrazi.SharedKernel.Enums.UserType)">
+            <summary>
+            Validation order matters: the client surfaces the first message it receives, and the
+            existing signup screens were built against this sequence.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.Register.RegisterHandler.ReserveSlugAsync(System.String,System.Threading.CancellationToken)">
+             <summary>
+             Finds a free slug by appending -1, -2, ... exactly as the Node loop does.
+            
+             This is check-then-insert, so two simultaneous signups of the same organization name can
+             still collide. The unique index on <c>organizations.slug</c> is what actually guarantees
+             uniqueness; the loser surfaces as a 500 rather than silently sharing a slug.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.RequestOtp.RequestOtpCommand">
+            <summary>
+            <c>POST /api/auth/request-otp</c> (auth.js:1052-1110). Public. Rate limit: three codes per
+            phone per ten minutes, answered 429. The code is stored with the CLAIM_ACCOUNT purpose and
+            lives five minutes; the SMS port reproduces Node's <c>IS_MOCK</c> — an unconfigured transport
+            is development, where the code is returned in the body so a developer can finish the flow.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.RequestOtp.RequestOtpCommand.#ctor(System.String)">
+            <summary>
+            <c>POST /api/auth/request-otp</c> (auth.js:1052-1110). Public. Rate limit: three codes per
+            phone per ten minutes, answered 429. The code is stored with the CLAIM_ACCOUNT purpose and
+            lives five minutes; the SMS port reproduces Node's <c>IS_MOCK</c> — an unconfigured transport
+            is development, where the code is returned in the body so a developer can finish the flow.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.ResetPassword.ResetPasswordCommand">
+             <summary>
+             <c>POST /api/auth/reset-password</c> (auth.js:806-906). Public.
+            
+             Four status-specific failures, in Node's order: 400 for the missing inputs and the password
+             rules, 404 token-not-found, 410 already-used, 410 expired (which ALSO stamps usedAt — the
+             cleanup), 403 deactivated user. The strength rules here differ from register: an extra
+             lowercase requirement and different error strings, keyed to this endpoint.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.ResetPassword.ResetPasswordCommand.#ctor(System.String,System.String)">
+             <summary>
+             <c>POST /api/auth/reset-password</c> (auth.js:806-906). Public.
+            
+             Four status-specific failures, in Node's order: 400 for the missing inputs and the password
+             rules, 404 token-not-found, 410 already-used, 410 expired (which ALSO stamps usedAt — the
+             cleanup), 403 deactivated user. The strength rules here differ from register: an extra
+             lowercase requirement and different error strings, keyed to this endpoint.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.RevokeOtherSessions.RevokeOtherSessionsCommand">
+            <summary>
+            <c>DELETE /api/auth/sessions</c> (auth.js:1345-1368) — revoke everything EXCEPT the current
+            device. Node's deleteMany filters <c>token != currentToken</c>, which keeps the current
+            session alive even if it has no row (the token match is against the stored token, so a
+            session issued without a row is unaffected either way).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.RevokeOtherSessions.RevokeOtherSessionsCommand.#ctor(System.String,System.String)">
+            <summary>
+            <c>DELETE /api/auth/sessions</c> (auth.js:1345-1368) — revoke everything EXCEPT the current
+            device. Node's deleteMany filters <c>token != currentToken</c>, which keeps the current
+            session alive even if it has no row (the token match is against the stored token, so a
+            session issued without a row is unaffected either way).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.RevokeSession.RevokeSessionCommand">
+            <summary>
+            <c>DELETE /api/auth/sessions/{id}</c> (auth.js:1326-1344). 404 when the row is not THIS
+            user's — the where clause carries the userId, so a foreign id and a missing id are the same
+            answer.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.RevokeSession.RevokeSessionCommand.#ctor(System.String,System.String)">
+            <summary>
+            <c>DELETE /api/auth/sessions/{id}</c> (auth.js:1326-1344). 404 when the row is not THIS
+            user's — the where clause carries the userId, so a foreign id and a missing id are the same
+            answer.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.SharedPhone.PhoneNormalizer">
+            <summary>
+            Node normalizes the same way in all three OTP-flow handlers
+            (<c>phone.replace(/[\s\-]/g, '')</c>, auth.js:1018/1061/1124). One shared helper so the
+            three callers cannot drift.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand">
+             <summary>
+             Edits the signed-in person's own user record — the account card of the settings screen
+             (<c>PUT /api/patient/me</c>).
+            
+             <para>Every field is nullable and null means <b>leave unchanged</b>, the same rule the
+             clinic update follows: the screen posts one card at a time and a PUT from a partial form
+             must not blank the fields it never showed.</para>
+            
+             <para>Password, role, user type, organization and the profile picture are deliberately NOT
+             here. Each has its own endpoint with its own rules — the picture is multipart, the password
+             needs the current one, and role and type are not self-service at all.</para>
+             </summary>
+             <param name="UserId">The caller. Never a client-supplied value.</param>
+             <param name="DisplayName">The new display name, or null to keep the current one.</param>
+             <param name="Email">The new email address, or null to keep the current one.</param>
+             <param name="Phone">The new phone number, or null to keep the current one.</param>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand.#ctor(System.String,System.String,System.String,System.String)">
+             <summary>
+             Edits the signed-in person's own user record — the account card of the settings screen
+             (<c>PUT /api/patient/me</c>).
+            
+             <para>Every field is nullable and null means <b>leave unchanged</b>, the same rule the
+             clinic update follows: the screen posts one card at a time and a PUT from a partial form
+             must not blank the fields it never showed.</para>
+            
+             <para>Password, role, user type, organization and the profile picture are deliberately NOT
+             here. Each has its own endpoint with its own rules — the picture is multipart, the password
+             needs the current one, and role and type are not self-service at all.</para>
+             </summary>
+             <param name="UserId">The caller. Never a client-supplied value.</param>
+             <param name="DisplayName">The new display name, or null to keep the current one.</param>
+             <param name="Email">The new email address, or null to keep the current one.</param>
+             <param name="Phone">The new phone number, or null to keep the current one.</param>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand.UserId">
+            <summary>The caller. Never a client-supplied value.</summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand.DisplayName">
+            <summary>The new display name, or null to keep the current one.</summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand.Email">
+            <summary>The new email address, or null to keep the current one.</summary>
+        </member>
+        <member name="P:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand.Phone">
+            <summary>The new phone number, or null to keep the current one.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileHandler">
+             <summary>
+             Handler for <see cref="T:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand"/>.
+            
+             <para>Returns the refreshed <see cref="T:Tebrazi.Identity.Application.ApiModels.Responses.CurrentUserResponse"/> rather than a bare
+             acknowledgement so the client can replace its cached user in one round trip, exactly as
+             <c>GET /me</c> would have given it.</para>
+            
+             <para>Uniqueness is keyed on (email, userType) and on phone globally, matching the schema —
+             checking email alone would reject a patient whose address already holds a physician
+             account.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileHandler.#ctor(Tebrazi.Identity.Application.Abstractions.Persistence.IIdentityDbContext,Tebrazi.Identity.Application.Abstractions.Persistence.IUserWriteStore,Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileHandler})">
+             <summary>
+             Handler for <see cref="T:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand"/>.
+            
+             <para>Returns the refreshed <see cref="T:Tebrazi.Identity.Application.ApiModels.Responses.CurrentUserResponse"/> rather than a bare
+             acknowledgement so the client can replace its cached user in one round trip, exactly as
+             <c>GET /me</c> would have given it.</para>
+            
+             <para>Uniqueness is keyed on (email, userType) and on phone globally, matching the schema —
+             checking email alone would reject a patient whose address already holds a physician
+             account.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileHandler.Handle(Tebrazi.Identity.Application.UseCases.Commands.UpdateProfile.UpdateProfileCommand,System.Threading.CancellationToken)">
+            <summary>Applies the supplied fields and commits.</summary>
+            <param name="request">The fields to change.</param>
+            <param name="ct">Aborts with the HTTP request.</param>
+            <returns>The user as it now stands.</returns>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Commands.UploadProfilePicture.UploadProfilePictureCommand">
+             <summary>
+             <c>POST /api/auth/profile-picture</c> (auth.js:1550-1588).
+            
+             Node stores under <c>/uploads/profile-pictures/</c>, deletes the OLD file when the URL it is
+             replacing still points into that directory, and returns <c>{"profilePictureUrl": ...}</c>.
+             The old-file deletion goes through the storage port's Delete, which treats a missing file as
+             done — the same semantics as Node's <c>fs.existsSync</c> guard.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Commands.UploadProfilePicture.UploadProfilePictureCommand.#ctor(System.String,System.String,System.String,System.IO.Stream)">
+             <summary>
+             <c>POST /api/auth/profile-picture</c> (auth.js:1550-1588).
+            
+             Node stores under <c>/uploads/profile-pictures/</c>, deletes the OLD file when the URL it is
+             replacing still points into that directory, and returns <c>{"profilePictureUrl": ...}</c>.
+             The old-file deletion goes through the storage port's Delete, which treats a missing file as
+             done — the same semantics as Node's <c>fs.existsSync</c> guard.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.ExportData.ExportDataQuery">
+             <summary>
+             <c>GET /api/auth/export-data</c> (auth.js:961-1010) — the account switcher's export, which
+             follows the CALLER'S user type: a physician gets visits/prescriptions/clinics keyed by their
+             PhysicianProfile, a patient gets visits keyed by patientUserId. Both branches also embed the
+             user's appointments (either side of the relationship), connections and the last 200
+             notifications.
+            
+             Connections and notifications have no published read ports — the tables belong to modules
+             that are not built — so those arrays are empty in this export, and nothing is fabricated in
+             their place. <c>exportedAt</c> matches Node's <c>new Date().toISOString()</c> through the
+             host's DateTime converter.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.ExportData.ExportDataQuery.#ctor(System.String)">
+             <summary>
+             <c>GET /api/auth/export-data</c> (auth.js:961-1010) — the account switcher's export, which
+             follows the CALLER'S user type: a physician gets visits/prescriptions/clinics keyed by their
+             PhysicianProfile, a patient gets visits keyed by patientUserId. Both branches also embed the
+             user's appointments (either side of the relationship), connections and the last 200
+             notifications.
+            
+             Connections and notifications have no published read ports — the tables belong to modules
+             that are not built — so those arrays are empty in this export, and nothing is fabricated in
+             their place. <c>exportedAt</c> matches Node's <c>new Date().toISOString()</c> through the
+             host's DateTime converter.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.ExportMyData.ExportMyDataQuery">
+            <summary>
+            <c>GET /api/auth/export-my-data</c> (auth.js:1372-1543) — the GDPR export for the CURRENT
+            account (authCheck). Nine parallel reads in Node; here, cross-module reads go through the
+            published directory ports — Visits by patientUserId, Prescriptions through those visit ids,
+            Appointments upcoming, Documents, Reminders, Notifications and Messages have no published
+            ports yet, so their arrays come back EMPTY and the totals in <c>_metadata</c> honestly say 0,
+            exactly like a Node row the user never created. The five no-op ports are the same pattern
+            PORT-STATUS records for write side effects: the gap is explicit, not invented data.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.ExportMyData.ExportMyDataQuery.#ctor(System.String)">
+            <summary>
+            <c>GET /api/auth/export-my-data</c> (auth.js:1372-1543) — the GDPR export for the CURRENT
+            account (authCheck). Nine parallel reads in Node; here, cross-module reads go through the
+            published directory ports — Visits by patientUserId, Prescriptions through those visit ids,
+            Appointments upcoming, Documents, Reminders, Notifications and Messages have no published
+            ports yet, so their arrays come back EMPTY and the totals in <c>_metadata</c> honestly say 0,
+            exactly like a Node row the user never created. The five no-op ports are the same pattern
+            PORT-STATUS records for write side effects: the gap is explicit, not invented data.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.GetCurrentUser.GetCurrentUserQuery">
+            <summary><c>GET /api/auth/me</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.GetCurrentUser.GetCurrentUserQuery.#ctor(System.String)">
+            <summary><c>GET /api/auth/me</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.GetCurrentUser.GetCurrentUserHandler">
+            <summary>
+            Reads the user fresh from the database rather than echoing the token's claims, so a
+            deactivation or a rename takes effect without waiting for the 7-day token to expire.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.GetCurrentUser.GetCurrentUserHandler.#ctor(Tebrazi.Identity.Application.Abstractions.Persistence.IUserReadStore)">
+            <summary>
+            Reads the user fresh from the database rather than echoing the token's claims, so a
+            deactivation or a rename takes effect without waiting for the 7-day token to expire.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.InviteByToken.InviteByTokenQuery">
+             <summary>
+             <c>GET /api/auth/invite/{token}</c> — reads an invitation and reports who it is for.
+             Public: the invitee has nothing to authenticate with yet, the token IS the credential.
+            
+             The Node handler builds the response from a separate organization lookup
+             (auth.js:521-526) and answers <c>Unknown Organization</c> when the row is gone — the
+             membership lookup is a raw <c>findUnique</c> with no cascade, so a dangling
+             <c>organizationId</c> is reachable. Reproduced, not "fixed".
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.InviteByToken.InviteByTokenQuery.#ctor(System.String)">
+             <summary>
+             <c>GET /api/auth/invite/{token}</c> — reads an invitation and reports who it is for.
+             Public: the invitee has nothing to authenticate with yet, the token IS the credential.
+            
+             The Node handler builds the response from a separate organization lookup
+             (auth.js:521-526) and answers <c>Unknown Organization</c> when the row is gone — the
+             membership lookup is a raw <c>findUnique</c> with no cascade, so a dangling
+             <c>organizationId</c> is reachable. Reproduced, not "fixed".
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.InviteByToken.InviteByTokenResponse">
+            <summary>Body of <c>GET /api/auth/invite/{token}</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.InviteByToken.InviteByTokenResponse.#ctor(System.String,System.String,System.String)">
+            <summary>Body of <c>GET /api/auth/invite/{token}</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.ListSessions.ListSessionsQuery">
+             <summary>
+             <c>GET /api/auth/sessions</c> (auth.js:1295-1323) — the active-sessions screen.
+            
+             Live sessions only (<c>expiresAt &gt; now</c>), newest first, each marked <c>isCurrent</c>
+             when its row holds the token that authorized THIS request — matched by token value, exactly
+             as Node's second <c>findFirst</c> does.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.ListSessions.ListSessionsQuery.#ctor(System.String,System.String)">
+             <summary>
+             <c>GET /api/auth/sessions</c> (auth.js:1295-1323) — the active-sessions screen.
+            
+             Live sessions only (<c>expiresAt &gt; now</c>), newest first, each marked <c>isCurrent</c>
+             when its row holds the token that authorized THIS request — matched by token value, exactly
+             as Node's second <c>findFirst</c> does.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Application.UseCases.Queries.ValidateResetToken.ValidateResetTokenQuery">
+             <summary>
+             <c>GET /api/auth/reset-password/{token}</c> (auth.js:911-960) — the pre-form check.
+            
+             Every failure keeps status 200 false out of the way of the SPA: the response is
+             <c>{"valid":true,"email":masked}</c> or <c>{"valid":false,"error":...}</c> with a status
+             (404 / 410 / 403) that still signals the failure class. A 500 keeps <c>valid:false</c> too.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Application.UseCases.Queries.ValidateResetToken.ValidateResetTokenQuery.#ctor(System.String)">
+             <summary>
+             <c>GET /api/auth/reset-password/{token}</c> (auth.js:911-960) — the pre-form check.
+            
+             Every failure keeps status 200 false out of the way of the SPA: the response is
+             <c>{"valid":true,"email":masked}</c> or <c>{"valid":false,"error":...}</c> with a status
+             (404 / 410 / 403) that still signals the failure class. A 500 keeps <c>valid:false</c> too.
+             </summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.PhonePattern_0">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the PhonePattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.PhonePattern_0.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.PhonePattern_0.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.PhonePattern_0.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.PhonePattern_0.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.PhonePattern_0.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.PhonePattern_0.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.PhonePattern_0.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.PhonePattern_0.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.Utilities">
+            <summary>Helper methods used by generated <see cref="T:System.Text.RegularExpressions.Regex"/>-derived implementations.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout">
+            <summary>Default timeout value set in <see cref="T:System.AppContext"/>, or <see cref="F:System.Text.RegularExpressions.Regex.InfiniteMatchTimeout"/> if none was set.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_hasTimeout">
+            <summary>Whether <see cref="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout"/> is non-infinite.</summary>
+        </member>
+    </members>
+</doc>

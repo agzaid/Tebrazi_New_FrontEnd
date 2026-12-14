@@ -1,0 +1,86 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Identity.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Identity.Domain.Entities.Invitation">
+            <summary>
+            Port of the Prisma <c>Invitation</c> model (table <c>invitations</c>). Note it has no
+            navigation to Organization or User in the Node schema either — it is looked up by token
+            and joined manually.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.OtpCode">
+            <summary>
+            Port of the Prisma <c>OtpCode</c> model (table <c>otp_codes</c>). Used for the phone-first
+            account-claim flow. <see cref="P:Tebrazi.Identity.Domain.Entities.OtpCode.Attempts"/> is incremented on every failed comparison so the
+            verify endpoint can lock a code out.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.Organization">
+            <summary>
+            Port of the Prisma <c>Organization</c> model (table <c>organizations</c>) — the tenant.
+            <see cref="P:Tebrazi.Identity.Domain.Entities.Organization.Settings"/> was <c>Json?</c> in Postgres and is stored here as an nvarchar(max)
+            JSON document; it is opaque to the domain.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Domain.Entities.Organization.Slugify(System.String)">
+            <summary>
+            Builds the slug the way the Node registration route does: lowercase, every run of
+            non-alphanumerics collapsed to a single hyphen, leading and trailing hyphens trimmed.
+            Uniqueness is the caller's problem — it appends "-1", "-2", ... until the slug is free.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.OrganizationMember">
+            <summary>Port of the Prisma <c>OrganizationMember</c> model (table <c>organization_members</c>).</summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.PasswordResetToken">
+            <summary>
+            Port of the Prisma <c>PasswordResetToken</c> model (table <c>password_reset_tokens</c>).
+            Single-use: <see cref="P:Tebrazi.Identity.Domain.Entities.PasswordResetToken.UsedAt"/> is stamped on redemption, and a token that is expired OR
+            already used is refused.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.PhysicianProfile">
+            <summary>
+            Port of the Prisma <c>PhysicianProfile</c> model (table <c>physician_profiles</c>).
+            A user holds at most one. Its existence is what makes someone a physician for the purposes
+            of clinic authorization, which is why the clinic-access evaluator looks for it.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.Session">
+            <summary>
+            Port of the Prisma <c>Session</c> model (table <c>sessions</c>). Backs the "active sessions"
+            screen and lets a user revoke a device. The JWT itself remains stateless; a session row is a
+            record of issuance, not the thing that authenticates the request.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.Subscription">
+            <summary>
+            Port of the Prisma <c>Subscription</c> model (table <c>subscriptions</c>). One per
+            organization. Self-service plans are created ACTIVE with no practical expiry; paid plans
+            start as a 14-day TRIALING period, matching the Node registration route.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Identity.Domain.Entities.User">
+             <summary>
+             Port of the Prisma <c>User</c> model (table <c>users</c>).
+            
+             Two things carry over from the Node schema and must not be "tidied":
+             <list type="bullet">
+               <item>Email is OPTIONAL — Egyptian patients are onboarded phone-first.</item>
+               <item>Uniqueness is on (Email, UserType), not on Email alone, so one person can hold both
+                     a physician and a patient account under the same address.</item>
+             </list>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Identity.Domain.Entities.User.ReplaceEmail(System.String)">
+            <summary>
+            The account-claim flow rewrites a stub's synthetic address with a real one. It is a
+            separate mutator rather than a parameter on <see cref="M:Tebrazi.Identity.Domain.Entities.User.Create(System.String,System.String,Tebrazi.SharedKernel.Enums.UserType,System.String,System.String,Tebrazi.SharedKernel.Enums.UserRole,System.String)"/> so the claim handler's
+            intent reads at the call site.
+            </summary>
+        </member>
+    </members>
+</doc>

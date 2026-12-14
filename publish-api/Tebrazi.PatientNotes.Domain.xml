@@ -1,0 +1,80 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientNotes.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientNotes.Domain.Entities.PatientNote">
+             <summary>
+             Port of the Prisma <c>PatientNote</c> model (table <c>patient_notes</c>,
+             schema.prisma) — a PHYSICIAN-scoped private note about one patient.
+            
+             <para>Every scalar is on the wire: the note routes return the whole row
+             (patientNotes.js:81, :116), and the intake-note route in appointments.js spreads it before
+             appending <c>message</c> (:1197). <c>UpdatedAt</c> is part of that body — the infrastructure
+             audit stamps it on INSERT as well as UPDATE, mirroring Prisma's non-nullable
+             <c>@updatedAt</c>, which is set on create too.</para>
+            
+             <para>The composite unique <c>@@unique([physicianUserId, patientUserId, subprofileId])</c>
+             has a NULL third column on the common path. Postgres treats NULLs as distinct there, so
+             Node happily stores several no-subprofile notes for one physician/patient pair; the SQL
+             Server configuration reproduces that with a FILTERED unique index
+             (<c>WHERE subprofile_id IS NOT NULL</c>) rather than a plain one, which would reject the
+             second row Node's succeeds on.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.PatientNotes.Domain.Entities.PatientNote.Content">
+            <summary>Free text; the column is TEXT and the route caps it at 5000 chars.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Domain.Entities.PatientNote.Create(System.String,System.String,System.String,System.String,System.String,System.Boolean)">
+            <summary>
+            <c>create: { physicianUserId, patientUserId, subprofileId: subprofileId || null,
+            content: content || '', isPinned: isPinned ?? false }</c> (patientNotes.js:108-114).
+            An absent content lands as the empty string, never null; the column is required.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Domain.Entities.PatientNote.ApplyUpsert(System.String,System.Boolean)">
+            <summary>
+            <c>update: { content, isPinned: isPinned ?? false }</c> (patientNotes.js:107) — JS spread
+            semantics in Prisma: a key ABSENT from the update object leaves the column untouched, so
+            a null <paramref name="contentOrNull"/> means "not provided". <c>isPinned</c> is always
+            written (Node's <c>?? false</c> overwrites an existing pin with false when the key is
+            missing). An explicitly-null content key reaches the required column and fails —
+            Node answers that from its own catch as
+            <c>500 {"error":"Failed to save note"}</c>, which the DB constraint reproduces here.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Domain.Entities.PatientNote.ReplaceContent(System.String)">
+            <summary>
+            The intake-note path (appointments.js:1167-1172) updates ONLY the content; it never
+            touches <see cref="P:Tebrazi.PatientNotes.Domain.Entities.PatientNote.IsPinned"/>, whatever the row already carried.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Domain.Entities.PatientTag">
+             <summary>
+             Port of the Prisma <c>PatientTag</c> model (table <c>patient_tags</c>,
+             schema.prisma) — a colored label a physician pins on a patient. Immutable rows: Node only
+             ever creates (patientNotes.js:155-162) or bulk-deletes (:173-175) them; there is no update
+             route.
+            
+             <para><c>@@unique([physicianUserId, patientUserId, tag])</c> is a REAL composite unique with
+             no nullable member, so a duplicate insert is a constraint violation — the route catches
+             Prisma's P2002 and answers <c>409 {"error":"Tag already exists for this patient"}</c>
+             (:165). The configuration declares the unique index and the store surfaces the SQL Server
+             unique-violation (error 2601/2627) as the same 409.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.PatientNotes.Domain.Entities.PatientTag.Tag">
+            <summary>Stored trimmed (patientNotes.js:159), max 30 chars enforced by the route.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientNotes.Domain.Entities.PatientTag.Color">
+            <summary>Null in the schema only in theory: the route defaults it <c>#6B7280</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Domain.Entities.PatientTag.Create(System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            <c>data: { physicianUserId, patientUserId, tag: tag.trim(), color: color || '#6B7280' }</c>
+            (patientNotes.js:155-162).
+            </summary>
+        </member>
+    </members>
+</doc>

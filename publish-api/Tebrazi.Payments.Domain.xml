@@ -1,0 +1,67 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Payments.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Payments.Domain.Entities.Invoice">
+            <summary>
+            Port of the Prisma <c>Invoice</c> model (table <c>invoices</c>, schema.prisma) — created
+            exactly once per payment, only when the pay route takes it to COMPLETED
+            (payments.js:361-374). <c>paymentId</c> is UNIQUE on the schema and the GET reads it by that
+            key (:459-461). <c>lineItems</c> is a JSON array
+            (<c>["{{"description, quantity, unitPrice, total"}}"]</c>); the port stores the serialized
+            JSON and re-emits it verbatim. Invoices are never updated by any route — creation only, so
+            <see cref="T:Tebrazi.SharedKernel.Base.ImmutableEntity`1"/>.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Payments.Domain.Entities.Invoice.PaymentId">
+            <summary>1:1 with the payment — the invoice read's unique key (:459).</summary>
+        </member>
+        <member name="P:Tebrazi.Payments.Domain.Entities.Invoice.LineItems">
+            <summary>Serialized JSON: <c>["{{"description, quantity, unitPrice, total"}}"]</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Domain.Entities.Invoice.Create(System.String,System.String,System.String,System.Double,System.Double,System.Double)">
+            <summary>The fully-paid create (payments.js:364-373). The caller has generated the
+            invoice number under its own transaction.</summary>
+        </member>
+        <member name="T:Tebrazi.Payments.Domain.Entities.Payment">
+             <summary>
+             Port of the Prisma <c>Payment</c> model (table <c>payments</c>, schema.prisma) — one
+             consultation fee record. <c>status</c> and <c>method</c> are Prisma ENUMS
+             (<c>PaymentStatus</c>: PENDING, PROCESSING, COMPLETED, FAILED, REFUNDED;
+             <c>PaymentMethod</c>: CARD, CASH, BANK_TRANSFER, MOBILE_WALLET) that cross the wire as their
+             own names; they stay strings here and routes that accept them raw (the list's
+             <c>?status=</c>, create's <c>method</c>) must reproduce Prisma's validation-error 500 for
+             non-members rather than silently filtering.
+            
+             <para><c>patientUserId</c> is NOT always a user id: the create route resolves walk-in chart
+             payments to the synthetic <c>cp_{clinicPatientId}</c> (payments.js:289), and the list route
+             re-derives display names through exactly that prefix test (:72-86).</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Payments.Domain.Entities.Payment.PhysicianId">
+            <summary>A physician-PROFILE id, not a user id.</summary>
+        </member>
+        <member name="P:Tebrazi.Payments.Domain.Entities.Payment.AmountPaid">
+            <summary>Partial-payment accumulator; the pay route drives it (:341-358).</summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Domain.Entities.Payment.Create(System.String,System.String,System.String,System.Double,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            The create path (payments.js:293-305): every caller member or its
+            <c>|| default</c> fallback. The caller has already validated the triple and resolved the
+            patient.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Domain.Entities.Payment.ApplyPayment(System.Double,System.Boolean,System.String,System.String,System.DateTime)">
+            <summary>
+            The collection update (payments.js:349-358): amountPaid accumulates, status flips to
+            COMPLETED only when fully paid, <c>method || existing || 'CASH'</c>, paidAt stamped on
+            the transition, stripePaymentId <c>|| existing || null</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Payments.Domain.Entities.Payment.ApplyRefund(System.String,System.DateTime)">
+            <summary>The refund update (payments.js:418-425): status, refundedAt, reason.</summary>
+        </member>
+    </members>
+</doc>

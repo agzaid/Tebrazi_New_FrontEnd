@@ -1,0 +1,129 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Patients.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Patients.Persistence.Configurations.HealthRecordMapping">
+            <summary>
+            The three health-record tables share a shape, so their mapping is shared too. Each has two
+            nullable owner columns — one for the account holder, one for a dependant.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Persistence.Migrations.InitialPatients">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Migrations.InitialPatients.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Migrations.InitialPatients.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Migrations.InitialPatients.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Patients.Persistence.PatientsDbContext">
+            <summary>
+            The Patients module's context: <c>patient_profiles</c>, <c>family_subprofiles</c>,
+            <c>allergies</c>, <c>chronic_conditions</c>, <c>current_medications</c>,
+            <c>external_visits</c> and <c>external_doctors</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.PatientsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Patients.Persistence.PatientsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The Patients module's context: <c>patient_profiles</c>, <c>family_subprofiles</c>,
+            <c>allergies</c>, <c>chronic_conditions</c>, <c>current_medications</c>,
+            <c>external_visits</c> and <c>external_doctors</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Persistence.Services.PatientDirectory">
+             <summary>
+             Patients' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory"/> port.
+            
+             The health-record reads here go through the context's soft-delete query filters, so
+             deleted allergies, conditions and medications never leave the module.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Services.PatientDirectory.#ctor(Tebrazi.Patients.Persistence.PatientsDbContext)">
+             <summary>
+             Patients' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory"/> port.
+            
+             The health-record reads here go through the context's soft-delete query filters, so
+             deleted allergies, conditions and medications never leave the module.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Persistence.Services.PatientProfileProvisioner">
+            <summary>
+            Patients' implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientProfileProvisioner"/> — the only write another
+            module may make to <c>patient_profiles</c> and <c>family_subprofiles</c>, and only for
+            <c>POST /api/connections/create-patient</c> (connections.js:680-698).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Services.PatientProfileProvisioner.#ctor(Tebrazi.Patients.Persistence.PatientsDbContext)">
+            <summary>
+            Patients' implementation of <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientProfileProvisioner"/> — the only write another
+            module may make to <c>patient_profiles</c> and <c>family_subprofiles</c>, and only for
+            <c>POST /api/connections/create-patient</c> (connections.js:680-698).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.FamilySubprofileStore.ListAllAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Every dependant, deactivated ones included — the aggregate endpoints resolve a visit's or
+            a prescription's <c>forMember</c> through this, and the health summary lists all of them.
+            Ordered like <see cref="M:Tebrazi.Patients.Persistence.Stores.FamilySubprofileStore.ListActiveAsync(System.String,System.Threading.CancellationToken)"/> so the two agree on family order.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.FamilySubprofileStore.BelongsToAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Ownership check. Note it does NOT filter on IsActive: records attached to a deactivated
+            dependant still belong to this account and must remain deletable.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Persistence.Stores.HealthRecordStore">
+            <summary>
+            Reads exclude soft-deleted rows automatically: the query filters live on the context, so a
+            query here cannot forget to apply them.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.HealthRecordStore.#ctor(Tebrazi.Patients.Persistence.PatientsDbContext)">
+            <summary>
+            Reads exclude soft-deleted rows automatically: the query filters live on the context, so a
+            query here cannot forget to apply them.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.HealthRecordStore.ListMedicationsForUpdateAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The same owner selection as <see cref="M:Tebrazi.Patients.Persistence.Stores.HealthRecordStore.ListMedicationsAsync(System.String,System.String,System.Threading.CancellationToken)"/>, but TRACKED: the
+            clear-all handler soft-deletes every row it gets back, which the change tracker has to
+            be holding for the update to reach the database.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.HealthRecordStore.ByCreatedAt``1(System.Linq.IQueryable{``0},System.Linq.Expressions.Expression{System.Func{``0,System.DateTime}},System.Boolean)">
+            <summary>
+            The account-scoped reads' single ordering rule. DESC is the default because the Node
+            queries that pin an order pin <c>createdAt: 'desc'</c>; ASC exists for
+            <c>/health-summary</c>, whose Node counterpart pins none and therefore reads these
+            append-only tables back in insertion order.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.HealthRecordStore.Owner``1(System.String,System.String)">
+            <summary>
+            Selects rows for one owner: the dependant when a subprofile is named, otherwise the
+            account holder's own rows.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.HealthRecordStore.Distinct(System.Collections.Generic.IReadOnlyCollection{System.String})">
+            <summary>
+            The dependant ids as an array EF can inline. Distinct because the callers assemble the
+            list from a subprofile collection and a duplicate would widen the <c>IN</c> for nothing.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Persistence.Stores.ExternalCareStore.ListAllVisitsForPatientAsync(System.String,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            No subprofile clause at all — deliberately unlike <see cref="M:Tebrazi.Patients.Persistence.Stores.ExternalCareStore.ListVisitsAsync(System.String,System.String,System.Threading.CancellationToken)"/>, whose
+            null-subprofile branch narrows to the account holder's own rows. The health summary wants
+            the whole household.
+            </summary>
+        </member>
+    </members>
+</doc>

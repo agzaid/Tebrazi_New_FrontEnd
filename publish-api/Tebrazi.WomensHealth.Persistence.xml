@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WomensHealth.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WomensHealth.Persistence.Migrations.InitialWomensHealth">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Persistence.Migrations.InitialWomensHealth.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Persistence.Migrations.InitialWomensHealth.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Persistence.Migrations.InitialWomensHealth.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Persistence.Stores.WomensHealthStore">
+            <summary>Every read is AsNoTracking except where a tracked row backs a write.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Persistence.Stores.WomensHealthStore.#ctor(Tebrazi.WomensHealth.Persistence.WomensHealthDbContext)">
+            <summary>Every read is AsNoTracking except where a tracked row backs a write.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Persistence.Stores.WomensHealthStore.DeleteBabyAsync(Tebrazi.WomensHealth.Domain.Entities.BabyProfile,System.Threading.CancellationToken)">
+            <summary>Node's two-step delete (womensHealth.js:283-285): vaccinations first, then the
+            profile — sequentially awaited, NOT in a transaction. The port commits both in one
+            save; see the interface note for why that is observably identical.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Persistence.WomensHealthDbContext">
+            <summary>
+            The WomensHealth module's context: <c>cycle_logs</c>, <c>pregnancy_trackers</c>,
+            <c>baby_profiles</c>, <c>vaccination_records</c>. The BabyProfile→VaccinationRecord
+            relation is IN-module (Node's include on GET /babies reads it), so the FK exists there with
+            Prisma's <c>onDelete: SetNull</c>; every other cross-reference (userId etc.) stays a bare
+            string — cross-module FKs are not ported (the PatientNotes precedent).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Persistence.WomensHealthDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.WomensHealth.Persistence.WomensHealthDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            The WomensHealth module's context: <c>cycle_logs</c>, <c>pregnancy_trackers</c>,
+            <c>baby_profiles</c>, <c>vaccination_records</c>. The BabyProfile→VaccinationRecord
+            relation is IN-module (Node's include on GET /babies reads it), so the FK exists there with
+            Prisma's <c>onDelete: SetNull</c>; every other cross-reference (userId etc.) stays a bare
+            string — cross-module FKs are not ported (the PatientNotes precedent).
+            </summary>
+        </member>
+    </members>
+</doc>

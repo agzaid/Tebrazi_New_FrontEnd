@@ -1,0 +1,453 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.WomensHealth.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthDbContext">
+            <summary>The WomensHealth module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore">
+            <summary>
+            The reads and writes the 14 client-called <c>womens-health</c> routes need. Every read and
+            write is scoped to the caller's user id — Node never queries the four tables without
+            <c>userId</c> in the where clause, and the ownership 404s come from the fetched row's own
+            <c>userId !== req.user.id</c> test, not from the query. The module-scoped subprofileId
+            column stays NULL on every route this file serves (Node's handlers never read
+            <c>req.body.subprofileId</c>), so the reads filter on it being null exactly where Node's
+            plain <c>where: { userId }</c> would match any value: it matches null-only here because
+            nothing else can write a non-null one.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.ListCyclesAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The caller's cycles, newest first, capped at 12 (womensHealth.js:25-29).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.GetLatestCycleAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The most recent cycle — the cycleLength input (womensHealth.js:53-56).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.AddAndSaveCycleAsync(Tebrazi.WomensHealth.Domain.Entities.CycleLog,System.Threading.CancellationToken)">
+            <summary>Adds and saves (the POST commit).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.UpdateCycleWithSaveAsync(Tebrazi.WomensHealth.Domain.Entities.CycleLog,System.Threading.CancellationToken)">
+            <summary>Applies a PUT mutation to a TRACKED cycle and saves.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.DeleteCycleAsync(Tebrazi.WomensHealth.Domain.Entities.CycleLog,System.Threading.CancellationToken)">
+            <summary><c>delete</c> (womensHealth.js:92) — hard delete, no soft-delete anywhere
+            in this module.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.ListPregnanciesAsync(System.String,System.Threading.CancellationToken)">
+            <summary>The caller's trackers, newest first, NO take (womensHealth.js:137-140).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.UpdatePregnancyWithSaveAsync(Tebrazi.WomensHealth.Domain.Entities.PregnancyTracker,System.Threading.CancellationToken)">
+            <summary>Applies a PUT mutation to a TRACKED tracker and saves.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.ListBabiesWithVaccinationsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The caller's babies, newest-birthdate-first, each with its vaccinations ordered by
+            scheduledDate asc (womensHealth.js:217-221) — the include is part of the wire shape.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.GetBabyAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Tracked or not as needed; vaccinations included (the PUT response's include,
+            womensHealth.js:270).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.UpdateBabyWithSaveAsync(Tebrazi.WomensHealth.Domain.Entities.BabyProfile,System.Threading.CancellationToken)">
+            <summary>Applies a PUT mutation to a TRACKED baby and saves.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.DeleteBabyAsync(Tebrazi.WomensHealth.Domain.Entities.BabyProfile,System.Threading.CancellationToken)">
+            <summary>The DELETE's two-step: vaccinations first, then the profile
+            (womensHealth.js:283-285) — Node awaits them sequentially with NO transaction; the port
+            commits both in one save, which differs from Node only on a mid-delete crash no client
+            path can distinguish.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore.UpdateVaccinationWithSaveAsync(Tebrazi.WomensHealth.Domain.Entities.VaccinationRecord,System.Threading.CancellationToken)">
+            <summary>Applies the give-transition to a TRACKED record and saves.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreateCycleRequest">
+            <summary>The body of <c>POST /api/womens-health/cycles</c> (womensHealth.js:40).
+            <c>Symptoms</c> stays a raw <see cref="T:System.Text.Json.JsonElement"/> because Node passes
+            <c>symptoms || null</c> straight into a Prisma Json column — an ARRAY is stored as-is, and
+            the client always sends an array (WomensHealthPage.jsx:156). One <c>double?</c> binding
+            would collapse what Prisma's Json column accepts.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreateCycleRequest.#ctor(System.String,System.String,System.String,System.Nullable{System.Text.Json.JsonElement},System.String,System.String)">
+            <summary>The body of <c>POST /api/womens-health/cycles</c> (womensHealth.js:40).
+            <c>Symptoms</c> stays a raw <see cref="T:System.Text.Json.JsonElement"/> because Node passes
+            <c>symptoms || null</c> straight into a Prisma Json column — an ARRAY is stored as-is, and
+            the client always sends an array (WomensHealthPage.jsx:156). One <c>double?</c> binding
+            would collapse what Prisma's Json column accepts.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdateCycleRequest">
+            <summary>The body of <c>PUT /api/womens-health/cycles/:id</c> (womensHealth.js:105). Presence
+            and absence carry meaning (<c>!== undefined</c> checks at :108-112), so nullable members +
+            the controller's body-optional binding reproduce the spread.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdateCycleRequest.#ctor(System.String,System.String,System.String,System.Nullable{System.Text.Json.JsonElement},System.String,System.String)">
+            <summary>The body of <c>PUT /api/womens-health/cycles/:id</c> (womensHealth.js:105). Presence
+            and absence carry meaning (<c>!== undefined</c> checks at :108-112), so nullable members +
+            the controller's body-optional binding reproduce the spread.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreatePregnancyRequest">
+            <summary>The body of <c>POST /api/womens-health/pregnancy</c> (womensHealth.js:150).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreatePregnancyRequest.#ctor(System.String,System.String,System.String)">
+            <summary>The body of <c>POST /api/womens-health/pregnancy</c> (womensHealth.js:150).</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdatePregnancyRequest">
+            <summary>The body of <c>PUT /api/womens-health/pregnancy/:id</c> (womensHealth.js:180).
+            <c>WeeklyLog</c> is the raw client object appended to the Json column array; the client
+            sends two shapes — the manual weekly log (WomensHealthPage.jsx:257) and the antenatal-visit
+            record (:280) — and the port never inspects either.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdatePregnancyRequest.#ctor(System.Nullable{System.Text.Json.JsonElement},System.String,System.String,System.String,System.Nullable{System.Boolean})">
+            <summary>The body of <c>PUT /api/womens-health/pregnancy/:id</c> (womensHealth.js:180).
+            <c>WeeklyLog</c> is the raw client object appended to the Json column array; the client
+            sends two shapes — the manual weekly log (WomensHealthPage.jsx:257) and the antenatal-visit
+            record (:280) — and the port never inspects either.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreateBabyRequest">
+            <summary>The body of <c>POST /api/womens-health/babies</c> (womensHealth.js:231).
+            <c>BirthWeight</c>/<c>BirthHeight</c> stay raw: Node runs <c>parseFloat(x)</c> on them
+            (:240-241) — a numeric STRING parses, a non-numeric string becomes NaN which Prisma rejects
+            into the route's 500, and the falsy gate (<c>birthWeight ?</c>) sends 0/""/null to null.
+            A <c>double?</c> binding would collapse the NaN path.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreateBabyRequest.#ctor(System.String,System.String,System.String,System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.String,System.String)">
+            <summary>The body of <c>POST /api/womens-health/babies</c> (womensHealth.js:231).
+            <c>BirthWeight</c>/<c>BirthHeight</c> stay raw: Node runs <c>parseFloat(x)</c> on them
+            (:240-241) — a numeric STRING parses, a non-numeric string becomes NaN which Prisma rejects
+            into the route's 500, and the falsy gate (<c>birthWeight ?</c>) sends 0/""/null to null.
+            A <c>double?</c> binding would collapse the NaN path.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdateBabyRequest">
+            <summary>The body of <c>PUT /api/womens-health/babies/:id</c> (womensHealth.js:259). The
+            client sends <c>{ growthLog: {...} }</c> (WomensHealthPage.jsx:244-246); name/notes are
+            tolerated by the route but unused by this page.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdateBabyRequest.#ctor(System.Nullable{System.Text.Json.JsonElement},System.String,System.String)">
+            <summary>The body of <c>PUT /api/womens-health/babies/:id</c> (womensHealth.js:259). The
+            client sends <c>{ growthLog: {...} }</c> (WomensHealthPage.jsx:244-246); name/notes are
+            tolerated by the route but unused by this page.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreateVaccinationRequest">
+            <summary>The body of <c>POST /api/womens-health/vaccinations</c> (womensHealth.js:299).
+            <c>DoseNumber</c> is an integer in the client (:1224 <c>parseInt</c>); a non-numeric would
+            NaN into Prisma's 500 the same way.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.CreateVaccinationRequest.#ctor(System.String,System.String,System.Nullable{System.Int32},System.String,System.String,System.String,System.String,System.String)">
+            <summary>The body of <c>POST /api/womens-health/vaccinations</c> (womensHealth.js:299).
+            <c>DoseNumber</c> is an integer in the client (:1224 <c>parseInt</c>); a non-numeric would
+            NaN into Prisma's 500 the same way.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.GiveVaccinationRequest">
+            <summary>The body of <c>PUT /api/womens-health/vaccinations/:id/give</c>
+            (womensHealth.js:330) — the client sends <c>{ administeredBy: "..." }</c>
+            (WomensHealthPage.jsx:1221); every other field is stamped by the route.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.GiveVaccinationRequest.#ctor(System.String)">
+            <summary>The body of <c>PUT /api/womens-health/vaccinations/:id/give</c>
+            (womensHealth.js:330) — the client sends <c>{ administeredBy: "..." }</c>
+            (WomensHealthPage.jsx:1221); every other field is stamped by the route.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdateVaccinationRequest">
+            <summary>The body of <c>PUT /api/patient/womens-health/vaccinations/{id}</c> — edits one
+            vaccination-card row. Absent fields are left unchanged; <c>ClearGiven</c> reverts the dose to
+            not-given.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.UpdateVaccinationRequest.#ctor(System.String,System.Nullable{System.Int32},System.String,System.String,System.Nullable{System.Boolean},System.String,System.String)">
+            <summary>The body of <c>PUT /api/patient/womens-health/vaccinations/{id}</c> — edits one
+            vaccination-card row. Absent fields are left unchanged; <c>ClearGiven</c> reverts the dose to
+            not-given.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.BulkVaccinationItem">
+            <summary>One row of a bulk vaccination-card insert.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.BulkVaccinationItem.#ctor(System.String,System.Nullable{System.Int32},System.String,System.String)">
+            <summary>One row of a bulk vaccination-card insert.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Requests.BulkCreateVaccinationsRequest">
+            <summary>The body of <c>POST /api/patient/womens-health/vaccinations/bulk</c> — adds several
+            not-yet-given rows to one of the caller's babies (the suggested schedule).</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Requests.BulkCreateVaccinationsRequest.#ctor(System.String,System.Collections.Generic.List{Tebrazi.WomensHealth.Application.ApiModels.Requests.BulkVaccinationItem})">
+            <summary>The body of <c>POST /api/patient/womens-health/vaccinations/bulk</c> — adds several
+            not-yet-given rows to one of the caller's babies (the suggested schedule).</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.ApiModels.Responses.WomensHealthMapper">
+            <summary>
+            The wire mappers for the four womens-health tables. Field ORDER matters: the differ
+            compares key order, and Prisma serializes rows in schema order —
+            cycle: <c>id, userId, subprofileId, startDate, endDate, cycleLength, periodLength,
+            flowIntensity, symptoms, mood, notes, ovulationDate, fertileWindowStart, fertileWindowEnd,
+            createdAt, updatedAt</c>; pregnancy: <c>id, userId, subprofileId, dueDate, conceptionDate,
+            lastPeriodDate, isActive, weeklyLogs, birthDate, birthOutcome, notes, createdAt,
+            updatedAt</c>; baby: <c>id, userId, subprofileId, name, dateOfBirth, gender, birthWeight,
+            birthHeight, bloodType, notes, growthLogs, createdAt, updatedAt, vaccinations</c>;
+            vaccination: <c>id, babyProfileId, userId, subprofileId, vaccineName, doseNumber,
+            scheduledDate, givenDate, isGiven, administeredBy, facility, batchNumber, notes,
+            createdAt</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.ApiModels.Responses.WomensHealthMapper.Ts(System.DateTime)">
+            <summary>
+            Prisma serializes DateTimes as ISO-8601 with milliseconds and a Z — the exact format
+            <c>NodeDateTimeJsonConverter</c> reproduces for typed records; inside a hand-built
+            JsonObject the converter is not in play, so the value is pre-formatted here.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.Services.WomensHealthErrors">
+            <summary>
+            The bare-body errors <c>womens-health</c> routes produce. Every handler rethrows
+            <see cref="T:Tebrazi.SharedKernel.Exceptions.AppException"/> untouched and converts anything else into the route's OWN named
+            500 literal — Node's per-route catch blocks (womensHealth.js) — never a generic middleware
+            body.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Services.WomensHealthErrors.Node(System.String,System.Int32)">
+            <summary>A bare <c>{ "error": message }</c> at an arbitrary status.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.Services.WomensHealthErrors.NotFound">
+            <summary>The shared owner check on every :id route — Node answers
+            <c>404 {"error":"Not found"}</c> for a missing id AND for a row owned by someone else
+            (:91, :103, :178, :202, :257, :282, :326). Not a 403.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.Services.WomensHealthErrors.Server">
+            <summary>Per-route catch literals, keyed by route.</summary>
+        </member>
+        <member name="F:Tebrazi.WomensHealth.Application.Services.WomensHealthErrors.Genders">
+            <summary>
+            Prisma validates create's <c>gender</c> against its <c>Gender</c> enum — a non-member
+            reaching <c>babyProfile.create</c> is a PrismaClientValidationError the route's catch
+            turns into the named 500. The port reproduces that with the member list rather than
+            silently nulling. Members verbatim from schema.prisma's Gender enum.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.WomensHealthGuards">
+            <summary>The route's catch-all: an AppException is the route's DELIBERATE failure and keeps
+            its body; anything else becomes the route's own named 500, never the generic middleware
+            body.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.DateParse">
+            <summary>
+            JS <c>new Date(string)</c> reproduction. ISO date-only strings ("2026-03-01", what
+            date pickers put in every <c>*Form</c> object) parse as UTC midnight — JS reads the
+            YYYY-MM-DD form as UTC, and the client's date fields come from exactly those pickers
+            (WomensHealthPage.jsx:154, :172, :190). A missing value is null; an unparseable NON-EMPTY
+            string returns null too and the caller turns it into the route's 500, because Prisma
+            rejects Node's Invalid Date the same way.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.DateParse.TruthyRawJson(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>JS truthiness for a raw body element behind <c>x || null</c> and
+            <c>if (x)</c> gates: absent key, JSON null, number 0, false and the empty string are
+            falsy — everything else (including the empty array, the empty object and the string
+            "0") is truthy. Returns the element's raw JSON text when truthy.</summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.DateParse.RoundDays(System.DateTime,System.DateTime)">
+            <summary>JS Math.round of a day difference — the cycle/period length arithmetic
+            (womensHealth.js:58, :61, :118). Fractions round to nearest, negatives stay
+            negative.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.CreateCycleHandler">
+            <summary>
+            Port of <c>POST /cycles</c> (womensHealth.js:38-85). Validation order: <c>!startDate</c> →
+            400 "startDate is required" (womensHealth.js:41); an UNPARSEABLE startDate passes that gate
+            and dies at Prisma → the route's 500 (Node's <c>new Date(garbage)</c>). Ovulation is start
+            +14 days, the window ovulation −5 … +1 (:43-50), cycleLength the rounded day-gap to the
+            PREVIOUS cycle (null on the first, :53-59), periodLength the rounded start→end span when an
+            endDate came in (:60-62).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.CreateCycleHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.CreateCycleHandler})">
+            <summary>
+            Port of <c>POST /cycles</c> (womensHealth.js:38-85). Validation order: <c>!startDate</c> →
+            400 "startDate is required" (womensHealth.js:41); an UNPARSEABLE startDate passes that gate
+            and dies at Prisma → the route's 500 (Node's <c>new Date(garbage)</c>). Ovulation is start
+            +14 days, the window ovulation −5 … +1 (:43-50), cycleLength the rounded day-gap to the
+            PREVIOUS cycle (null on the first, :53-59), periodLength the rounded start→end span when an
+            endDate came in (:60-62).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.UpdateCycleHandler">
+            <summary>
+            Port of <c>PUT /cycles/:id</c> (womensHealth.js:100-127). Every field carries JS-spread
+            semantics — the KEY's presence decides, not its value: an explicit null endDate clears the
+            column (:108), an absent one leaves it. periodLength is RECALCULATED only when both ends
+            are known (:114-119) — including a negative end-before-start result; ovulation and the
+            fertile window are NEVER recalculated, so a moved startDate leaves stale predictions on the
+            wire, exactly as Node does.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.UpdateCycleHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.UpdateCycleHandler})">
+            <summary>
+            Port of <c>PUT /cycles/:id</c> (womensHealth.js:100-127). Every field carries JS-spread
+            semantics — the KEY's presence decides, not its value: an explicit null endDate clears the
+            column (:108), an absent one leaves it. periodLength is RECALCULATED only when both ends
+            are known (:114-119) — including a negative end-before-start result; ovulation and the
+            fertile window are NEVER recalculated, so a moved startDate leaves stale predictions on the
+            wire, exactly as Node does.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.CreatePregnancyHandler">
+            <summary>
+            Port of <c>POST /pregnancy</c> (womensHealth.js:148-172). Validation order:
+            <c>!dueDate</c> → 400 "dueDate is required" (:151); an unparseable dueDate dies at Prisma →
+            the route's 500. Conception = dueDate − 266 days, Node's 38-week estimate (:153-156).
+            lastPeriodDate is parsed only when truthy (:163); weeklyLogs starts as the literal
+            <c>[]</c> (:165).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.CreatePregnancyHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.CreatePregnancyHandler})">
+            <summary>
+            Port of <c>POST /pregnancy</c> (womensHealth.js:148-172). Validation order:
+            <c>!dueDate</c> → 400 "dueDate is required" (:151); an unparseable dueDate dies at Prisma →
+            the route's 500. Conception = dueDate − 266 days, Node's 38-week estimate (:153-156).
+            lastPeriodDate is parsed only when truthy (:163); weeklyLogs starts as the literal
+            <c>[]</c> (:165).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.UpdatePregnancyHandler">
+            <summary>
+            Port of <c>PUT /pregnancy/:id</c> (womensHealth.js:174-196). JS-spread patch: notes/
+            isActive write when their key is present (:182-183); a <c>birthDate</c> key ALSO forces
+            <c>isActive = false</c> regardless of any explicit isActive value — Node's
+            <c>if (birthDate) { data.birthDate = …; data.isActive = false; }</c> runs AFTER the
+            isActive check, so it wins (:184). <c>weeklyLog</c> is APPENDED when truthy (:186-189);
+            the client sends both the manual weekly shape (WomensHealthPage.jsx:257) and the antenatal
+            visit record (:280) — the port never inspects elements.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.UpdatePregnancyHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.UpdatePregnancyHandler})">
+            <summary>
+            Port of <c>PUT /pregnancy/:id</c> (womensHealth.js:174-196). JS-spread patch: notes/
+            isActive write when their key is present (:182-183); a <c>birthDate</c> key ALSO forces
+            <c>isActive = false</c> regardless of any explicit isActive value — Node's
+            <c>if (birthDate) { data.birthDate = …; data.isActive = false; }</c> runs AFTER the
+            isActive check, so it wins (:184). <c>weeklyLog</c> is APPENDED when truthy (:186-189);
+            the client sends both the manual weekly shape (WomensHealthPage.jsx:257) and the antenatal
+            visit record (:280) — the port never inspects elements.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.ListBabiesHandler">
+            <summary>
+            Port of <c>GET /babies</c> (womensHealth.js:215-226): each baby carries its
+            <c>vaccinations</c> array ordered scheduledDate ASC — the include is part of the wire
+            shape the client reads (WomensHealthPage.jsx:1220 looks up <c>baby.vaccinations</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.ListBabiesHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.ListBabiesHandler})">
+            <summary>
+            Port of <c>GET /babies</c> (womensHealth.js:215-226): each baby carries its
+            <c>vaccinations</c> array ordered scheduledDate ASC — the include is part of the wire
+            shape the client reads (WomensHealthPage.jsx:1220 looks up <c>baby.vaccinations</c>).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.CreateBabyHandler">
+            <summary>
+            Port of <c>POST /babies</c> (womensHealth.js:229-251). Validation order: <c>!name ||
+            !dateOfBirth</c> → 400 "name and dateOfBirth are required" (:232); an unparseable
+            dateOfBirth dies at Prisma → the route's 500. <c>parseFloat</c> semantics for
+            birthWeight/birthHeight: a numeric STRING parses, a non-numeric string is NaN → Prisma
+            rejects → the route's 500, and the falsy gate (0/""/null) sends null (:240-241). A
+            non-member gender dies at Prisma the same way — WomensHealthErrors.Genders.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.CreateBabyHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.CreateBabyHandler})">
+            <summary>
+            Port of <c>POST /babies</c> (womensHealth.js:229-251). Validation order: <c>!name ||
+            !dateOfBirth</c> → 400 "name and dateOfBirth are required" (:232); an unparseable
+            dateOfBirth dies at Prisma → the route's 500. <c>parseFloat</c> semantics for
+            birthWeight/birthHeight: a numeric STRING parses, a non-numeric string is NaN → Prisma
+            rejects → the route's 500, and the falsy gate (0/""/null) sends null (:240-241). A
+            non-member gender dies at Prisma the same way — WomensHealthErrors.Genders.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.CreateBabyHandler.ParseFloatTruthy(System.Nullable{System.Text.Json.JsonElement})">
+            <summary><c>birthWeight ? parseFloat(birthWeight) : null</c> — returns the parsed
+            number as text, the literal "NaN" for a non-numeric string, or null for the falsy
+            gate.</summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.UpdateBabyHandler">
+            <summary>
+            Port of <c>PUT /babies/:id</c> (womensHealth.js:254-276): name/notes write when present;
+            <c>growthLog</c> is APPENDED when truthy (:263-266). The route's update carries
+            <c>include: { vaccinations: true }</c> (:270) — the response row carries the
+            vaccinations array even though the client immediately refetches everything; the port
+            reproduces the include.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.UpdateBabyHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.UpdateBabyHandler})">
+            <summary>
+            Port of <c>PUT /babies/:id</c> (womensHealth.js:254-276): name/notes write when present;
+            <c>growthLog</c> is APPENDED when truthy (:263-266). The route's update carries
+            <c>include: { vaccinations: true }</c> (:270) — the response row carries the
+            vaccinations array even though the client immediately refetches everything; the port
+            reproduces the include.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.CreateVaccinationHandler">
+            <summary>
+            Port of <c>POST /vaccinations</c> (womensHealth.js:297-320). Validation order:
+            <c>!vaccineName</c> → 400 "vaccineName is required" (:300). <c>babyProfileId</c> is NOT
+            validated to exist — any string is stored (Prisma's FK is a plain String? column with the
+            SetNull relation; a garbage id fails only if SQL Server enforces the FK, and the port's
+            migration reproduces Prisma's real FK → the 500 matches Node's Prisma error there too).
+            <c>isGiven</c> is born as <c>!!givenDate</c> (:310). doseNumber keeps the client's
+            <c>parseInt</c> value or defaults to 1 (:307).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.CreateVaccinationHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.CreateVaccinationHandler})">
+            <summary>
+            Port of <c>POST /vaccinations</c> (womensHealth.js:297-320). Validation order:
+            <c>!vaccineName</c> → 400 "vaccineName is required" (:300). <c>babyProfileId</c> is NOT
+            validated to exist — any string is stored (Prisma's FK is a plain String? column with the
+            SetNull relation; a garbage id fails only if SQL Server enforces the FK, and the port's
+            migration reproduces Prisma's real FK → the 500 matches Node's Prisma error there too).
+            <c>isGiven</c> is born as <c>!!givenDate</c> (:310). doseNumber keeps the client's
+            <c>parseInt</c> value or defaults to 1 (:307).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.GiveVaccinationHandler">
+            <summary>
+            Port of <c>PUT /vaccinations/:id/give</c> (womensHealth.js:322-336): ownership 404 first,
+            then the unconditional transition — isGiven → true, givenDate → NOW (the route's own clock,
+            never client input), administeredBy → body value or null.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.GiveVaccinationHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.GiveVaccinationHandler})">
+            <summary>
+            Port of <c>PUT /vaccinations/:id/give</c> (womensHealth.js:322-336): ownership 404 first,
+            then the unconditional transition — isGiven → true, givenDate → NOW (the route's own clock,
+            never client input), administeredBy → body value or null.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.UpdateVaccinationHandler">
+            <summary>
+            Edits one vaccination-card row — name, dose, schedule, given date/facility or "not given".
+            Ownership 404 first (same literal as every :id route). An unparseable date or a blank name
+            is rejected before anything is written.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.UpdateVaccinationHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.UpdateVaccinationHandler})">
+            <summary>
+            Edits one vaccination-card row — name, dose, schedule, given date/facility or "not given".
+            Ownership 404 first (same literal as every :id route). An unparseable date or a blank name
+            is rejected before anything is written.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.WomensHealth.Application.UseCases.BulkCreateVaccinationsHandler">
+            <summary>
+            Adds several not-yet-given rows to one of the caller's babies in a single save (the
+            suggested schedule). The baby must exist and belong to the caller (404 otherwise); at most
+            100 rows; blank names are skipped; an unparseable date rejects the whole request.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.WomensHealth.Application.UseCases.BulkCreateVaccinationsHandler.#ctor(Tebrazi.WomensHealth.Application.Abstractions.Persistence.IWomensHealthStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.WomensHealth.Application.UseCases.BulkCreateVaccinationsHandler})">
+            <summary>
+            Adds several not-yet-given rows to one of the caller's babies in a single save (the
+            suggested schedule). The baby must exist and belong to the caller (404 otherwise); at most
+            100 rows; blank names are skipped; an unparseable date rejects the whole request.
+            </summary>
+        </member>
+    </members>
+</doc>

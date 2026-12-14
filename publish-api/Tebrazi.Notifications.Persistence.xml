@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Notifications.Persistence</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Notifications.Persistence.Migrations.InitialNotifications">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Notifications.Persistence.Migrations.InitialNotifications.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Notifications.Persistence.Migrations.InitialNotifications.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Tebrazi.Notifications.Persistence.Migrations.InitialNotifications.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Tebrazi.Notifications.Persistence.NotificationsDbContext">
+            <summary>The Notifications module's context: <c>notifications</c>.</summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Persistence.NotificationsDbContext.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions{Tebrazi.Notifications.Persistence.NotificationsDbContext},Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>The Notifications module's context: <c>notifications</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Notifications.Persistence.Services.NotificationPublisher">
+             <summary>
+             Notifications' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.INotificationPublisher"/> port.
+            
+             It swallows every failure, by contract. In the Node backend each of the twenty-odd
+             <c>createNotification</c> call sites is individually wrapped in
+             <c>try { ... } catch (e) { logger.error(...) }</c>, so a notification that cannot be written
+             never fails the clinical write that triggered it. Centralising that here keeps the same
+             behaviour without repeating the guard in every handler.
+            
+             Email and push dispatch are NOT wired: <c>emailService</c> and <c>pushService</c> have no
+             .NET equivalent yet. <c>SendEmail</c> is honoured only as a log line, which matches the Node
+             behaviour in an environment with no mail transport configured.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Notifications.Persistence.Services.NotificationPublisher.#ctor(Tebrazi.Notifications.Persistence.NotificationsDbContext,Tebrazi.Notifications.Application.Abstractions.Persistence.INotificationsDbContext,Microsoft.Extensions.Logging.ILogger{Tebrazi.Notifications.Persistence.Services.NotificationPublisher})">
+             <summary>
+             Notifications' implementation of the published <see cref="T:Tebrazi.SharedKernel.Abstractions.INotificationPublisher"/> port.
+            
+             It swallows every failure, by contract. In the Node backend each of the twenty-odd
+             <c>createNotification</c> call sites is individually wrapped in
+             <c>try { ... } catch (e) { logger.error(...) }</c>, so a notification that cannot be written
+             never fails the clinical write that triggered it. Centralising that here keeps the same
+             behaviour without repeating the guard in every handler.
+            
+             Email and push dispatch are NOT wired: <c>emailService</c> and <c>pushService</c> have no
+             .NET equivalent yet. <c>SendEmail</c> is honoured only as a log line, which matches the Node
+             behaviour in an environment with no mail transport configured.
+             </summary>
+        </member>
+    </members>
+</doc>

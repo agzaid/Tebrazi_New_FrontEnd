@@ -136,7 +136,7 @@ router.get('/timeline', async (req, res) => {
                     physician: {
                         select: { specialty: true, user: { select: { displayName: true } } }
                     },
-                    visit: { select: { chiefComplaint: true, clinic: { select: { name: true } } } }
+                    visit: { select: { chiefComplaint: true, clinic: { select: { name: true } }, subprofile: { select: { name: true, relation: true } } } }
                 },
                 orderBy: { createdAt: 'desc' },
                 take: limit
@@ -208,7 +208,8 @@ router.get('/timeline', async (req, res) => {
                 metadata: {
                     status: rx.status,
                     drugs: meds.map(m => m.drugName || m).slice(0, 4),
-                    visitComplaint: rx.visit?.chiefComplaint
+                    visitComplaint: rx.visit?.chiefComplaint,
+                    subprofile: rx.visit?.subprofile
                 }
             });
         });

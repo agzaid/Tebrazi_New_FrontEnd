@@ -1,0 +1,1911 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Visits.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext">
+            <summary>The Visits module's unit of work. Handlers inject THIS, never the concrete context.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.Abstractions.Persistence.PhysicianVisitFilter">
+            <summary>
+            The physician half of <c>GET /api/visits</c>. A null member is not applied.
+            </summary>
+            <param name="Status">
+            When set, it is applied as an equality filter — <c>?status=ARCHIVED</c> therefore DOES return
+            archived visits. When null, the filter becomes <c>status != ARCHIVED</c> instead. The code
+            comment in the Node route claims physicians never see archived visits; that is not what the
+            code does, and the port keeps the code's behaviour.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.PhysicianVisitFilter.#ctor(System.String,System.String,System.String,System.String,System.Nullable{Tebrazi.Visits.Domain.Entities.VisitStatus})">
+            <summary>
+            The physician half of <c>GET /api/visits</c>. A null member is not applied.
+            </summary>
+            <param name="Status">
+            When set, it is applied as an equality filter — <c>?status=ARCHIVED</c> therefore DOES return
+            archived visits. When null, the filter becomes <c>status != ARCHIVED</c> instead. The code
+            comment in the Node route claims physicians never see archived visits; that is not what the
+            code does, and the port keeps the code's behaviour.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.Abstractions.Persistence.PhysicianVisitFilter.Status">
+            <summary>
+            When set, it is applied as an equality filter — <c>?status=ARCHIVED</c> therefore DOES return
+            archived visits. When null, the filter becomes <c>status != ARCHIVED</c> instead. The code
+            comment in the Node route claims physicians never see archived visits; that is not what the
+            code does, and the port keeps the code's behaviour.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.GetForUpdateAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Tracked, for a handler that is about to modify the visit.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.GetWithInvestigationsAsync(System.String,System.Threading.CancellationToken)">
+             <summary>
+             Read-only by id, with investigations loaded.
+            
+             It does NOT exclude soft-deleted or ARCHIVED rows, because
+             <c>GET /api/visits/{id}</c> is a bare <c>findUnique({ where: { id } })</c>. A visit the
+             physician archived is still readable by id, by design — that is how the patient keeps
+             access to it.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.PageForPhysicianAsync(Tebrazi.Visits.Application.Abstractions.Persistence.PhysicianVisitFilter,System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            The physician's page of <c>GET /api/visits</c>: excludes <c>deleted_at</c> rows, which is
+            the one place in the whole Node route file that applies the soft-delete filter.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.PageForPatientAsync(System.String,System.Int32,System.Int32,System.Threading.CancellationToken)">
+             <summary>
+             The patient's page of <c>GET /api/visits</c>: their own visits, COMPLETED or ARCHIVED
+             only, excluding ones they dismissed and ones with <c>deleted_at</c> set.
+            
+             Any <c>?status=</c> the caller sent is ignored — the Node route overwrites it.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.ListForPatientAsync(System.String,System.String,System.Threading.CancellationToken)">
+             <summary>
+             One patient's visit history, newest first, as a BARE list.
+            
+             Backs <c>GET /api/visits/patient/{patientUserId}</c>, which does not exist in the Node
+             backend at all — the client calls it and receives a 404. See docs/PORT-STATUS.md: this
+             port implements it rather than reproducing the 404, and returns a bare array because
+             that is what the calling component already expects.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.PageInboxAsync(System.String,System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            The patient's inbox: their COMPLETED visits, excluding dismissed and soft-deleted ones.
+            Backs <c>GET /api/visits/inbox</c>, which is unreachable in the Node backend because
+            <c>GET /:id</c> is registered first and swallows it.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.ListFollowUpsDueAsync(System.String,System.DateTime,System.Threading.CancellationToken)">
+            <summary>
+            Visits whose follow-up date has arrived. Backs <c>GET /api/visits/follow-ups-due</c>,
+            also unreachable in Node for the same route-order reason.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore.BelongsToPhysicianAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Confirms a visit exists and belongs to a physician, without loading it.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IInvestigationStore.ListForVisitsAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)">
+            <summary>Loaded in one query for a set of visits, so a list response is not N+1.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Abstractions.Persistence.IInvestigationStore.CountForVisitsAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)">
+            <summary>
+            Per-visit counts for the <c>_count</c> object on the list response. Counts EVERY row —
+            investigations have no soft delete, and the Node <c>_count</c> applies no filter.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.MessageResponse">
+             <summary>
+             The bare <c>{ "message": "..." }</c> acknowledgement several Visits endpoints return, e.g.
+             <c>DELETE /api/visits/{id}</c> answering <c>{"message":"Visit archived successfully"}</c>.
+            
+             Shared across this module's use-case files so the shape is defined once. Anything richer than
+             a single message needs its own per-endpoint record — see the note in
+             docs/MODULES-visits-appointments-prescriptions.md about there being no reusable VisitDto.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.MessageResponse.#ctor(System.String)">
+             <summary>
+             The bare <c>{ "message": "..." }</c> acknowledgement several Visits endpoints return, e.g.
+             <c>DELETE /api/visits/{id}</c> answering <c>{"message":"Visit archived successfully"}</c>.
+            
+             Shared across this module's use-case files so the shape is defined once. Anything richer than
+             a single message needs its own per-endpoint record — see the note in
+             docs/MODULES-visits-appointments-prescriptions.md about there being no reusable VisitDto.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.SuccessResponse">
+            <summary>
+            <c>{ "success": true }</c>. Distinct from <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.MessageResponse"/> because
+            <c>DELETE /api/visits/{id}/investigations/{invId}</c> answers with this and nothing else —
+            including when the investigation did not exist.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.SuccessResponse.#ctor(System.Boolean)">
+            <summary>
+            <c>{ "success": true }</c>. Distinct from <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.MessageResponse"/> because
+            <c>DELETE /api/visits/{id}/investigations/{invId}</c> answers with this and nothing else —
+            including when the investigation did not exist.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.InvestigationResponse">
+             <summary>
+             One lab or imaging order, exactly as Prisma serialized an <c>investigations</c> row for
+             <c>POST /api/visits/{id}/investigations</c> and <c>PUT .../{invId}</c>: twelve scalars, no
+             relations, in schema declaration order (server/prisma/schema.prisma L882-L903).
+            
+             There is deliberately no <c>createdAt</c> key. The Prisma model carries <c>requestedAt</c>
+             instead, and the entity's inherited <c>CreatedAt</c> is an internal audit stamp that the Node
+             API never exposed — adding it would put a thirteenth key on the wire.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.InvestigationResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,Tebrazi.Visits.Domain.Entities.InvestigationStatus,System.String,System.String,System.DateTime,System.Nullable{System.DateTime},System.DateTime)">
+             <summary>
+             One lab or imaging order, exactly as Prisma serialized an <c>investigations</c> row for
+             <c>POST /api/visits/{id}/investigations</c> and <c>PUT .../{invId}</c>: twelve scalars, no
+             relations, in schema declaration order (server/prisma/schema.prisma L882-L903).
+            
+             There is deliberately no <c>createdAt</c> key. The Prisma model carries <c>requestedAt</c>
+             instead, and the entity's inherited <c>CreatedAt</c> is an internal audit stamp that the Node
+             API never exposed — adding it would put a thirteenth key on the wire.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.InvestigationMapper.ToResponse(Tebrazi.Visits.Domain.Entities.Investigation)">
+            <summary>
+            <c>UpdatedAt ?? CreatedAt</c> because Prisma's <c>@updatedAt</c> is non-nullable and is
+            set on insert, while <see cref="P:Tebrazi.SharedKernel.Base.MutableEntity`1.UpdatedAt"/>
+            stays null until the row is first modified. Without the fallback a freshly created
+            investigation would report <c>updatedAt: null</c> where Node reports a timestamp.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSoapResult">
+             <summary>
+             What <c>POST /api/visits/{id}/generate-soap</c> answers with. The endpoint has TWO bodies and
+             they are not variants of one shape: the template fallback (visits.js:925) omits five keys
+             rather than nulling them, so each path has its own record and the handler returns whichever
+             one it produced. Both are HTTP 200.
+            
+             <para>The polymorphism attributes carry no <c>$type</c> discriminator — they exist only so the
+             concrete record's properties are written when the value is handed to MVC as this base type.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse">
+            <summary>
+            The AI path, 11 keys in this order (visits.js:894-909).
+            </summary>
+            <param name="Message">
+            Differs by the request's <c>enhance</c> flag: "SOAP note generated with GPT-4o (enhanced)…"
+            versus "SOAP note generated by AI…". The "GPT-4o" is hard-coded and does not track which
+            provider actually answered.
+            </param>
+            <param name="AiProvider">From the FIRST chat call only; the specialty-extraction call's provider is discarded.</param>
+            <param name="AiUsage">
+            <c>null</c> whenever the usage limiter produced nothing — it fails open. See
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse"/> for the unlimited-tier shape.
+            </param>
+            <param name="SpecialtyData">
+            <c>mergedSpecialtyData || null</c>. Non-null ONLY when the second AI call parsed JSON and
+            added at least one field, so it is null on a normal run even when the visit HAS stored
+            specialty data. It is not an echo of the column.
+            </param>
+            <param name="SpecialtyKey">The detected template, populated independently of <paramref name="SpecialtyData"/>.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Boolean,Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse,System.Text.Json.Nodes.JsonNode,System.String)">
+            <summary>
+            The AI path, 11 keys in this order (visits.js:894-909).
+            </summary>
+            <param name="Message">
+            Differs by the request's <c>enhance</c> flag: "SOAP note generated with GPT-4o (enhanced)…"
+            versus "SOAP note generated by AI…". The "GPT-4o" is hard-coded and does not track which
+            provider actually answered.
+            </param>
+            <param name="AiProvider">From the FIRST chat call only; the specialty-extraction call's provider is discarded.</param>
+            <param name="AiUsage">
+            <c>null</c> whenever the usage limiter produced nothing — it fails open. See
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse"/> for the unlimited-tier shape.
+            </param>
+            <param name="SpecialtyData">
+            <c>mergedSpecialtyData || null</c>. Non-null ONLY when the second AI call parsed JSON and
+            added at least one field, so it is null on a normal run even when the visit HAS stored
+            specialty data. It is not an echo of the column.
+            </param>
+            <param name="SpecialtyKey">The detected template, populated independently of <paramref name="SpecialtyData"/>.</param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse.Message">
+            <summary>
+            Differs by the request's <c>enhance</c> flag: "SOAP note generated with GPT-4o (enhanced)…"
+            versus "SOAP note generated by AI…". The "GPT-4o" is hard-coded and does not track which
+            provider actually answered.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse.AiProvider">
+            <summary>From the FIRST chat call only; the specialty-extraction call's provider is discarded.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse.AiUsage">
+            <summary>
+            <c>null</c> whenever the usage limiter produced nothing — it fails open. See
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse"/> for the unlimited-tier shape.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse.SpecialtyData">
+            <summary>
+            <c>mergedSpecialtyData || null</c>. Non-null ONLY when the second AI call parsed JSON and
+            added at least one field, so it is null on a normal run even when the visit HAS stored
+            specialty data. It is not an echo of the column.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiGenerateSoapResponse.SpecialtyKey">
+            <summary>The detected template, populated independently of <paramref name="SpecialtyData"/>.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSoapTemplateResponse">
+            <summary>
+            The AI-failure path, 200 with only 6 keys — <c>aiModel</c>, <c>enhanced</c>, <c>aiUsage</c>,
+            <c>specialtyData</c> and <c>specialtyKey</c> are ABSENT, not null (visits.js:925-932).
+            <c>aiProvider</c> is the literal "template".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSoapTemplateResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            The AI-failure path, 200 with only 6 keys — <c>aiModel</c>, <c>enhanced</c>, <c>aiUsage</c>,
+            <c>specialtyData</c> and <c>specialtyKey</c> are ABSENT, not null (visits.js:925-932).
+            <c>aiProvider</c> is the literal "template".
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse">
+             <summary>
+             The monthly AI quota block the SOAP response carries.
+            
+             <para><see cref="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse.Limit"/> and <see cref="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse.Remaining"/> are nullable because the CLINIC tier is
+             unlimited: the Node limiter stores <c>Infinity</c> and <c>JSON.stringify</c> turns it into
+             <c>null</c>, so a CLINIC physician receives
+             <c>{"used":0,"limit":null,"remaining":null,"tier":"CLINIC"}</c> — an object with null numeric
+             members, not a null object. A sentinel number or the string "unlimited" would break the
+             client's arithmetic.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse.#ctor(System.Int32,System.Nullable{System.Int32},System.Nullable{System.Int32},System.String)">
+             <summary>
+             The monthly AI quota block the SOAP response carries.
+            
+             <para><see cref="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse.Limit"/> and <see cref="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiUsageResponse.Remaining"/> are nullable because the CLINIC tier is
+             unlimited: the Node limiter stores <c>Infinity</c> and <c>JSON.stringify</c> turns it into
+             <c>null</c>, so a CLINIC physician receives
+             <c>{"used":0,"limit":null,"remaining":null,"tier":"CLINIC"}</c> — an object with null numeric
+             members, not a null object. A sentinel number or the string "unlimited" would break the
+             client's arithmetic.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSuggestCodesResponse">
+            <summary>
+            <c>POST /api/visits/{id}/suggest-codes</c>. Exactly three keys, in this order. Nothing is
+            persisted — the client stages accepted codes and PUTs them back separately.
+            </summary>
+            <param name="SuggestedCodes">
+            Always an array, never null: it is <c>[]</c> when the model's text did not parse, when every
+            suggestion was filtered out, and when the model genuinely found nothing. The client cannot
+            tell those apart, which is the Node behaviour.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSuggestCodesResponse.#ctor(System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSuggestedCodeResponse},System.String,System.String)">
+            <summary>
+            <c>POST /api/visits/{id}/suggest-codes</c>. Exactly three keys, in this order. Nothing is
+            persisted — the client stages accepted codes and PUTs them back separately.
+            </summary>
+            <param name="SuggestedCodes">
+            Always an array, never null: it is <c>[]</c> when the model's text did not parse, when every
+            suggestion was filtered out, and when the model genuinely found nothing. The client cannot
+            tell those apart, which is the Node behaviour.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSuggestCodesResponse.SuggestedCodes">
+            <summary>
+            Always an array, never null: it is <c>[]</c> when the model's text did not parse, when every
+            suggestion was filtered out, and when the model genuinely found nothing. The client cannot
+            tell those apart, which is the Node behaviour.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSuggestedCodeResponse">
+            <summary>
+            One suggestion, already sanitised by the handler: <paramref name="Code"/> upper-cased and cut
+            to 10 characters, <paramref name="Description"/> cut to 200, <paramref name="Confidence"/>
+            clamped to [0,1] and defaulted to 0.5 when the model sent a non-number. Any other key the
+            model emitted is dropped.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiSuggestedCodeResponse.#ctor(System.String,System.String,System.Double)">
+            <summary>
+            One suggestion, already sanitised by the handler: <paramref name="Code"/> upper-cased and cut
+            to 10 characters, <paramref name="Description"/> cut to 200, <paramref name="Confidence"/>
+            clamped to [0,1] and defaulted to 0.5 when the model sent a non-number. Any other key the
+            model emitted is dropped.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiTranscribeResponse">
+            <summary>
+            <c>POST /api/visits/{id}/transcribe</c>. Exactly five keys, in this order. The gateway's
+            <c>model</c> ("whisper-1") and <c>costUsd</c> are deliberately not returned, and — unlike
+            generate-soap — there is no <c>aiUsage</c> key even though the limiter ran.
+            </summary>
+            <param name="Transcript">This recording only.</param>
+            <param name="Duration">Whisper's float SECONDS, 0 when absent. Not milliseconds, not an int.</param>
+            <param name="Language">
+            Whisper's own value, which is a full lowercase language NAME ("english"), not the ISO code
+            ("en") the client sent. Do not normalise it — the client renders it verbatim.
+            </param>
+            <param name="FullTranscript">The whole accumulated <c>visit.rawTranscript</c> after the append.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiTranscribeResponse.#ctor(System.String,System.Double,System.String,System.String,System.String)">
+            <summary>
+            <c>POST /api/visits/{id}/transcribe</c>. Exactly five keys, in this order. The gateway's
+            <c>model</c> ("whisper-1") and <c>costUsd</c> are deliberately not returned, and — unlike
+            generate-soap — there is no <c>aiUsage</c> key even though the limiter ran.
+            </summary>
+            <param name="Transcript">This recording only.</param>
+            <param name="Duration">Whisper's float SECONDS, 0 when absent. Not milliseconds, not an int.</param>
+            <param name="Language">
+            Whisper's own value, which is a full lowercase language NAME ("english"), not the ISO code
+            ("en") the client sent. Do not normalise it — the client renders it verbatim.
+            </param>
+            <param name="FullTranscript">The whole accumulated <c>visit.rawTranscript</c> after the append.</param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiTranscribeResponse.Transcript">
+            <summary>This recording only.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiTranscribeResponse.Duration">
+            <summary>Whisper's float SECONDS, 0 when absent. Not milliseconds, not an int.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiTranscribeResponse.Language">
+            <summary>
+            Whisper's own value, which is a full lowercase language NAME ("english"), not the ISO code
+            ("en") the client sent. Do not normalise it — the client renders it verbatim.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitAiTranscribeResponse.FullTranscript">
+            <summary>The whole accumulated <c>visit.rawTranscript</c> after the append.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinic">
+            <summary>The list route's clinic projection — <c>{ id, name, specialty }</c>, no phone.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinic.#ctor(System.String,System.String,System.String)">
+            <summary>The list route's clinic projection — <c>{ id, name, specialty }</c>, no phone.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListPhysician">
+            <summary>The list route's physician projection — no licenceNumber, and the user carries only a name.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListPhysician.#ctor(System.String,System.String,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListPhysicianUser)">
+            <summary>The list route's physician projection — no licenceNumber, and the user carries only a name.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadCounts">
+            <summary>
+            The body of the literal <c>_count</c> key. Both figures ignore soft deletes, because the
+            Prisma <c>_count</c> applies no <c>where</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadCounts.#ctor(System.Int32,System.Int32)">
+            <summary>
+            The body of the literal <c>_count</c> key. Both figures ignore soft deletes, because the
+            Prisma <c>_count</c> applies no <c>where</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListChartPatientUser">
+            <summary>
+            <c>patientUser</c> for a visit backed by a clinic-owned chart: exactly two keys, fabricated
+            from the ClinicPatient row (visits.js:157). There is NO id and NO email — the client cannot
+            navigate to an account from these rows, and normalising the shape would change the bytes.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListChartPatientUser.#ctor(System.String,System.String)">
+            <summary>
+            <c>patientUser</c> for a visit backed by a clinic-owned chart: exactly two keys, fabricated
+            from the ClinicPatient row (visits.js:157). There is NO id and NO email — the client cannot
+            navigate to an account from these rows, and normalising the shape would change the bytes.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListAccountPatientUser">
+            <summary>
+            <c>patientUser</c> for a visit backed by a real account (visits.js:147-148): three keys, with
+            an id and an email but NO phone. The mirror-image key set of
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListChartPatientUser"/>, and different again from
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientUser"/> on GET /api/visits/{id}.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListAccountPatientUser.#ctor(System.String,System.String,System.String)">
+            <summary>
+            <c>patientUser</c> for a visit backed by a real account (visits.js:147-148): three keys, with
+            an id and an email but NO phone. The mirror-image key set of
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListChartPatientUser"/>, and different again from
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientUser"/> on GET /api/visits/{id}.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem">
+            <summary>
+            One row of the PHYSICIAN branch of <c>GET /api/visits</c>: every Visit scalar in schema order,
+            then the four relations, then <c>_count</c>, then <c>patientUser</c> appended by the spread.
+            </summary>
+            <param name="Diagnosis">A real <c>String[]</c> column — never null, <c>[]</c> when empty.</param>
+            <param name="DeletedAt">
+            Always null on this route (the list is the one Node query that applies the soft-delete
+            filter), but the KEY IS PRESENT.
+            </param>
+            <param name="PatientUser">
+            Typed <c>object</c> because the two variants above have incompatible key sets and
+            System.Text.Json resolves the runtime type only for a declared type of <c>object</c>.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinic,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListPhysician,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListSubprofile,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinicPatient,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadCounts,System.Object)">
+            <summary>
+            One row of the PHYSICIAN branch of <c>GET /api/visits</c>: every Visit scalar in schema order,
+            then the four relations, then <c>_count</c>, then <c>patientUser</c> appended by the spread.
+            </summary>
+            <param name="Diagnosis">A real <c>String[]</c> column — never null, <c>[]</c> when empty.</param>
+            <param name="DeletedAt">
+            Always null on this route (the list is the one Node query that applies the soft-delete
+            filter), but the KEY IS PRESENT.
+            </param>
+            <param name="PatientUser">
+            Typed <c>object</c> because the two variants above have incompatible key sets and
+            System.Text.Json resolves the runtime type only for a declared type of <c>object</c>.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem.Diagnosis">
+            <summary>A real <c>String[]</c> column — never null, <c>[]</c> when empty.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem.DeletedAt">
+            <summary>
+            Always null on this route (the list is the one Node query that applies the soft-delete
+            filter), but the KEY IS PRESENT.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem.PatientUser">
+            <summary>
+            Typed <c>object</c> because the two variants above have incompatible key sets and
+            System.Text.Json resolves the runtime type only for a declared type of <c>object</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPatientListItem">
+             <summary>
+             One row of the NON-physician branch of <c>GET /api/visits</c> — PATIENT, RECEPTIONIST and
+             STAFF all land here.
+            
+             Seven keys are ABSENT rather than null (<c>subjective</c>, <c>objective</c>,
+             <c>assessment</c>, <c>plan</c>, <c>rawNotes</c>, <c>rawTranscript</c>, <c>audioUrl</c>):
+             visits.js:139 removes them by rest-destructuring, and a client testing
+             <c>'subjective' in visit</c> can tell the difference. There is no <c>patientUser</c> key
+             either — that enrichment is physician-only (visits.js:146-161). Hence a separate record
+             rather than conditional serialization.
+            
+             <c>sharedSections</c> is NOT honoured here: the SOAP note is stripped wholesale even when the
+             physician shared some of it. Only <c>GET /api/visits/{id}</c> reads sharedSections.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPatientListItem.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinic,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListPhysician,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListSubprofile,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinicPatient,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadCounts)">
+             <summary>
+             One row of the NON-physician branch of <c>GET /api/visits</c> — PATIENT, RECEPTIONIST and
+             STAFF all land here.
+            
+             Seven keys are ABSENT rather than null (<c>subjective</c>, <c>objective</c>,
+             <c>assessment</c>, <c>plan</c>, <c>rawNotes</c>, <c>rawTranscript</c>, <c>audioUrl</c>):
+             visits.js:139 removes them by rest-destructuring, and a client testing
+             <c>'subjective' in visit</c> can tell the difference. There is no <c>patientUser</c> key
+             either — that enrichment is physician-only (visits.js:146-161). Hence a separate record
+             rather than conditional serialization.
+            
+             <c>sharedSections</c> is NOT honoured here: the SOAP note is stripped wholesale even when the
+             physician shared some of it. Only <c>GET /api/visits/{id}</c> reads sharedSections.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListResponse">
+            <summary>
+            The <c>{ data, pagination }</c> envelope of <c>GET /api/visits</c>.
+            </summary>
+            <param name="Data">
+            Holds <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem"/> or <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPatientListItem"/> — one
+            or the other for the whole page, never a mix. The element type is <c>object</c> on purpose:
+            System.Text.Json serializes a value by its DECLARED type unless that type is <c>object</c>, so
+            a shared interface or base record here would silently emit empty rows.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListResponse.#ctor(System.Collections.Generic.IReadOnlyList{System.Object},Tebrazi.SharedKernel.Pagination.PaginationMeta)">
+            <summary>
+            The <c>{ data, pagination }</c> envelope of <c>GET /api/visits</c>.
+            </summary>
+            <param name="Data">
+            Holds <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem"/> or <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPatientListItem"/> — one
+            or the other for the whole page, never a mix. The element type is <c>object</c> on purpose:
+            System.Text.Json serializes a value by its DECLARED type unless that type is <c>object</c>, so
+            a shared interface or base record here would silently emit empty rows.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListResponse.Data">
+            <summary>
+            Holds <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPhysicianListItem"/> or <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPatientListItem"/> — one
+            or the other for the whole page, never a mix. The element type is <c>object</c> on purpose:
+            System.Text.Json serializes a value by its DECLARED type unless that type is <c>object</c>, so
+            a shared interface or base record here would silently emit empty rows.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailClinic">
+            <summary>Adds <c>phone</c> to the list route's clinic projection (visits.js:281).</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailClinic.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>Adds <c>phone</c> to the list route's clinic projection (visits.js:281).</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientUser">
+            <summary>
+            <c>patientUser</c> on the detail route. Unlike the list route this ONE shape covers both
+            branches — a chart-backed visit and an account-backed one both yield
+            <c>{ displayName, email, phone }</c> (visits.js:334 and :337) — and neither carries an
+            <c>id</c>, which the list route's account variant does. Null when the row it is built from
+            has gone.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientUser.#ctor(System.String,System.String,System.String)">
+            <summary>
+            <c>patientUser</c> on the detail route. Unlike the list route this ONE shape covers both
+            branches — a chart-backed visit and an account-backed one both yield
+            <c>{ displayName, email, phone }</c> (visits.js:334 and :337) — and neither carries an
+            <c>id</c>, which the list route's account variant does. Null when the row it is built from
+            has gone.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPrescription">
+            <summary>
+            A whole prescription row. The include is a bare <c>prescriptions: true</c> with no
+            <c>where</c>, so SOFT-DELETED prescriptions appear here with <c>deletedAt</c> set.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPrescription.#ctor(System.String,System.String,System.String,System.String,System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.String,System.Nullable{System.DateTime},System.String,System.String,System.DateTime,System.DateTime,System.Nullable{System.DateTime})">
+            <summary>
+            A whole prescription row. The include is a bare <c>prescriptions: true</c> with no
+            <c>where</c>, so SOFT-DELETED prescriptions appear here with <c>deletedAt</c> set.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailInvestigation">
+            <summary>
+            A whole investigation row, in Prisma schema order. There is no <c>createdAt</c> on this model
+            — <c>requestedAt</c> is the clinical timestamp the client reads.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailInvestigation.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.DateTime,System.Nullable{System.DateTime},System.DateTime)">
+            <summary>
+            A whole investigation row, in Prisma schema order. There is no <c>createdAt</c> on this model
+            — <c>requestedAt</c> is the clinical timestamp the client reads.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPhysicianResponse">
+            <summary>
+            <c>GET /api/visits/{id}</c> as the OWNING PHYSICIAN sees it: every scalar including the raw
+            clinical input, <c>sharedSections</c> passed through verbatim, and <c>isPhysician: true</c>.
+            </summary>
+            <param name="DeletedAt">
+            Can be non-null here. This route is a bare <c>findUnique</c> with no soft-delete filter and no
+            status filter, so archived and soft-deleted visits are fully readable by id.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPhysicianResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailClinic,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPhysician,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailSubprofile,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPrescription},System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailInvestigation},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientUser,System.Boolean)">
+            <summary>
+            <c>GET /api/visits/{id}</c> as the OWNING PHYSICIAN sees it: every scalar including the raw
+            clinical input, <c>sharedSections</c> passed through verbatim, and <c>isPhysician: true</c>.
+            </summary>
+            <param name="DeletedAt">
+            Can be non-null here. This route is a bare <c>findUnique</c> with no soft-delete filter and no
+            status filter, so archived and soft-deleted visits are fully readable by id.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPhysicianResponse.DeletedAt">
+            <summary>
+            Can be non-null here. This route is a bare <c>findUnique</c> with no soft-delete filter and no
+            status filter, so archived and soft-deleted visits are fully readable by id.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientResponse">
+             <summary>
+             <c>GET /api/visits/{id}</c> as the PATIENT sees it (visits.js:341-364).
+            
+             Three keys are ABSENT: <c>rawNotes</c>, <c>rawTranscript</c>, <c>audioUrl</c>. The four SOAP
+             keys are PRESENT but nulled when <c>sharedSections</c> is an array that omits them — absent
+             and null are different things to the client, which is why this record keeps them and the list
+             record does not.
+            
+             <c>sharedSections</c> is the NORMALISED value: a stored value that is not a JSON array is
+             reported as null, whereas the physician branch returns whatever is stored. Its position is
+             unchanged — JS reassignment keeps a key where it already was, so it is not moved to the tail.
+            
+             Prescriptions and investigations are returned IN FULL: sharedSections gates the four SOAP text
+             fields and nothing else.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailClinic,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPhysician,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailSubprofile,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPrescription},System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailInvestigation},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadDetailPatientUser,System.Boolean)">
+             <summary>
+             <c>GET /api/visits/{id}</c> as the PATIENT sees it (visits.js:341-364).
+            
+             Three keys are ABSENT: <c>rawNotes</c>, <c>rawTranscript</c>, <c>audioUrl</c>. The four SOAP
+             keys are PRESENT but nulled when <c>sharedSections</c> is an array that omits them — absent
+             and null are different things to the client, which is why this record keeps them and the list
+             record does not.
+            
+             <c>sharedSections</c> is the NORMALISED value: a stored value that is not a JSON array is
+             reported as null, whereas the physician branch returns whatever is stored. Its position is
+             unchanged — JS reassignment keeps a key where it already was, so it is not moved to the tail.
+            
+             Prescriptions and investigations are returned IN FULL: sharedSections gates the four SOAP text
+             fields and nothing else.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadInboxPhysician">
+            <summary>
+            The inbox physician projection. It carries <c>userId</c>, which the list projection does not,
+            because the one caller — client/src/pages/ConnectionsPage.jsx:216 — keys its
+            last-visit-per-doctor map on <c>v.physicianUserId || v.physician?.userId</c> and can resolve
+            nothing without it.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadInboxPhysician.#ctor(System.String,System.String,System.String,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadInboxPhysicianUser)">
+            <summary>
+            The inbox physician projection. It carries <c>userId</c>, which the list projection does not,
+            because the one caller — client/src/pages/ConnectionsPage.jsx:216 — keys its
+            last-visit-per-doctor map on <c>v.physicianUserId || v.physician?.userId</c> and can resolve
+            nothing without it.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadInboxItem">
+            <summary>
+            One row of the patient's visit inbox. The patient key set — the same seven raw/SOAP keys are
+            absent as on the non-physician branch of <c>GET /api/visits</c>, and there is no
+            <c>patientUser</c> (the reader IS the patient).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadInboxItem.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinic,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadInboxPhysician,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListSubprofile,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListClinicPatient,Tebrazi.Visits.Application.ApiModels.Responses.VisitReadCounts)">
+            <summary>
+            One row of the patient's visit inbox. The patient key set — the same seven raw/SOAP keys are
+            absent as on the non-physician branch of <c>GET /api/visits</c>, and there is no
+            <c>patientUser</c> (the reader IS the patient).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadFollowUpDueItem">
+            <summary>
+            One flattened follow-up row (visits.js:1286-1299). Eleven keys and nothing else — the Prisma
+            include pulls subprofile and clinicPatient only to derive two strings, then throws both
+            objects away.
+            </summary>
+            <param name="PatientName">
+            Derived, never null: the chart's name, else the account's display name, else the literal
+            "Patient".
+            </param>
+            <param name="SubprofileName">
+            The KEY VANISHES when there is no subprofile — <c>v.subprofile?.name</c> is <c>undefined</c>
+            and JSON.stringify drops it. The explicit condition is required here because the host sets
+            <c>DefaultIgnoreCondition = Never</c>.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadFollowUpDueItem.#ctor(System.String,System.String,System.String,System.String,System.String,System.DateTime,System.String,System.DateTime,System.Boolean,System.Boolean,System.String)">
+            <summary>
+            One flattened follow-up row (visits.js:1286-1299). Eleven keys and nothing else — the Prisma
+            include pulls subprofile and clinicPatient only to derive two strings, then throws both
+            objects away.
+            </summary>
+            <param name="PatientName">
+            Derived, never null: the chart's name, else the account's display name, else the literal
+            "Patient".
+            </param>
+            <param name="SubprofileName">
+            The KEY VANISHES when there is no subprofile — <c>v.subprofile?.name</c> is <c>undefined</c>
+            and JSON.stringify drops it. The explicit condition is required here because the host sets
+            <c>DefaultIgnoreCondition = Never</c>.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadFollowUpDueItem.PatientName">
+            <summary>
+            Derived, never null: the chart's name, else the account's display name, else the literal
+            "Patient".
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadFollowUpDueItem.SubprofileName">
+            <summary>
+            The KEY VANISHES when there is no subprofile — <c>v.subprofile?.name</c> is <c>undefined</c>
+            and JSON.stringify drops it. The explicit condition is required here because the host sets
+            <c>DefaultIgnoreCondition = Never</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadMapper">
+            <summary>
+            Projects entities and port summaries onto the read responses. Every method takes its related
+            data already resolved: the handlers batch those lookups per page, and nothing in here may
+            issue a query.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadMapper.ParseJson(System.String)">
+            <summary>
+            Opaque JSON columns must reach the client as JSON VALUES, not as quoted strings. Invalid
+            stored JSON degrades to null rather than failing the request, matching Prisma, which can
+            only ever have written a valid document into the column.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedResponse">
+             <summary>
+             <c>POST /api/visits</c> → 201. The created visit plus the three relations of the Prisma
+             <c>include</c> at visits.js:231-236.
+            
+             The relation projections here are NARROWER than every other visit endpoint's and must not be
+             swapped for the GET ones: <c>clinic</c> is <c>{ name }</c> alone (no id, no specialty, no
+             phone) and <c>subprofile</c> is <c>{ name, relation }</c> with NO id.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedClinicResponse,Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedSubprofileResponse,Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedClinicPatientResponse)">
+             <summary>
+             <c>POST /api/visits</c> → 201. The created visit plus the three relations of the Prisma
+             <c>include</c> at visits.js:231-236.
+            
+             The relation projections here are NARROWER than every other visit endpoint's and must not be
+             swapped for the GET ones: <c>clinic</c> is <c>{ name }</c> alone (no id, no specialty, no
+             phone) and <c>subprofile</c> is <c>{ name, relation }</c> with NO id.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedClinicResponse">
+            <summary>Only the clinic's name — <c>select: { name: true }</c>, visits.js:232.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedClinicResponse.#ctor(System.String)">
+            <summary>Only the clinic's name — <c>select: { name: true }</c>, visits.js:232.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedSubprofileResponse">
+            <summary>Name and relation only. No <c>id</c>, unlike the GET endpoints' subprofile object.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCreatedSubprofileResponse.#ctor(System.String,System.String)">
+            <summary>Name and relation only. No <c>id</c>, unlike the GET endpoints' subprofile object.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteVisitResponse">
+            <summary>
+            <c>PUT /api/visits/{id}</c> → 200. The raw visit row: every scalar, no relations, no
+            <c>message</c>. Both branches of the handler (the completed-visit follow-up-only path and the
+            ordinary documentation patch) answer with this same shape.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteVisitResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime})">
+            <summary>
+            <c>PUT /api/visits/{id}</c> → 200. The raw visit row: every scalar, no relations, no
+            <c>message</c>. Both branches of the handler (the completed-visit follow-up-only path and the
+            ordinary documentation patch) answer with this same shape.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCompletedResponse">
+             <summary>
+             <c>PUT /api/visits/{id}/complete</c> → 200. The same scalars as
+             <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteVisitResponse"/> with <c>message</c> appended LAST — visits.js:598 spreads
+             the updated row and then writes the literal, so the key lands at the end and the client's
+             stored copy of the visit picks up a stray <c>message</c> property.
+            
+             Declared as its own record rather than derived from the shared one, because inheritance would
+             not pin the trailing position of <c>message</c>.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteCompletedResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.String,System.Text.Json.Nodes.JsonNode,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.DateTime,System.Text.Json.Nodes.JsonNode,System.Nullable{System.DateTime},System.DateTime,System.DateTime,System.Nullable{System.DateTime},System.String)">
+             <summary>
+             <c>PUT /api/visits/{id}/complete</c> → 200. The same scalars as
+             <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteVisitResponse"/> with <c>message</c> appended LAST — visits.js:598 spreads
+             the updated row and then writes the literal, so the key lands at the end and the client's
+             stored copy of the visit picks up a stray <c>message</c> property.
+            
+             Declared as its own record rather than derived from the shared one, because inheritance would
+             not pin the trailing position of <c>message</c>.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWritePatientNoteResponse">
+            <summary>
+            <c>PATCH /api/visits/{id}/patient-note</c> → 200. The Prisma <c>select</c> at visits.js:1400
+            exposes exactly these three keys. The request field is <c>note</c>; the response key is
+            <c>patientFeedback</c> — the two endpoints that write this column disagree on the name.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWritePatientNoteResponse.#ctor(System.String,System.String,System.Nullable{System.DateTime})">
+            <summary>
+            <c>PATCH /api/visits/{id}/patient-note</c> → 200. The Prisma <c>select</c> at visits.js:1400
+            exposes exactly these three keys. The request field is <c>note</c>; the response key is
+            <c>patientFeedback</c> — the two endpoints that write this column disagree on the name.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWritePatientFeedbackResponse">
+            <summary>
+            <c>PUT /api/visits/{id}/patient-feedback</c> → 200. A hand-built literal of exactly two keys
+            (visits.js:658) — note there is NO <c>id</c> here, unlike the PATCH sibling that writes the
+            same two columns. Neither value can be null on a 200: the handler rejects empty text and always
+            stamps the timestamp.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWritePatientFeedbackResponse.#ctor(System.String,System.DateTime)">
+            <summary>
+            <c>PUT /api/visits/{id}/patient-feedback</c> → 200. A hand-built literal of exactly two keys
+            (visits.js:658) — note there is NO <c>id</c> here, unlike the PATCH sibling that writes the
+            same two columns. Neither value can be null on a 200: the handler rejects empty text and always
+            stamps the timestamp.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteMapper">
+            <summary>Maps the <see cref="T:Tebrazi.Visits.Domain.Entities.Visit"/> aggregate onto the write endpoints' response shapes.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.ApiModels.Responses.VisitWriteMapper.ParseJson(System.String)">
+            <summary>
+            The opaque JSON columns are stored as text and must serialize as JSON VALUES. Returning the
+            raw <c>string?</c> would put a quoted, escaped document on the wire where the client expects
+            an array or an object.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.Services.SpecialtyTemplateDefinition">
+             <summary>
+             One specialty exam template — the structured fields the visit detail page renders between
+             Vitals and SOAP, whose values are stored in <c>visits.specialty_data</c>.
+            
+             Member order is part of the contract: <c>JSON.stringify</c> emits JS insertion order and the
+             client caches the body, so these are declared exactly as
+             <c>server/src/config/specialtyTemplates.js</c> writes them.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplateDefinition.#ctor(System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.Services.SpecialtyTemplateSection})">
+             <summary>
+             One specialty exam template — the structured fields the visit detail page renders between
+             Vitals and SOAP, whose values are stored in <c>visits.specialty_data</c>.
+            
+             Member order is part of the contract: <c>JSON.stringify</c> emits JS insertion order and the
+             client caches the body, so these are declared exactly as
+             <c>server/src/config/specialtyTemplates.js</c> writes them.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.Services.SpecialtyTemplateSection">
+            <summary>
+            A group of fields. <c>paired</c> is present only on the six sections that set
+            <c>paired: true</c> — all five ophthalmology sections and ENT's "Ear" — and the other 28 omit
+            the key entirely. It is never written as <c>false</c>, so a plain <c>bool</c> would emit
+            <c>"paired":false</c> on those 28 and change the payload.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplateSection.#ctor(System.String,System.Nullable{System.Boolean},System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.Services.SpecialtyTemplateField})">
+            <summary>
+            A group of fields. <c>paired</c> is present only on the six sections that set
+            <c>paired: true</c> — all five ophthalmology sections and ENT's "Ear" — and the other 28 omit
+            the key entirely. It is never written as <c>false</c>, so a plain <c>bool</c> would emit
+            <c>"paired":false</c> on those 28 and change the payload.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.Services.SpecialtyTemplateField">
+             <summary>
+             One input. Of the 117 fields, 93 carry <c>placeholder</c>, 11 carry <c>unit</c>, 23 carry
+             <c>options</c>, and <c>obgyn.lmp</c> carries none of the three: the JS literal simply omits the
+             keys it does not set, so they are annotated to disappear rather than serialize as null — the
+             host's global policy is <c>DefaultIgnoreCondition = Never</c>.
+            
+             This one declaration order reproduces all four of the config's key sets, because no field ever
+             carries both <c>unit</c> and <c>options</c> and no select carries a <c>placeholder</c>.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplateField.#ctor(System.String,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String)">
+             <summary>
+             One input. Of the 117 fields, 93 carry <c>placeholder</c>, 11 carry <c>unit</c>, 23 carry
+             <c>options</c>, and <c>obgyn.lmp</c> carries none of the three: the JS literal simply omits the
+             keys it does not set, so they are annotated to disappear rather than serialize as null — the
+             host's global policy is <c>DefaultIgnoreCondition = Never</c>.
+            
+             This one declaration order reproduces all four of the config's key sets, because no field ever
+             carries both <c>unit</c> and <c>options</c> and no select carries a <c>placeholder</c>.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.Services.SpecialtyTemplateSummary">
+            <summary>
+            The picker-dropdown projection <c>{ key, label, icon }</c> — the same templates with
+            <c>sections</c> dropped, which is what <c>allTemplates</c> carries.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplateSummary.#ctor(System.String,System.String,System.String)">
+            <summary>
+            The picker-dropdown projection <c>{ key, label, icon }</c> — the same templates with
+            <c>sections</c> dropped, which is what <c>allTemplates</c> carries.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.Services.SpecialtyTemplates">
+             <summary>
+             The port of <c>server/src/config/specialtyTemplates.js</c>: 11 exam templates, the 45-entry
+             alias table that maps a physician's free-text specialty onto one of them, and the two prompt
+             formatters the SOAP generator injects into its AI calls.
+            
+             Nothing here is read from the database — it is a frozen constant in both backends — so this
+             class serves <c>GET /api/visits/specialty-template</c>, its by-key sibling, and
+             <c>POST /api/visits/{id}/generate-soap</c> alike.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.Services.SpecialtyTemplates.Ordered">
+            <summary>
+            The 11 templates in the JS object's own insertion order. That order is observable: it is
+            the order of <c>allTemplates</c>, hence of the picker dropdown, and it also decides which
+            template wins generate-soap's field-key sniffing. Never serve it out of a dictionary.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.Services.SpecialtyTemplates.Summaries">
+            <summary>The <c>allTemplates</c> array: every template minus its sections, same order.</summary>
+        </member>
+        <member name="F:Tebrazi.Visits.Application.Services.SpecialtyTemplates.Aliases">
+            <summary>
+            specialtyTemplates.js L399-456, verbatim — 45 entries, all keys already lowercase. Ordinal
+            because the lookup key is lowercased first; an ignore-case comparer would change which
+            inputs match. The Node module exports this map but nothing else reads it.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.TryGetTemplate(System.String)">
+             <summary>
+             The template registered under <paramref name="key"/>, or null when there is none.
+            
+             Exact match only: <c>SPECIALTY_TEMPLATES[req.params.key]</c> neither lowercases, trims nor
+             alias-resolves, so only the 11 literal keys resolve — <c>eye</c> is a valid specialty alias
+             and still not a valid key.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.GetTemplateForSpecialty(System.String)">
+             <summary>
+             Resolves a physician's free-text specialty to a template, or null when it matches nothing —
+             which is the designed outcome for 22 of the 35 seeded specialties (Urology, Nephrology,
+             General Surgery...), not an error. The caller then emits <c>"template": null</c> and the
+             physician picks from <c>allTemplates</c> by hand.
+            
+             Matching is an exact alias-table lookup after <c>toLowerCase().trim()</c>: no prefix,
+             substring or fuzzy matching. Adding any would start returning templates for those 22
+             ("Cardiac Surgery" contains "cardiac", "Neurosurgery" contains "neuro") and change what the
+             client renders.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.FormatSpecialtyDataForPrompt(System.Text.Json.Nodes.JsonNode,System.String)">
+             <summary>
+             Formats stored exam values as the plain-text block the SOAP prompt carries under
+             "Structured Specialty Exam Data:" (visits.js:787). Returns the empty string whenever there
+             is nothing to say, and the caller then omits the whole block.
+            
+             Lines are joined with a literal LF, never <c>Environment.NewLine</c>: on Windows the latter
+             would put CRLF into the prompt and the model's output drifts from the Node backend's.
+             </summary>
+             <param name="specialtyData">
+             The parsed <c>specialty_data</c> object. Anything that is not a JSON object formats as the
+             empty string, matching the JS <c>typeof !== 'object'</c> guard.
+             </param>
+             <param name="templateKey">Drives the iteration; an unknown key formats as empty.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.FormatSpecialtyDataForPrompt(System.String,System.String)">
+            <summary>
+            Overload for the raw <c>visits.specialty_data</c> column, which this backend stores as JSON
+            text where Prisma handed Node an already-parsed value. Unparseable text formats as the
+            empty string, which is also what the Node caller's try/catch produces (visits.js:751-755).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.GetFieldMapForPrompt(System.String)">
+            <summary>
+            The flat, JSON-shaped field map the extraction prompt lists under "Fields:"
+            (visits.js:818-835), telling the model which keys it may return. Sections do not appear.
+            Empty string for an unknown key; never empty for any of the 11 real ones.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.ToPromptText(System.Text.Json.Nodes.JsonNode)">
+            <summary>
+            JS string coercion of a stored value. Every value the client writes is a string — even the
+            number and date inputs bind <c>e.target.value</c> — but the column has no shape validation,
+            so the other kinds are coerced the way <c>`${value}`</c> would.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.Section(System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.Services.SpecialtyTemplateField})">
+            <summary>A section with no <c>paired</c> key at all — 28 of the 34.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.PairedSection(System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.Services.SpecialtyTemplateField})">
+            <summary>A section carrying <c>paired: true</c>, which the client lays out in two columns.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.Services.SpecialtyTemplates.Build">
+            <summary>
+            specialtyTemplates.js L12-393, field for field: 11 templates, 34 sections, 117 fields.
+            The helpers above encode which keys each field type carries, which is the part that has to
+            be right — a stray <c>placeholder</c> on a select or a materialised <c>paired: false</c>
+            changes the payload without failing any smoke test.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.InvestigationVisitAccess">
+             <summary>
+             The 404-then-403 gate the three investigation routes open with (visits.js:1139-1145,
+             1174-1180, 1216-1222): the visit must exist, and the caller must own it through a
+             PhysicianProfile.
+            
+             The 403 says "Not your visit" even when the real cause is that the caller has no physician
+             profile at all; the two are indistinguishable to the client and must stay that way.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.InvestigationCreateCommand">
+            <summary>
+            Creates an investigation attached to a visit. The controller must answer <b>201</b> here; the
+            sibling PUT and DELETE answer 200.
+            </summary>
+            <param name="SubprofileId">
+            Optional. When omitted or empty the new row INHERITS the parent visit's subprofile
+            (visits.js:1150). A supplied id is not validated against the visit or the patient.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.InvestigationCreateCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            Creates an investigation attached to a visit. The controller must answer <b>201</b> here; the
+            sibling PUT and DELETE answer 200.
+            </summary>
+            <param name="SubprofileId">
+            Optional. When omitted or empty the new row INHERITS the parent visit's subprofile
+            (visits.js:1150). A supplied id is not validated against the visit or the patient.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.InvestigationCreateCommand.SubprofileId">
+            <summary>
+            Optional. When omitted or empty the new row INHERITS the parent visit's subprofile
+            (visits.js:1150). A supplied id is not validated against the visit or the patient.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.InvestigationCreateHandler.Coalesce(System.String)">
+            <summary>JS <c>value || next</c>: an empty string is falsy and falls through.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.InvestigationUpdateCommand">
+            <summary>
+            Updates an investigation's status and/or result notes. Only those two fields are writable —
+            type, name, instructions and resultUrl in the body are ignored by the Node handler.
+            </summary>
+            <param name="Status">
+            Optional, and read with a TRUTHY check (visits.js:1183): null and "" are silently ignored and
+            the row keeps its status, answering 200 either way.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.InvestigationUpdateCommand.#ctor(System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            Updates an investigation's status and/or result notes. Only those two fields are writable —
+            type, name, instructions and resultUrl in the body are ignored by the Node handler.
+            </summary>
+            <param name="Status">
+            Optional, and read with a TRUTHY check (visits.js:1183): null and "" are silently ignored and
+            the row keeps its status, answering 200 either way.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.InvestigationUpdateCommand.Status">
+            <summary>
+            Optional, and read with a TRUTHY check (visits.js:1183): null and "" are silently ignored and
+            the row keeps its status, answering 200 either way.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.InvestigationUpdateHandler.ParseStatus(System.String)">
+            <summary>
+            Node hands the raw string to Prisma, which rejects an unknown member, and the route's
+            catch-all answers 500 <c>{"error":"Failed to update investigation"}</c>. Returning 400
+            here would change the text the client displays, so the bad-status case keeps the 500.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.InvestigationDeleteCommand">
+            <summary>
+            Hard-deletes an investigation scoped to its visit. Answers <c>{ success: true }</c> whether or
+            not anything was removed.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.InvestigationDeleteCommand.#ctor(System.String,System.String,System.String)">
+            <summary>
+            Hard-deletes an investigation scoped to its visit. Answers <c>{ success: true }</c> whether or
+            not anything was removed.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateForCallerQuery">
+            <summary>
+            The template matched to the caller's own <c>PhysicianProfile.specialty</c>, plus the picker's
+            summary list of all 11 templates.
+            </summary>
+            <param name="UserId">
+            The caller. The physician profile is resolved from it, and a caller who has none is answered,
+            not rejected.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateForCallerQuery.#ctor(System.String)">
+            <summary>
+            The template matched to the caller's own <c>PhysicianProfile.specialty</c>, plus the picker's
+            summary list of all 11 templates.
+            </summary>
+            <param name="UserId">
+            The caller. The physician profile is resolved from it, and a caller who has none is answered,
+            not rejected.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateForCallerQuery.UserId">
+            <summary>
+            The caller. The physician profile is resolved from it, and a caller who has none is answered,
+            not rejected.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.SpecialtyTemplatePickerResponse">
+             <summary>
+             The 200 body in one of TWO shapes. The key sets genuinely differ — visits.js:35 returns early
+             with no <c>specialty</c> key at all — so each shape is its own record rather than one record
+             with a conditionally omitted property.
+            
+             The derived types are declared on the base so serialization stays polymorphic even where the
+             declared type is this base; without them such a write would emit <c>{}</c>. Neither declares a
+             type discriminator, so no <c>$type</c> key reaches the client.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateWithProfileResponse">
+            <summary>
+            The three-key body a caller who owns a PhysicianProfile gets:
+            <c>template</c>, <c>specialty</c>, <c>allTemplates</c>, in that order.
+            </summary>
+            <param name="Template">
+            The full matched template, or JSON null when the specialty matches no alias. 22 of the 35
+            seeded specialties (Urology, Nephrology, General Surgery...) never match, and that is the
+            design: the physician then picks from <paramref name="AllTemplates"/> by hand.
+            </param>
+            <param name="Specialty">
+            The raw, un-normalised column value. It is a non-null String in the schema, so this key is
+            always present and always a string — possibly the empty one.
+            </param>
+            <param name="AllTemplates">All 11 summaries, whatever the physician's own specialty is.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateWithProfileResponse.#ctor(Tebrazi.Visits.Application.Services.SpecialtyTemplateDefinition,System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.Services.SpecialtyTemplateSummary})">
+            <summary>
+            The three-key body a caller who owns a PhysicianProfile gets:
+            <c>template</c>, <c>specialty</c>, <c>allTemplates</c>, in that order.
+            </summary>
+            <param name="Template">
+            The full matched template, or JSON null when the specialty matches no alias. 22 of the 35
+            seeded specialties (Urology, Nephrology, General Surgery...) never match, and that is the
+            design: the physician then picks from <paramref name="AllTemplates"/> by hand.
+            </param>
+            <param name="Specialty">
+            The raw, un-normalised column value. It is a non-null String in the schema, so this key is
+            always present and always a string — possibly the empty one.
+            </param>
+            <param name="AllTemplates">All 11 summaries, whatever the physician's own specialty is.</param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateWithProfileResponse.Template">
+            <summary>
+            The full matched template, or JSON null when the specialty matches no alias. 22 of the 35
+            seeded specialties (Urology, Nephrology, General Surgery...) never match, and that is the
+            design: the physician then picks from <paramref name="AllTemplates"/> by hand.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateWithProfileResponse.Specialty">
+            <summary>
+            The raw, un-normalised column value. It is a non-null String in the schema, so this key is
+            always present and always a string — possibly the empty one.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateWithProfileResponse.AllTemplates">
+            <summary>All 11 summaries, whatever the physician's own specialty is.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateNoProfileResponse">
+            <summary>
+            The two-key body for a caller with no PhysicianProfile — every patient. <c>specialty</c> is
+            ABSENT rather than null, and <c>allTemplates</c> is EMPTY even though the 11 templates exist
+            and cost nothing to serve. The client's picker silently falls back to its own hard-coded copy
+            of the list (VisitTemplatePicker.jsx), which is why the emptiness has gone unnoticed.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateNoProfileResponse.#ctor(Tebrazi.Visits.Application.Services.SpecialtyTemplateDefinition,System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Application.Services.SpecialtyTemplateSummary})">
+            <summary>
+            The two-key body for a caller with no PhysicianProfile — every patient. <c>specialty</c> is
+            ABSENT rather than null, and <c>allTemplates</c> is EMPTY even though the 11 templates exist
+            and cost nothing to serve. The client's picker silently falls back to its own hard-coded copy
+            of the list (VisitTemplatePicker.jsx), which is why the emptiness has gone unnoticed.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateByKeyQuery">
+            <summary>One template by its literal key, for the picker and for restoring a saved one.</summary>
+            <param name="Key">One of the 11 template keys, exactly as declared.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateByKeyQuery.#ctor(System.String)">
+            <summary>One template by its literal key, for the picker and for restoring a saved one.</summary>
+            <param name="Key">One of the 11 template keys, exactly as declared.</param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateByKeyQuery.Key">
+            <summary>One of the 11 template keys, exactly as declared.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateByKeyResponse">
+            <summary>
+            The single-key envelope <c>{ "template": { ... } }</c>. It carries neither <c>specialty</c>
+            nor <c>allTemplates</c>, unlike its sibling route.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.SpecialtyTemplateByKeyResponse.#ctor(Tebrazi.Visits.Application.Services.SpecialtyTemplateDefinition)">
+            <summary>
+            The single-key envelope <c>{ "template": { ... } }</c>. It carries neither <c>specialty</c>
+            nor <c>allTemplates</c>, unlike its sibling route.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiJsValues">
+            <summary>
+            JavaScript value semantics these handlers depend on. The Node code coerces model output with
+            bare <c>String(value)</c> and gates on truthiness, and both are observable in what gets
+            persisted and returned — so they are reproduced rather than approximated.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiJsValues.IsTruthy(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>JS truthiness of a raw request-body value: only false, 0, "" and null/absent are falsy.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiJsValues.IsTruthy(System.Text.Json.Nodes.JsonNode)">
+            <inheritdoc cref="M:Tebrazi.Visits.Application.UseCases.VisitAiJsValues.IsTruthy(System.Nullable{System.Text.Json.JsonElement})"/>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiJsValues.Stringify(System.Text.Json.Nodes.JsonNode)">
+            <summary>
+            <c>String(value)</c>. Numbers use invariant formatting, booleans are lowercase, an array
+            becomes its comma-joined elements and any other object becomes the literal
+            "[object Object]" — which is what Node persists into <c>specialtyData</c> if the model
+            nests something.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiJsValues.AsString(System.Text.Json.Nodes.JsonNode)">
+            <summary>The node's string value, or null when it is not a JSON string.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiJsValues.ParseObject(System.String)">
+            <summary>Parses an opaque JSON column, yielding null for anything that is not an object.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapCommand">
+            <summary>
+            Turns the visit's raw notes into a SOAP note.
+            </summary>
+            <param name="Enhance">
+            The body's <c>enhance</c> value, RAW. Node applies <c>!!enhance</c>, so <c>"yes"</c> and
+            <c>1</c> both mean true; binding it as a <c>bool</c> would reject those with a 400 the Node
+            route never sends. The controller should hand the value straight through.
+            </param>
+            <param name="SpecialtyKey">
+            The client's template choice. Honoured only when it names a real specialty template; it is
+            the highest-priority tier of the four-tier detection chain.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapCommand.#ctor(System.String,System.String,System.Nullable{System.Text.Json.JsonElement},System.String)">
+            <summary>
+            Turns the visit's raw notes into a SOAP note.
+            </summary>
+            <param name="Enhance">
+            The body's <c>enhance</c> value, RAW. Node applies <c>!!enhance</c>, so <c>"yes"</c> and
+            <c>1</c> both mean true; binding it as a <c>bool</c> would reject those with a 400 the Node
+            route never sends. The controller should hand the value straight through.
+            </param>
+            <param name="SpecialtyKey">
+            The client's template choice. Honoured only when it names a real specialty template; it is
+            the highest-priority tier of the four-tier detection chain.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapCommand.Enhance">
+            <summary>
+            The body's <c>enhance</c> value, RAW. Node applies <c>!!enhance</c>, so <c>"yes"</c> and
+            <c>1</c> both mean true; binding it as a <c>bool</c> would reject those with a 400 the Node
+            route never sends. The controller should hand the value straight through.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapCommand.SpecialtyKey">
+            <summary>
+            The client's template choice. Honoured only when it names a real specialty template; it is
+            the highest-priority tier of the four-tier detection chain.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler">
+             <summary>
+             Port of <c>POST /api/visits/{id}/generate-soap</c> (visits.js:674-938).
+            
+             <para>There is no visit-status guard, deliberately: unlike <c>PUT /api/visits/{id}</c>, this
+             endpoint happily regenerates and overwrites the SOAP note of a COMPLETED visit that has
+             already been shared with the patient. That is a real hole and it is part of the contract.</para>
+            
+             <para>The AI block's catch wraps the DATABASE WRITE as well as the model calls, so a failed
+             save re-enters the template fallback and writes boilerplate over the AI text. Narrowing the
+             catch would change behaviour, so it is left wide.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.SharedKernel.Abstractions.IAiGateway,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler})">
+             <summary>
+             Port of <c>POST /api/visits/{id}/generate-soap</c> (visits.js:674-938).
+            
+             <para>There is no visit-status guard, deliberately: unlike <c>PUT /api/visits/{id}</c>, this
+             endpoint happily regenerates and overwrites the SOAP note of a COMPLETED visit that has
+             already been shared with the patient. That is a real hole and it is part of the contract.</para>
+            
+             <para>The AI block's catch wraps the DATABASE WRITE as well as the model calls, so a failed
+             save re-enters the template fallback and writes boilerplate over the AI text. Narrowing the
+             catch would change behaviour, so it is left wide.</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.SoapHeaderPattern">
+             <summary>
+             Section headers, matched exactly as the Node regex does — no <c>Multiline</c>, so <c>^</c>
+             only anchors the start of the response and every other header must be preceded by a newline.
+            
+             <para><c>CultureInvariant</c> is load-bearing, not decoration. .NET's
+             <see cref="F:System.Text.RegularExpressions.RegexOptions.IgnoreCase"/> folds case using the AMBIENT culture, and
+             <c>InvariantGlobalization</c> is off in Directory.Build.props: under tr-TR or az-AZ the
+             dotted/dotless i splits, so "Subjective:" and "Objective:" stop matching SUBJECTIVE and
+             OBJECTIVE, the marker count drops below three and the endpoint silently returns the
+             synthesized fewer-than-three-headers body instead of the parsed note. The JS <c>i</c> flag
+             is culture-independent, so this is what reproduces it.</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.JsonObjectPattern">
+            <summary>Greedy on purpose: first "{" to LAST "}", which is how code fences get stripped.</summary>
+        </member>
+        <member name="F:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.MonthlyAiCallLimits">
+            <summary>
+            TIER_LIMITS.monthlyAiCalls (aiUsageLimiter.js:18-44). CLINIC is deliberately absent: it is
+            unlimited, and the wire value for unlimited is null. An unknown tier is also absent, which
+            makes the limiter skip the usage block entirely.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.TemplateKeySentinel">
+            <summary>The key the extraction writes into <c>specialtyData</c> to remember its template.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.BuildPatientContextAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Four newline-joined lines injected into the SYSTEM prompt, and only when the visit names a
+            dependant. Wrapped in a bare catch like the Node block (visits.js:697-713): a failure here
+            silently costs the model its context rather than failing the request.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.ResolveTemplateKey(System.String,System.Text.Json.Nodes.JsonObject,System.String)">
+            <summary>
+            The four-tier chain, first hit wins (visits.js:727-747): the client's key, then the
+            <c>__templateKey</c> sentinel stored on the visit, then a heuristic over the stored field
+            keys, then the physician's own specialty through the alias table. May still be null, in
+            which case no exam-data context is added and the extraction call is skipped entirely.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.ParseSoapSections(System.String,System.String)">
+            <summary>
+            Splits the model's answer on the four headers. Fewer than three headers is not treated as
+            a failure: it produces a DIFFERENT synthesized note that still reports as an AI success —
+            note the subjective line has no trailing period, unlike the template fallback's.
+            A repeated header overwrites the earlier capture, so the last occurrence wins.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.TryExtractSpecialtyDataAsync(System.String,System.Text.Json.Nodes.JsonObject,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The second model call: pulls structured exam fields out of the same dictation and merges
+            them over whatever the visit already stored. Every failure — no field map, a gateway
+            throw, unparseable JSON, zero usable fields — returns null and is logged only.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.BuildTemplateSoap(System.String,System.String,System.String)">
+            <summary>
+            The non-AI note: the raw notes cut into thirds by line, under fixed headings. Blank lines
+            are dropped; surviving lines keep their own leading and trailing whitespace.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiGenerateSoapHandler.TryBuildUsageAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The <c>aiUsage</c> block. Real metering is NOT ported — there is no monthly call count — so
+            <c>used</c> is 0 and <c>remaining</c> equals the tier's limit. The shape is exact: the
+            unlimited CLINIC tier reports null limit and remaining, and an unknown tier makes the Node
+            limiter skip the block entirely, which reaches the client as <c>"aiUsage": null</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesCommand">
+            <summary>
+            Suggests ICD-10-CM codes for a visit. The Node handler reads no body fields at all.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesCommand.#ctor(System.String,System.String)">
+            <summary>
+            Suggests ICD-10-CM codes for a visit. The Node handler reads no body fields at all.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler">
+             <summary>
+             Port of <c>POST /api/visits/{id}/suggest-codes</c> (visits.js:1023-1116).
+            
+             <para>Two failure behaviours that must not be merged: a gateway throw is a 500, while a
+             successful call whose text does not parse is a 200 with an empty list and a real
+             provider/model. Nothing is written to the database — the physician's accepted codes are
+             persisted later by <c>PUT /api/visits/{id}</c>.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.IAiGateway,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler})">
+             <summary>
+             Port of <c>POST /api/visits/{id}/suggest-codes</c> (visits.js:1023-1116).
+            
+             <para>Two failure behaviours that must not be merged: a gateway throw is a 500, while a
+             successful call whose text does not parse is a 200 with an empty list and a real
+             provider/model. Nothing is written to the database — the physician's accepted codes are
+             persisted later by <c>PUT /api/visits/{id}</c>.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler.ReadExistingCodes(System.String)">
+             <summary>
+             The codes already on the visit, read out of the opaque <c>diagnosisCodes</c> column —
+             <c>Array.isArray(...) ? map(c =&gt; c.code) : []</c> (visits.js:1052-1054).
+            
+             <para>Two different products, because Node uses them differently: <c>Assigned</c> is the
+             exclusion set, and only string values can ever match an upper-cased candidate, while
+             <c>Rendered</c> is the ONE-PER-ITEM projection behind the do-not-repeat prompt line. They
+             have different lengths on purpose: an item with no <c>code</c> still occupies a slot in
+             <c>Rendered</c> — <c>["E11.9", undefined].join(", ")</c> is <c>"E11.9, "</c> — and the
+             prompt line is gated on that COUNT, not on the joined text, so a column of
+             <c>[{}]</c> still emits the line with an empty list after the colon. A column holding an
+             object rather than an array excludes nothing and prints nothing.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler.ParseSuggestions(System.String,System.Collections.Generic.HashSet{System.String})">
+            <summary>
+            All-or-nothing and silent: any parse failure yields an empty list with HTTP 200, so the
+            client cannot distinguish "no codes found" from "the model's answer was unusable".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler.ReadConfidence(System.Text.Json.Nodes.JsonNode)">
+            <summary>A number is clamped to [0,1]; anything else, including an absent key, becomes 0.5.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiSuggestCodesHandler.BuildSystemPrompt(System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>
+            visits.js:1080 gates the do-not-repeat line on <c>existingCodes.length &gt; 0</c> — the
+            COUNT of stored items, not the text they render to. So a stored <c>[{"description":"x"}]</c>
+            still emits the line, with nothing after the colon.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeCommand">
+            <summary>
+            Transcribes an audio recording into the visit's running transcript.
+            </summary>
+            <param name="Audio">
+            The uploaded file's bytes. The controller owns the multipart binding, the 25 MB cap and the
+            <c>audio/*</c> filter — those rejections are rendered by the global error handler in Node and
+            come out as 500s with multer's own message, not 4xx.
+            </param>
+            <param name="FileName">Passed to the gateway for its temp file; Node always names it <c>.webm</c>.</param>
+            <param name="Language">
+            The multipart <c>language</c> field. Empty means "en" — Node's <c>req.body.language || 'en'</c>
+            makes Whisper's auto-detection unreachable from this route.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeCommand.#ctor(System.String,System.String,System.Byte[],System.String,System.String)">
+            <summary>
+            Transcribes an audio recording into the visit's running transcript.
+            </summary>
+            <param name="Audio">
+            The uploaded file's bytes. The controller owns the multipart binding, the 25 MB cap and the
+            <c>audio/*</c> filter — those rejections are rendered by the global error handler in Node and
+            come out as 500s with multer's own message, not 4xx.
+            </param>
+            <param name="FileName">Passed to the gateway for its temp file; Node always names it <c>.webm</c>.</param>
+            <param name="Language">
+            The multipart <c>language</c> field. Empty means "en" — Node's <c>req.body.language || 'en'</c>
+            makes Whisper's auto-detection unreachable from this route.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeCommand.Audio">
+            <summary>
+            The uploaded file's bytes. The controller owns the multipart binding, the 25 MB cap and the
+            <c>audio/*</c> filter — those rejections are rendered by the global error handler in Node and
+            come out as 500s with multer's own message, not 4xx.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeCommand.FileName">
+            <summary>Passed to the gateway for its temp file; Node always names it <c>.webm</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeCommand.Language">
+            <summary>
+            The multipart <c>language</c> field. Empty means "en" — Node's <c>req.body.language || 'en'</c>
+            makes Whisper's auto-detection unreachable from this route.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeHandler">
+             <summary>
+             Port of <c>POST /api/visits/{id}/transcribe</c> (visits.js:964-1010).
+            
+             <para>NO graceful degrade: every failure is a 500 whose body carries the raw exception message.
+             That leak is load-bearing — it is the only signal the client's recorder has that the provider
+             is unconfigured — so it is reproduced rather than tidied.</para>
+            
+             <para>The transcript is APPENDED, read-modify-write with no locking, exactly as in Node: two
+             concurrent transcriptions of one visit lose a segment.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitAiTranscribeHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.IAiGateway,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.Visits.Application.UseCases.VisitAiTranscribeHandler})">
+             <summary>
+             Port of <c>POST /api/visits/{id}/transcribe</c> (visits.js:964-1010).
+            
+             <para>NO graceful degrade: every failure is a 500 whose body carries the raw exception message.
+             That leak is load-bearing — it is the only signal the client's recorder has that the provider
+             is unconfigured — so it is reproduced rather than tidied.</para>
+            
+             <para>The transcript is APPENDED, read-modify-write with no locking, exactly as in Node: two
+             concurrent transcriptions of one visit lose a segment.</para>
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadRelationSet">
+            <summary>Everything a page of visits needs to project, resolved in one batch per port.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadRelationSet.#ctor(System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.ClinicSummary},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.PhysicianSummary},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.SubprofileSummary},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.ClinicPatientSummary},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Int32},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Int32})">
+            <summary>Everything a page of visits needs to project, resolved in one batch per port.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadRelationSet.Chart(Tebrazi.Visits.Domain.Entities.Visit)">
+            <summary>
+            The RESOLVED chart, which is what the Node branch tests — <c>!v.clinicPatient</c>, not
+            <c>!v.clinicPatientId</c> (visits.js:156). A dangling chart id therefore behaves like an
+            account-backed visit rather than producing a half-populated chart object.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadRelationSet.Counts(Tebrazi.Visits.Domain.Entities.Visit)">
+            <summary>A visit with no rows in either table is absent from both dictionaries, so 0.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadRowFactory">
+            <summary>
+            Builds the list-shaped rows for <c>GET /api/visits</c>, <c>GET /api/visits/patient/{id}</c>
+            and <c>GET /api/visits/inbox</c>. Constructed by the handlers from their own injected ports —
+            it holds no state of its own and is not in the container.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadRowFactory.#ctor(Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPrescriptionDirectory,Tebrazi.Visits.Application.Abstractions.Persistence.IInvestigationStore)">
+            <summary>
+            Builds the list-shaped rows for <c>GET /api/visits</c>, <c>GET /api/visits/patient/{id}</c>
+            and <c>GET /api/visits/inbox</c>. Constructed by the handlers from their own injected ports —
+            it holds no state of its own and is not in the container.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadRowFactory.PhysicianRowsAsync(System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Domain.Entities.Visit},System.Threading.CancellationToken)">
+            <summary>
+            The physician key set, with <c>patientUser</c> appended. Its two variants have
+            incompatible key sets, so the element type stays <c>object</c> — see
+            <see cref="T:Tebrazi.Visits.Application.ApiModels.Responses.VisitReadListResponse"/>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadRowFactory.PatientRowsAsync(System.Collections.Generic.IReadOnlyList{Tebrazi.Visits.Domain.Entities.Visit},System.Threading.CancellationToken)">
+            <summary>The non-physician key set: seven keys absent, and no <c>patientUser</c> at all.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadListQuery">
+            <summary>
+            The dual-persona visit list. Which branch runs is decided by the <c>userType</c> CLAIM, not by
+            the database — a userType changed in the DB does not take effect until the token is reissued
+            (visits.js:84).
+            </summary>
+            <param name="ClinicId">Physician branch only; ignored for everyone else.</param>
+            <param name="Status">
+            Physician branch only. Applied as EQUALITY when present, so <c>?status=ARCHIVED</c> really
+            does list archived visits — the code comment at visits.js:99 claiming otherwise is wrong, and
+            the code is the contract.
+            </param>
+            <param name="Page">Raw query string: the JavaScript <c>||</c> defaults have to see it unparsed.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadListQuery.#ctor(System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            The dual-persona visit list. Which branch runs is decided by the <c>userType</c> CLAIM, not by
+            the database — a userType changed in the DB does not take effect until the token is reissued
+            (visits.js:84).
+            </summary>
+            <param name="ClinicId">Physician branch only; ignored for everyone else.</param>
+            <param name="Status">
+            Physician branch only. Applied as EQUALITY when present, so <c>?status=ARCHIVED</c> really
+            does list archived visits — the code comment at visits.js:99 claiming otherwise is wrong, and
+            the code is the contract.
+            </param>
+            <param name="Page">Raw query string: the JavaScript <c>||</c> defaults have to see it unparsed.</param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitReadListQuery.ClinicId">
+            <summary>Physician branch only; ignored for everyone else.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitReadListQuery.Status">
+            <summary>
+            Physician branch only. Applied as EQUALITY when present, so <c>?status=ARCHIVED</c> really
+            does list archived visits — the code comment at visits.js:99 claiming otherwise is wrong, and
+            the code is the contract.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitReadListQuery.Page">
+            <summary>Raw query string: the JavaScript <c>||</c> defaults have to see it unparsed.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadListHandler.ParseStatus(System.String)">
+            <summary>
+            visits.js:101 assigns <c>?status</c> straight into the Prisma enum filter, so an
+            unrecognised value is rejected by the database and surfaces as
+            <c>500 {"error":"Failed to list visits", ...}</c>. The status code and the <c>error</c>
+            string are reproduced; Node's second key carries the raw driver message, which this port
+            does not leak (see docs/PORT-STATUS.md).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadDetailQuery">
+            <summary>
+            One visit in full. Readable by the owning physician and by the patient, and by nobody else —
+            clinic staff get 403 even for a clinic they work at.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadDetailQuery.#ctor(System.String)">
+            <summary>
+            One visit in full. Readable by the owning physician and by the patient, and by nobody else —
+            clinic staff get 403 even for a clinic they work at.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadDetailHandler.ResolvePatientUserAsync(Tebrazi.Visits.Domain.Entities.Visit,System.Threading.CancellationToken)">
+            <summary>
+            The chart's <c>name</c> is RENAMED to <c>displayName</c> — there is no <c>name</c> key on
+            the wire — and the branch is chosen by <c>clinicPatientId</c>, so a dangling id yields
+            null rather than falling back to the account (visits.js:328-339).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadDetailHandler.Includes(System.Text.Json.Nodes.JsonArray,System.String)">
+            <summary>
+            <c>Array.prototype.includes</c> over a free-form JSON array: only an exact string element
+            matches, so a stored <c>[{"section":"plan"}]</c> shares nothing.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadPatientHistoryQuery">
+            <summary>
+            One patient's visit history, newest first and unpaginated. The persona branch is the same as
+            <c>GET /api/visits</c>: a physician gets THEIR OWN visits with that patient, and the patient
+            themselves gets their own completed record with the SOAP note stripped.
+            </summary>
+            <param name="SubprofileId">Optional; narrows the history to one dependant.</param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadPatientHistoryQuery.#ctor(System.String,System.String)">
+            <summary>
+            One patient's visit history, newest first and unpaginated. The persona branch is the same as
+            <c>GET /api/visits</c>: a physician gets THEIR OWN visits with that patient, and the patient
+            themselves gets their own completed record with the SOAP note stripped.
+            </summary>
+            <param name="SubprofileId">Optional; narrows the history to one dependant.</param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitReadPatientHistoryQuery.SubprofileId">
+            <summary>Optional; narrows the history to one dependant.</summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadInboxQuery">
+            <summary>
+            The caller's own completed visits, newest first, as a BARE ARRAY —
+            client/src/pages/ConnectionsPage.jsx:214 iterates the body directly.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadInboxQuery.#ctor(System.String,System.String)">
+            <summary>
+            The caller's own completed visits, newest first, as a BARE ARRAY —
+            client/src/pages/ConnectionsPage.jsx:214 iterates the body directly.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadFollowUpsDueQuery">
+            <summary>
+            The physician dashboard's follow-up queue: up to twenty COMPLETED visits whose follow-up date
+            has arrived or falls within seven days, oldest first.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadFilters">
+            <summary>Query-filter helpers shared by the five read endpoints.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadFilters.Truthy(System.String)">
+             <summary>
+             JavaScript truthiness for an optional query filter. Every filter on <c>GET /api/visits</c>
+             is gated on <c>if (value)</c> (visits.js:98, :100, :102), so <c>?clinicId=</c> is not a
+             filter at all — it is an absent one. ASP.NET model binding hands a present-but-valueless
+             query key over as <c>""</c>, and the stores test <c>is not null</c>, so without this the
+             port would filter on the empty string and return nothing where Node returns everything.
+            
+             Empty ONLY, deliberately: <c>" "</c> is truthy in JavaScript, so a whitespace filter must
+             still reach the query and match nothing. <c>IsNullOrWhiteSpace</c> would be wrong here.
+             </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitReadCaller">
+            <summary>
+            The one caller check these five read endpoints share. <c>router.use(authCheck)</c> is
+            path-agnostic in Node, so a request with no usable token never reaches a handler.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitReadCaller.RequireUserId(Tebrazi.SharedKernel.Abstractions.ICurrentUser)">
+            <summary>
+            <c>401 {"error":"No token provided"}</c> — the literal Node body, which is why this is a
+            <see cref="T:Tebrazi.SharedKernel.Exceptions.BusinessException"/> and not <c>UnauthorizedException</c> (that one emits
+            <c>{"error":"Unauthorized", ...}</c>). Unreachable behind <c>[Authorize]</c>, and kept so
+            the handler cannot silently read a null user id as a filter value.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteErrors">
+            <summary>
+            The bare <c>{ "error": "..." }</c> 400 bodies these routes return. <c>ValidationException</c>
+            would emit <c>{"error":"Validation failed","message":...}</c> instead, which the client does not
+            match on; passing the same literal as both error and message makes the middleware drop the
+            redundant <c>message</c> key.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteCreateVisitBody">
+            <param name="ClinicId">Required, and checked before everything else including the patient.</param>
+            <param name="AppointmentId">
+            Read but never persisted — <c>visits</c> has no <c>appointment_id</c> column. It exists only so a
+            visit started from a booking can inherit that booking's <c>subprofileId</c>.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteCreateVisitBody.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+            <param name="ClinicId">Required, and checked before everything else including the patient.</param>
+            <param name="AppointmentId">
+            Read but never persisted — <c>visits</c> has no <c>appointment_id</c> column. It exists only so a
+            visit started from a booking can inherit that booking's <c>subprofileId</c>.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitWriteCreateVisitBody.ClinicId">
+            <summary>Required, and checked before everything else including the patient.</summary>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitWriteCreateVisitBody.AppointmentId">
+            <summary>
+            Read but never persisted — <c>visits</c> has no <c>appointment_id</c> column. It exists only so a
+            visit started from a booking can inherit that booking's <c>subprofileId</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteCreateVisitHandler">
+            <summary>
+            Port of <c>POST /api/visits</c> (visits.js:182-262). Creates an IN_PROGRESS visit for either an
+            app-user patient or a physician-owned local chart, and answers 201 with the row plus three
+            narrow relation objects.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteCreateVisitHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IAppointmentDirectory)">
+            <summary>
+            Port of <c>POST /api/visits</c> (visits.js:182-262). Creates an IN_PROGRESS visit for either an
+            app-user patient or a physician-owned local chart, and answers 201 with the row plus three
+            narrow relation objects.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitBody">
+            <summary>
+            The update body. Each member is <c>JsonElement?</c> so the handler can tell an absent key from a
+            null one: absent leaves the member null, present-with-null yields
+            <see cref="F:System.Text.Json.JsonValueKind.Null"/>. That is the <c>!== undefined</c> test visits.js runs, and the
+            completed-visit guard is decided on presence alone.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitBody.#ctor(System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            The update body. Each member is <c>JsonElement?</c> so the handler can tell an absent key from a
+            null one: absent leaves the member null, present-with-null yields
+            <see cref="F:System.Text.Json.JsonValueKind.Null"/>. That is the <c>!== undefined</c> test visits.js runs, and the
+            completed-visit guard is decided on presence alone.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitHandler">
+            <summary>
+            Port of <c>PUT /api/visits/{id}</c> (visits.js:391-476). Two branches: a COMPLETED visit accepts
+            follow-up edits only, anything else is a field-by-field patch. Both answer with the raw visit row.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher)">
+            <summary>
+            Port of <c>PUT /api/visits/{id}</c> (visits.js:391-476). Two branches: a COMPLETED visit accepts
+            follow-up edits only, anything else is a field-by-field patch. Both answer with the raw visit row.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitHandler.NotifyFollowUpSetAsync(Tebrazi.Visits.Domain.Entities.Visit,Tebrazi.SharedKernel.Abstractions.Directory.PhysicianSummary,System.Nullable{System.DateTime},System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Text.Json.JsonElement},System.Threading.CancellationToken)">
+            <summary>
+            visits.js:429-447. Fires only when the client sent a truthy follow-up date that differs from
+            the stored one — clearing the date notifies nobody.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitHandler.ReadRawJson(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>Arbitrary JSON is stored verbatim; nothing server-side reads into these columns.</summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteUpdateVisitHandler.ReadUtcDate(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            The client sends a bare "YYYY-MM-DD", which JavaScript's <c>new Date()</c> reads as UTC
+            midnight. Parsing it with local-time defaults would shift every follow-up by the server's
+            offset, so UTC is forced. Falsy input clears the column, matching
+            <c>followUpDate ? new Date(followUpDate) : null</c>.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteCompleteVisitBody">
+            <param name="SharedSections">
+            The SOAP sections the patient may see. Typed as <c>JsonElement?</c> because visits.js gates on
+            <c>Array.isArray</c> alone: a string, an object or a number is not rejected, it silently means
+            "share everything".
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteCompleteVisitBody.#ctor(System.Nullable{System.Text.Json.JsonElement})">
+            <param name="SharedSections">
+            The SOAP sections the patient may see. Typed as <c>JsonElement?</c> because visits.js gates on
+            <c>Array.isArray</c> alone: a string, an object or a number is not rejected, it silently means
+            "share everything".
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitWriteCompleteVisitBody.SharedSections">
+            <summary>
+            The SOAP sections the patient may see. Typed as <c>JsonElement?</c> because visits.js gates on
+            <c>Array.isArray</c> alone: a string, an object or a number is not rejected, it silently means
+            "share everything".
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteCompleteVisitHandler">
+             <summary>
+             Port of <c>PUT /api/visits/{id}/complete</c> (visits.js:488-600). Signs the visit off, stores the
+             section whitelist, and notifies the patient and every active staff member at the clinic.
+            
+             There is no idempotency guard: re-completing an already COMPLETED visit succeeds, overwrites the
+             whitelist and re-fires every notification.
+            
+             ONE KNOWN DIVERGENCE, owned by the entity: visits.js:513 writes <c>completedAt: new Date()</c>
+             unconditionally, so a re-complete moves the timestamp forward and the 200 echoes the new one.
+             <c>Visit.Complete</c> stamps with <c>??=</c> and there is no setter for the column, so the port
+             keeps the FIRST completion's instant. Closing this needs a new entity member.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteCompleteVisitHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.Directory.IClinicDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher)">
+             <summary>
+             Port of <c>PUT /api/visits/{id}/complete</c> (visits.js:488-600). Signs the visit off, stores the
+             section whitelist, and notifies the patient and every active staff member at the clinic.
+            
+             There is no idempotency guard: re-completing an already COMPLETED visit succeeds, overwrites the
+             whitelist and re-fires every notification.
+            
+             ONE KNOWN DIVERGENCE, owned by the entity: visits.js:513 writes <c>completedAt: new Date()</c>
+             unconditionally, so a re-complete moves the timestamp forward and the 200 echoes the new one.
+             <c>Visit.Complete</c> stamps with <c>??=</c> and there is no setter for the column, so the port
+             keeps the FIRST completion's instant. Closing this needs a new entity member.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteCompleteVisitHandler.FilterSharedSections(System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            visits.js:505-508. Keeps only the four recognised section names, PRESERVING the client's order
+            and any duplicates, and returns null — meaning "share all" — when nothing survives or the
+            value was not an array at all.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteArchiveVisitHandler">
+            <summary>
+            Port of <c>DELETE /api/visits/{id}</c> (visits.js:1342-1368). Despite the verb and the JSDoc above
+            it, nothing is deleted: the status moves to ARCHIVED, <c>deleted_at</c> is untouched, and no child
+            rows are affected. The patient keeps access to the archived record.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteArchiveVisitHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory)">
+            <summary>
+            Port of <c>DELETE /api/visits/{id}</c> (visits.js:1342-1368). Despite the verb and the JSDoc above
+            it, nothing is deleted: the status moves to ARCHIVED, <c>deleted_at</c> is untouched, and no child
+            rows are affected. The patient keeps access to the archived record.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientNoteBody">
+            <param name="Note">
+            Stored UNTRIMMED, so "   " is a real note. Falsy — absent, null or "" — clears both the note and
+            its timestamp with no confirmation.
+            </param>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientNoteBody.#ctor(System.String)">
+            <param name="Note">
+            Stored UNTRIMMED, so "   " is a real note. Falsy — absent, null or "" — clears both the note and
+            its timestamp with no confirmation.
+            </param>
+        </member>
+        <member name="P:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientNoteBody.Note">
+            <summary>
+            Stored UNTRIMMED, so "   " is a real note. Falsy — absent, null or "" — clears both the note and
+            its timestamp with no confirmation.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientNoteHandler">
+            <summary>
+            Port of <c>PATCH /api/visits/{id}/patient-note</c> (visits.js:1379-1409). The patient's own note on
+            a visit, written into the same two columns as <c>PUT /{id}/patient-feedback</c> but with different
+            validation and no notification to the physician.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientNoteHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore)">
+            <summary>
+            Port of <c>PATCH /api/visits/{id}/patient-note</c> (visits.js:1379-1409). The patient's own note on
+            a visit, written into the same two columns as <c>PUT /{id}/patient-feedback</c> but with different
+            validation and no notification to the physician.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientFeedbackHandler">
+            <summary>
+            Port of <c>PUT /api/visits/{id}/patient-feedback</c> (visits.js:611-664). The patient attaches a
+            question to a COMPLETED visit and the physician is notified.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteSavePatientFeedbackHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore,Tebrazi.SharedKernel.Abstractions.Directory.IIdentityDirectory,Tebrazi.SharedKernel.Abstractions.INotificationPublisher)">
+            <summary>
+            Port of <c>PUT /api/visits/{id}/patient-feedback</c> (visits.js:611-664). The patient attaches a
+            question to a COMPLETED visit and the physician is notified.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Visits.Application.UseCases.VisitWriteDismissVisitHandler">
+            <summary>
+            Port of <c>DELETE /api/visits/{id}/patient-dismiss</c> (visits.js:1419-1440). The patient hides a
+            visit from their own inbox; the physician's record is untouched and nothing is deleted. No
+            endpoint anywhere undoes this.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Visits.Application.UseCases.VisitWriteDismissVisitHandler.#ctor(Tebrazi.Visits.Application.Abstractions.Persistence.IVisitsDbContext,Tebrazi.Visits.Application.Abstractions.Persistence.IVisitStore)">
+            <summary>
+            Port of <c>DELETE /api/visits/{id}/patient-dismiss</c> (visits.js:1419-1440). The patient hides a
+            visit from their own inbox; the physician's record is untouched and nothing is deleted. No
+            endpoint anywhere undoes this.
+            </summary>
+        </member>
+    </members>
+</doc>

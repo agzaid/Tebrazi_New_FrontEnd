@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Crm.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Crm.Domain.Entities.Campaign">
+             <summary>
+             Port of the Prisma <c>Campaign</c> model (table <c>campaigns</c>, schema.prisma:824-846) —
+             one broadcast to a segment.
+            
+             <para><c>status</c> is Prisma's <c>CampaignStatus</c> enum (DRAFT, SCHEDULED, SENDING,
+             COMPLETED, CANCELLED). It is a string here, the Payments precedent: no route accepts a
+             caller-supplied status, so every value written is one of this file's own literals and an
+             enum type would buy nothing. <b>The background worker's <c>status: 'FAILED'</c>
+             (campaignWorker.js:142) is NOT a member of that enum</b> — that write throws in Node and is
+             swallowed by its own <c>.catch(() =&gt; {})</c>, leaving the campaign stuck in SENDING.</para>
+            
+             <para><c>scheduledAt</c> is never written by any route: SCHEDULED is a status nothing can
+             reach, and the send route's DRAFT-or-SCHEDULED gate is therefore only ever satisfied by
+             DRAFT.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Crm.Domain.Entities.Campaign.Channel">
+            <summary>
+            IN_APP, SMS or WHATSAPP — a plain <c>String @default("IN_APP")</c> in the schema, NOT an
+            enum, so the create route stores whatever string arrives (crm.js:224) and an unknown
+            channel is accepted and simply never matches a delivery branch.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.Crm.Domain.Entities.Campaign.Segment">
+            <summary>The segment this campaign targets, or null for "manual selection" (which no
+            route implements — a segment-less campaign can only ever answer the send route's
+            "No patients match this segment").</summary>
+        </member>
+        <member name="P:Tebrazi.Crm.Domain.Entities.Campaign.Deliveries">
+            <summary>Its delivery rows, for the list route's <c>_count: { deliveries: true }</c>
+            (crm.js:206) and the cascade.</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.Campaign.Create(System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            <c>POST /campaigns</c> (crm.js:222-226): <c>segmentId || null</c>,
+            <c>channel || 'IN_APP'</c>, <c>status: 'DRAFT'</c>. Both defaults are JS-truthiness, so
+            an empty-string channel — which the client's select can produce — becomes IN_APP.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.Campaign.ApplyUpdate(System.Boolean,System.String,System.Boolean,System.String,System.Boolean,System.String,System.Boolean,System.String)">
+            <summary>
+            <c>PUT /campaigns/:id</c> (crm.js:236-241), DRAFT-only and spread-semantic: an absent key
+            leaves its column, a present null writes null. <c>segmentId</c> is NOT re-validated here
+            — unlike create, the update route never checks the segment exists, so a bogus id reaches
+            the FK and becomes the route's 500.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.Campaign.Cancel">
+            <summary><c>POST /campaigns/:id/cancel</c> (crm.js:327) — allowed from every status
+            except COMPLETED, including from CANCELLED itself.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Domain.Entities.CampaignDelivery">
+             <summary>
+             Port of the Prisma <c>CampaignDelivery</c> model (table <c>campaign_deliveries</c>,
+             schema.prisma:848-865) — one recipient of one campaign.
+            
+             <para><b>No <c>phone</c> column and no <c>externalId</c> column exist, and that is the
+             whole story of the send route.</b> <c>crm.js:264-273</c> passes <c>phone</c> to
+             <c>createMany</c> and <c>campaignWorker.js:69</c> passes <c>externalId</c> to
+             <c>update</c>; neither is a member of the generated Prisma input types
+             (<c>CampaignDeliveryCreateManyInput</c> in the installed client lists exactly id,
+             campaignId, patientUserId, clinicPatientId, patientName, status, sentAt, errorMessage,
+             createdAt), so both raise <c>PrismaClientValidationError</c>. The send route's own catch
+             turns that into <c>500 {"error":"Failed"}</c> — see
+             <c>Tebrazi.Crm.Application.UseCases.SendCampaignHandler</c> and
+             <c>docs/crm-surface.md</c>. The columns are reproduced as the schema declares them, not as
+             the dead code wishes they were.</para>
+            
+             <para>Rows are immutable in practice: the only route that writes them is the send route's
+             bulk insert, and the only route that reads them is the deliveries list. The
+             <c>status: 'SENT'</c> sweep at crm.js:296-299 is unreachable for the same reason.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Crm.Domain.Entities.CampaignDelivery.Status">
+            <summary>Prisma's <c>DeliveryStatus</c> enum (PENDING, SENT, DELIVERED, FAILED) as a
+            string — no route accepts a caller-supplied value.</summary>
+        </member>
+        <member name="T:Tebrazi.Crm.Domain.Entities.PatientSegment">
+             <summary>
+             Port of the Prisma <c>PatientSegment</c> model (table <c>patient_segments</c>,
+             schema.prisma:805-822) — a saved filter over a physician's charts, with the match count
+             cached on the row.
+            
+             <para><c>filters</c> is a Prisma <c>Json</c> column (non-null). Node stores WHATEVER the
+             client sent — the CRMPage form sends an object whose unset members are empty strings
+             (CRMPage.jsx:34) — and echoes it back parsed. It is held here as the raw JSON text and
+             re-emitted verbatim, so a segment saved by one backend reads identically on the other.</para>
+            
+             <para><c>patientCount</c> is a CACHE, refreshed only when a write recomputes it: create
+             (crm.js:40), an update that carries a <c>filters</c> key (:59-60), and the refresh route
+             (:91). It goes stale the moment a chart is added or deactivated, in Node exactly as
+             here.</para>
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Crm.Domain.Entities.PatientSegment.Filters">
+            <summary>The raw JSON text of the Prisma <c>Json</c> column. Never null in the schema.</summary>
+        </member>
+        <member name="P:Tebrazi.Crm.Domain.Entities.PatientSegment.Campaigns">
+            <summary>
+            The campaigns pointing at this segment. Present for the list route's
+            <c>_count: { campaigns: true }</c> (crm.js:30) and for the <c>onDelete: SetNull</c>
+            relation; nothing loads the collection itself.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.PatientSegment.Create(System.String,System.String,System.String,System.String,System.String,System.Int32)">
+            <summary>
+            <c>POST /segments</c> (crm.js:39-42). <paramref name="filtersJson"/> is the raw body
+            value, already proven truthy by the route's <c>!name || !filters</c> gate;
+            <paramref name="patientCount"/> is the freshly resolved match count.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.PatientSegment.ApplyUpdate(System.Boolean,System.String,System.Boolean,System.String,System.Boolean,System.String,System.String,System.Nullable{System.Int32})">
+            <summary>
+            <c>PUT /segments/:id</c> (crm.js:52-62): a key ABSENT from the body leaves the column
+            alone, a key present with null WRITES null — Node builds its <c>data</c> object with
+            <c>!== undefined</c> tests, so <c>{"description":null}</c> really does clear the
+            description. <paramref name="patientCount"/> is non-null only when the body carried
+            <c>filters</c>, because that is the only case Node recomputes it.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.PatientSegment.RefreshCount(System.Int32)">
+            <summary>The refresh route's single write — <c>data: { patientCount }</c>
+            (crm.js:92).</summary>
+        </member>
+        <member name="M:Tebrazi.Crm.Domain.Entities.PatientSegment.Deactivate">
+            <summary>
+            The DELETE route is a SOFT delete — <c>data: { isActive: false }</c> (crm.js:71) — and
+            the list route filters on <c>isActive: true</c>, so a deleted segment vanishes from the
+            client while its campaigns keep pointing at it.
+            </summary>
+        </member>
+    </members>
+</doc>

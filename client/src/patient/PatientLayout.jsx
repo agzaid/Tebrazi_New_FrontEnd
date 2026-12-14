@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import PatientTopHeader from './PatientTopHeader';
 import PatientSidebar from './PatientSidebar';
+import DoseAlarm from './components/DoseAlarm';
 import './patient.css';
 
 /**
@@ -54,6 +55,8 @@ const PatientLayout = () => {
             >
                 <Outlet />
             </main>
+
+            <DoseAlarm />
         </div>
     );
 };

@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.Patients.Domain</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.Patients.Domain.Entities.ExternalVisit">
+             <summary>
+             Port of the Prisma <c>ExternalVisit</c> model (table <c>external_visits</c>) — a consultation
+             the patient records themselves, with a doctor who is not on Tebrazi. Every field about the
+             clinician is free text by design.
+            
+             Keyed by <c>patientUserId</c>, NOT by patient profile id, matching the Node schema: a patient
+             can log external care before a profile row exists.
+             </summary>
+        </member>
+        <member name="P:Tebrazi.Patients.Domain.Entities.ExternalVisit.Medications">
+            <summary>Opaque JSON array: <c>[{ drugName, dosage, frequency, duration }]</c>.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.ExternalDoctor">
+            <summary>
+            Port of the Prisma <c>ExternalDoctor</c> model (table <c>external_doctors</c>) — the
+            patient's own address book of clinicians outside Tebrazi.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.HealthRecord">
+             <summary>
+             Shared shape of the three health-record types. Each row belongs to EITHER the account holder
+             (<see cref="P:Tebrazi.Patients.Domain.Entities.HealthRecord.PatientProfileId"/>) or one dependant (<see cref="P:Tebrazi.Patients.Domain.Entities.HealthRecord.SubprofileId"/>) — exactly one
+             is set, and both columns are nullable in the Node schema.
+            
+             All three are SOFT deleted via <see cref="P:Tebrazi.Patients.Domain.Entities.HealthRecord.DeletedAt"/>: a removed allergy still has to be
+             visible on a visit recorded before it was removed.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Domain.Entities.HealthRecord.SoftDelete(System.DateTime)">
+            <summary>Marks the row deleted. Idempotent — a second call keeps the original instant.</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Domain.Entities.HealthRecord.BelongsTo(System.String,System.String)">
+            <summary>True when this row belongs to the given owner.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.Allergy">
+            <summary>Port of the Prisma <c>Allergy</c> model (table <c>allergies</c>).</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.ChronicCondition">
+            <summary>Port of the Prisma <c>ChronicCondition</c> model (table <c>chronic_conditions</c>).</summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Domain.Entities.ChronicCondition.Resolve">
+            <summary>Resolved rather than deleted — the history stays on the record.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.CurrentMedication">
+            <summary>
+            Port of the Prisma <c>CurrentMedication</c> model (table <c>current_medications</c>) —
+            what the patient reports taking, which is not the same as what has been prescribed. The
+            reconciliation endpoint compares the two.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.PatientProfile">
+             <summary>
+             Port of the Prisma <c>PatientProfile</c> model (table <c>patient_profiles</c>) — the root of
+             a patient's clinical record.
+            
+             It lives in the Patients module, not Identity. <see cref="P:Tebrazi.Patients.Domain.Entities.PatientProfile.UserId"/> is a cross-module foreign
+             key held as a plain string; the user is resolved through <c>IIdentityDirectory</c>.
+            
+             Registration does NOT create one — the Node routes create it lazily on first read or write,
+             so every handler here must be prepared to find none.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Domain.Entities.PatientProfile.Update(System.Nullable{System.DateTime},System.Nullable{Tebrazi.SharedKernel.Enums.Gender},System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>Null means "not supplied" and leaves the field alone, matching the Node route.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.SubprofileRelation">
+            <summary>Relationship of a family subprofile to the account holder. Ported from the Prisma enum.</summary>
+        </member>
+        <member name="T:Tebrazi.Patients.Domain.Entities.FamilySubprofile">
+             <summary>
+             Port of the Prisma <c>FamilySubprofile</c> model (table <c>family_subprofiles</c>) — a
+             dependant managed under one account, such as a child or an elderly parent.
+            
+             A subprofile has NO user account of its own. That is what makes the nullable owner columns on
+             allergies, conditions and medications necessary: each row belongs to either the account holder
+             or one of these.
+             </summary>
+        </member>
+        <member name="M:Tebrazi.Patients.Domain.Entities.FamilySubprofile.Deactivate">
+            <summary>Soft removal — the dependant's visits and prescriptions still reference them.</summary>
+        </member>
+    </members>
+</doc>

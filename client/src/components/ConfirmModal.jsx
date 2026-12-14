@@ -9,6 +9,7 @@ import { AlertTriangle, Trash2, X } from 'lucide-react';
  *   title        {string}    Modal heading
  *   message      {string}    Body text / description
  *   confirmLabel {string}    Text on the confirm button  (default: "Confirm")
+ *   cancelLabel  {string}    Text on the cancel button   (default: "Cancel")
  *   confirmColor {string}    CSS background color         (default: "#ef4444")
  *   icon         {ReactNode} Optional icon override
  *   onConfirm    {function}  Called when confirm is clicked
@@ -19,6 +20,7 @@ const ConfirmModal = ({
     title = 'Are you sure?',
     message = 'This action cannot be undone.',
     confirmLabel = 'Confirm',
+    cancelLabel = 'Cancel',
     confirmColor = '#ef4444',
     icon,
     onConfirm,
@@ -110,7 +112,7 @@ const ConfirmModal = ({
                             fontWeight: 600, fontSize: '0.875rem', cursor: 'pointer',
                         }}
                     >
-                        Cancel
+                        {cancelLabel}
                     </button>
                     <button
                         onClick={onConfirm}

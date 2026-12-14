@@ -1,0 +1,322 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientNotes.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNotesDbContext">
+            <summary>The PatientNotes module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore">
+            <summary>
+            The reads and writes the six <c>patient-notes</c> routes and the published
+            <see cref="T:Tebrazi.SharedKernel.Abstractions.IPatientNoteWriter"/> need. Every query is
+            physician-scoped — the table's rows are private per physician, and Node never queries
+            without <c>physicianUserId</c> in the where clause.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.ListNotesForPhysicianAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Every note the physician owns — the bulk-summary read (patientNotes.js:40-43) needs only
+            <c>patientUserId, content, isPinned</c>, but the row is small enough that the full entity
+            is fine.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.ListTagsForPhysicianAsync(System.String,System.Threading.CancellationToken)">
+            <summary>All the physician's tags, oldest first — the bulk-summary and the per-patient
+            list both order <c>createdAt: 'asc'</c> (patientNotes.js:47, :133).</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.GetNoteAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            <c>findFirst({ physicianUserId, patientUserId })</c> (patientNotes.js:78-80) — no
+            subprofile clause and NO orderBy, so Postgres returns whichever row it reaches first and
+            the port makes no order promise either.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.GetNoteForTripleAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The upsert's own lookup: the first note for the exact triple
+            <c>(physician, patient, subprofileId-or-null)</c>. Prisma's
+            <c>upsert({ where: { physicianUserId_patientUserId_subprofileId } })</c> (:99-115) does
+            the find-and-update or create in one step; SQL Server gets it as an explicit
+            read-then-write, which is what the 500-on-race divergence note in the store's caller is
+            about.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.GetFirstNoteWithContentPrefixAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The intake-note dedupe lookup (appointments.js:1160-1166):
+            <c>findFirst({ where: { physicianUserId, patientUserId, content: { startsWith: '[INTAKE]' } } })</c>.
+            The prefix match happens IN MEMORY because a SQL translation of
+            <c>startsWith("[INTAKE]")</c> becomes <c>LIKE '[INTAKE]%'</c>, whose brackets SQL Server
+            reads as a character class — a semantic Node never runs, since Node's own lookup on this
+            data can never match anyway (see <c>PatientNoteWriter</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.AddTagWithSaveAsync(Tebrazi.PatientNotes.Domain.Entities.PatientTag,System.Threading.CancellationToken)">
+            <summary>
+            Adds the tag and saves. Returns null instead of throwing when the
+            (physician, patient, tag) unique index rejects a duplicate — SQL Server errors
+            2601/2627, the same outcome Prisma's P2002 gives Node — and rethrows anything else for
+            the route's 500.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.Update(Tebrazi.PatientNotes.Domain.Entities.PatientNote)">
+            <summary>Applies an upsert mutation to a TRACKED note so SaveChanges writes it.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore.DeleteTagsAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary><c>deleteMany({ where: { id, physicianUserId } })</c> — idempotent.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.ApiModels.Requests.UpsertNoteRequest">
+            <summary>
+            The body of <c>POST /api/patient-notes/{patientUserId}</c> — <c>{ content, isPinned,
+            subprofileId }</c> (patientNotes.js:93). All three nullable: Node destructures whatever
+            arrives and treats absent and null alike except where the column objects (a null content on
+            the UPDATE branch fails into the route's 500). The record is nullable-bound with
+            <c>EmptyBodyBehavior.Allow</c> so an empty body still reaches the upsert as a create of the
+            empty note.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Requests.UpsertNoteRequest.#ctor(System.String,System.Nullable{System.Boolean},System.String)">
+            <summary>
+            The body of <c>POST /api/patient-notes/{patientUserId}</c> — <c>{ content, isPinned,
+            subprofileId }</c> (patientNotes.js:93). All three nullable: Node destructures whatever
+            arrives and treats absent and null alike except where the column objects (a null content on
+            the UPDATE branch fails into the route's 500). The record is nullable-bound with
+            <c>EmptyBodyBehavior.Allow</c> so an empty body still reaches the upsert as a create of the
+            empty note.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.ApiModels.Requests.AddTagRequest">
+            <summary>
+            The body of <c>POST /api/patient-notes/{patientUserId}/tags</c> — <c>{ tag, color }</c>
+            (patientNotes.js:147). Nullable-bound: an absent body reaches the handler's own
+            <c>"tag is required"</c> 400 rather than the model binder's validation body.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Requests.AddTagRequest.#ctor(System.String,System.String)">
+            <summary>
+            The body of <c>POST /api/patient-notes/{patientUserId}/tags</c> — <c>{ tag, color }</c>
+            (patientNotes.js:147). Nullable-bound: an absent body reaches the handler's own
+            <c>"tag is required"</c> 400 rather than the model binder's validation body.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientNoteMapper">
+            <summary>
+            The wire mappers for <c>patient_notes</c> and <c>patient_tags</c>. Field ORDER matters: the
+            differ compares key order, and Prisma serializes rows in schema order —
+            note: <c>id, physicianUserId, patientUserId, subprofileId, clinicPatientId, content,
+            isPinned, createdAt, updatedAt</c>; tag: <c>id, physicianUserId, patientUserId,
+            clinicPatientId, tag, color, createdAt</c>.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientNoteMapper.ToJson(Tebrazi.PatientNotes.Domain.Entities.PatientNote)">
+            <summary>The note row as JSON, keys in Prisma schema order — the <c>GET</c> note body
+            and every upsert answer.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientNoteMapper.ToDegenerateNote">
+            <summary>
+            <c>res.json(note || { content: '', isPinned: false })</c> (patientNotes.js:81) — the
+            degenerate body has EXACTLY two keys, no timestamps, no id.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientNoteMapper.ToRecord(Tebrazi.PatientNotes.Domain.Entities.PatientNote)">
+            <summary>
+            The <see cref="T:Tebrazi.SharedKernel.Abstractions.PatientNoteRecord"/> the intake-note
+            route in Appointments spreads. <paramref name="note.UpdatedAt.UpdatedAt"/> is never null here (the
+            audit stamping writes it on INSERT too, mirroring Prisma's <c>@updatedAt</c>).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientNoteMapper.NodeTimestamp(System.DateTime)">
+            <summary>Prisma serializes DateTimes as ISO-8601 with milliseconds and a Z — the exact
+            format <c>NodeDateTimeJsonConverter</c> reproduces for typed records; inside a
+            hand-built JsonObject the converter is not in play, so the value is pre-formatted
+            here.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientNoteMapper.From(System.Collections.Generic.IReadOnlyList{Tebrazi.PatientNotes.Domain.Entities.PatientNote},System.Collections.Generic.IReadOnlyList{Tebrazi.PatientNotes.Domain.Entities.PatientTag})">
+            <summary>
+            The <c>GET /bulk/summary</c> body factory (patientNotes.js:51-62). Dictionary key order
+            is the response's key order — System.Text.Json preserves JsonObject insertion order,
+            which is what byte-comparing against Node requires.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.ApiModels.Responses.BulkNoteSummaryResponse">
+            <summary>
+            The <c>GET /bulk/summary</c> body: <c>{ notes: {…}, tags: {…} }</c> (patientNotes.js:62) —
+            a raw JsonObject pair so dictionary key order survives serialization.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.BulkNoteSummaryResponse.#ctor(System.Text.Json.Nodes.JsonObject,System.Text.Json.Nodes.JsonObject)">
+            <summary>
+            The <c>GET /bulk/summary</c> body: <c>{ notes: {…}, tags: {…} }</c> (patientNotes.js:62) —
+            a raw JsonObject pair so dictionary key order survives serialization.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientTagResponse">
+            <summary>
+            One full tag row on the wire — the <c>GET /tags</c> and <c>POST /tags</c> bodies
+            (patientNotes.js:135, :163). Key order is the Prisma schema order, so the record's
+            parameter order is load-bearing.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.ApiModels.Responses.PatientTagResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.DateTime)">
+            <summary>
+            One full tag row on the wire — the <c>GET /tags</c> and <c>POST /tags</c> bodies
+            (patientNotes.js:135, :163). Key order is the Prisma schema order, so the record's
+            parameter order is load-bearing.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.Services.NoteErrors">
+            <summary>
+            The exact bare-body errors <c>patient-notes</c> routes produce. The catch-all in every
+            handler rethrows <see cref="T:Tebrazi.SharedKernel.Exceptions.AppException"/> untouched and converts anything else into the
+            route's OWN named 500 literal — Node's per-route catch blocks (patientNotes.js:63-66,
+            :82-84, :117-120, :136-138, :164-167, :177-179) — never a generic middleware body.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Services.NoteErrors.Node(System.String,System.Int32)">
+            <summary>A bare <c>{ "error": message }</c> at an arbitrary status. The message key is
+            dropped by the exception middleware whenever it equals the error label.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Services.NoteErrors.PhysicianOnly">
+            <summary><c>router.use(physicianOnly)</c> (patientNotes.js:15-22): 403 for a caller
+            whose userType claim is not exactly "PHYSICIAN". Checked before anything else —
+            a non-physician with an invalid patient id still gets this, not a 404.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.Services.NoteErrors.NotConnected">
+            <summary><c>403 {"error":"Not connected to this patient"}</c> — the
+            <c>validateConnection</c> failure on every patient-scoped route
+            (patientNotes.js:75-76, :90-91, :128-129, :144-145).</summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.Services.NoteErrors.Server">
+            <summary>The six per-route catch literals, keyed by route.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.PatientNoteGuards">
+            <summary>The route's catch-all (patientNotes.js's per-route try/catch): an AppException is
+            the route's DELIBERATE failure and keeps its body; anything else becomes the route's own
+            named 500, never the generic middleware body.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.PatientNoteGuards.RunAsync``2(Tebrazi.SharedKernel.Logging.IAppLogger{``0},System.String,System.String,System.Threading.CancellationToken,System.Func{System.Threading.Tasks.Task{``1}})">
+            <summary>Runs a handler body under its route's catch-all.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.PatientNoteGuards.RequirePhysicianConnectedAsync(System.String,System.String,System.String,Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,System.Threading.CancellationToken)">
+            <summary>
+            Gates 2 and 3, in order. <paramref name="patientUserId"/> may name anything at all — a
+            non-physician caller gets the physicianOnly 403 even for a syntactically-valid id, and a
+            physician connected to nobody gets the connection 403 before any lookup exists.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.ListNoteSummaryHandler">
+            <summary>
+            Port of <c>GET /api/patient-notes/bulk/summary</c> (patientNotes.js:37-67). It skips
+            validateConnection but STILL sits behind the physicianOnly middleware (router.use at
+            patientNotes.js:22) — a PATIENT caller gets
+            <c>403 {"error":"Only physicians can manage patient notes"}</c>, which the dual-backend
+            diff proved live (case patient__get__patient-notes-bulk-summary: Node 403). Key order
+            follows first encounter; the notes query has no orderBy, so neither backend promises which
+            of a patient's per-subprofile rows owns the key.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.ListNoteSummaryHandler.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientNotes.Application.UseCases.ListNoteSummaryHandler})">
+            <summary>
+            Port of <c>GET /api/patient-notes/bulk/summary</c> (patientNotes.js:37-67). It skips
+            validateConnection but STILL sits behind the physicianOnly middleware (router.use at
+            patientNotes.js:22) — a PATIENT caller gets
+            <c>403 {"error":"Only physicians can manage patient notes"}</c>, which the dual-backend
+            diff proved live (case patient__get__patient-notes-bulk-summary: Node 403). Key order
+            follows first encounter; the notes query has no orderBy, so neither backend promises which
+            of a patient's per-subprofile rows owns the key.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.GetPatientNoteHandler">
+            <summary>
+            Port of <c>GET /api/patient-notes/{patientUserId}</c> (patientNotes.js:73-85). The response
+            is the stored row, or the two-key degenerate literal
+            <c>{"content":"","isPinned":false}</c> when the physician has none — a missing note is an
+            empty note, never a 404. The two shapes share no key set, so the handler returns the wire
+            <see cref="T:System.Text.Json.Nodes.JsonNode"/> itself rather than forcing one record through both.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.GetPatientNoteHandler.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore,Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientNotes.Application.UseCases.GetPatientNoteHandler})">
+            <summary>
+            Port of <c>GET /api/patient-notes/{patientUserId}</c> (patientNotes.js:73-85). The response
+            is the stored row, or the two-key degenerate literal
+            <c>{"content":"","isPinned":false}</c> when the physician has none — a missing note is an
+            empty note, never a 404. The two shapes share no key set, so the handler returns the wire
+            <see cref="T:System.Text.Json.Nodes.JsonNode"/> itself rather than forcing one record through both.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.UpsertPatientNoteHandler">
+            <summary>
+            Port of <c>POST /api/patient-notes/{patientUserId}</c> (patientNotes.js:88-121) — an upsert
+            keyed on <c>(physician, patient, subprofileId || null)</c>. Update writes <c>isPinned</c>
+            ALWAYS (Node's <c>?? false</c>) but content only when the key was present; create defaults
+            content to the empty string. The 5000-char cap runs BEFORE the write, exactly where Node
+            checks it. Prisma's upsert is one round trip; here it is an explicit read-then-write, so a
+            concurrent same-triple create would surface as the route's 500 where Node might have
+            upserted — acceptable, and recorded in docs/patient-notes-surface.md.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.UpsertPatientNoteHandler.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNotesDbContext,Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore,Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientNotes.Application.UseCases.UpsertPatientNoteHandler})">
+            <summary>
+            Port of <c>POST /api/patient-notes/{patientUserId}</c> (patientNotes.js:88-121) — an upsert
+            keyed on <c>(physician, patient, subprofileId || null)</c>. Update writes <c>isPinned</c>
+            ALWAYS (Node's <c>?? false</c>) but content only when the key was present; create defaults
+            content to the empty string. The 5000-char cap runs BEFORE the write, exactly where Node
+            checks it. Prisma's upsert is one round trip; here it is an explicit read-then-write, so a
+            concurrent same-triple create would surface as the route's 500 where Node might have
+            upserted — acceptable, and recorded in docs/patient-notes-surface.md.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.ListPatientTagsHandler">
+            <summary>Port of <c>GET /api/patient-notes/{patientUserId}/tags</c>
+            (patientNotes.js:126-139) — the FULL tag rows, not the summary's three-key projection,
+            oldest first.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.ListPatientTagsHandler.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore,Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientNotes.Application.UseCases.ListPatientTagsHandler})">
+            <summary>Port of <c>GET /api/patient-notes/{patientUserId}/tags</c>
+            (patientNotes.js:126-139) — the FULL tag rows, not the summary's three-key projection,
+            oldest first.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.AddPatientTagHandler">
+            <summary>
+            Port of <c>POST /api/patient-notes/{patientUserId}/tags</c> (patientNotes.js:142-168).
+            Validation order is Node's: connection gate, then <c>tag</c> presence, then the 30-char cap,
+            then the color regex. The duplicate probe is the REAL unique index — the store surfaces its
+            violation as null and that is the 409, not a 500 (patientNotes.js:165 maps Prisma's P2002).
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.AddPatientTagHandler.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore,Tebrazi.SharedKernel.Abstractions.Directory.IConnectionDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientNotes.Application.UseCases.AddPatientTagHandler})">
+            <summary>
+            Port of <c>POST /api/patient-notes/{patientUserId}/tags</c> (patientNotes.js:142-168).
+            Validation order is Node's: connection gate, then <c>tag</c> presence, then the 30-char cap,
+            then the color regex. The duplicate probe is the REAL unique index — the store surfaces its
+            violation as null and that is the 409, not a 500 (patientNotes.js:165 maps Prisma's P2002).
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientNotes.Application.UseCases.DeletePatientTagHandler">
+            <summary>
+            Port of <c>DELETE /api/patient-notes/{patientUserId}/tags/{tagId}</c>
+            (patientNotes.js:171-180). The route runs behind <c>physicianOnly</c> but performs NO
+            <c>validateConnection</c> — any physician may delete any tag id they can name, including one
+            attached to a patient they are not connected to; the where clause carries the caller's
+            physicianUserId, so another physician's tag id deletes nothing. THE ANSWER IS ALWAYS
+            200 {"success":true} — a wrong id is not an error, because deleteMany returns a count
+            nobody reads. The patientUserId path segment is never read by Node either; it stays on the
+            command only so the route template matches.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientNotes.Application.UseCases.DeletePatientTagHandler.#ctor(Tebrazi.PatientNotes.Application.Abstractions.Persistence.IPatientNoteStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientNotes.Application.UseCases.DeletePatientTagHandler})">
+            <summary>
+            Port of <c>DELETE /api/patient-notes/{patientUserId}/tags/{tagId}</c>
+            (patientNotes.js:171-180). The route runs behind <c>physicianOnly</c> but performs NO
+            <c>validateConnection</c> — any physician may delete any tag id they can name, including one
+            attached to a patient they are not connected to; the where clause carries the caller's
+            physicianUserId, so another physician's tag id deletes nothing. THE ANSWER IS ALWAYS
+            200 {"success":true} — a wrong id is not an error, because deleteMany returns a count
+            nobody reads. The patientUserId path segment is never read by Node either; it stays on the
+            command only so the route template matches.
+            </summary>
+        </member>
+    </members>
+</doc>

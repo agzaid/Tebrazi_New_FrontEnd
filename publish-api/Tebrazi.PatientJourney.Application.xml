@@ -1,0 +1,2619 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Tebrazi.PatientJourney.Application</name>
+    </assembly>
+    <members>
+        <member name="T:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyDbContext">
+            <summary>The PatientJourney module's unit of work.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore">
+             <summary>
+             Every read and write the patient area's OWN tables need — vault documents, reminders and
+             chat turns. All three are keyed by the caller's user id and nothing in this interface takes
+             a clinic: the area serves the signed-in person's own record only.
+            
+             <para>A row owned by another user is returned as <c>null</c> here and surfaces as 404 in the
+             handler, never 403 — a 403 would confirm the id exists.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.ListDocumentsAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>The caller's live documents, newest first, optionally narrowed to one
+            family member or one category.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.GetDocumentAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Tracked, for a write. Null when absent OR owned by someone else.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.ListAllDocumentsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Every live document, for the export and the timeline merge.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.ListRemindersAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            The caller's reminders filtered the way the Reminders tab asks for them: both filters are
+            optional and a null means "any". Ordered by <c>RemindAt</c> ascending — the next thing
+            due is the first row.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.ListUpcomingRemindersAsync(System.String,System.DateTime,System.Threading.CancellationToken)">
+            <summary>ACTIVE reminders due within the window — the dashboard strip.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.AddRangeAndSaveRemindersAsync(System.Collections.Generic.IEnumerable{Tebrazi.PatientJourney.Domain.Entities.PatientReminder},System.Threading.CancellationToken)">
+            <summary>The medication-schedule expansion: several doses committed as one unit.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.ListRemindersByDrugAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Every ACTIVE dose generated for one drug — "pause this medication".</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.ListChatHistoryAsync(System.String,System.String,System.Int32,System.Threading.CancellationToken)">
+            <summary>The caller's turns, oldest first, capped at <paramref name="limit"/>.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.AddChatTurnAsync(Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage,Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage,System.Threading.CancellationToken)">
+            <summary>The user turn and the assistant turn commit together: a question without its
+            answer is never persisted.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse">
+             <summary>
+             One persisted Health Chat turn, in the shape the chat view renders:
+             <c>{ id, role, content, sessionId, createdAt, action }</c>.
+            
+             <para>Both routes speak this record — the history endpoint returns an array of them oldest
+             first, and <c>POST /chat</c> returns the single ASSISTANT turn it just wrote. The user turn
+             is not echoed: the client already has it on screen, and sending it back would duplicate the
+             bubble.</para>
+             </summary>
+             <param name="Id">The row id. Stable, so the client can key the list on it.</param>
+             <param name="Role">
+             <c>"user"</c> or <c>"assistant"</c> — the two literals the client switches on when choosing
+             which side of the thread to draw the bubble.
+             </param>
+             <param name="Content">
+             The turn's text. Assistant turns are Markdown and always end with the medical disclaimer;
+             any <c>ACTION:</c> directive the model emitted has already been lifted out into
+             <paramref name="Action"/> and removed from here.
+             </param>
+             <param name="SessionId">
+             The conversation this turn belongs to. The client echoes it back on the next question to
+             stay in the same thread, and omits it to start a new one.
+             </param>
+             <param name="CreatedAt">When the turn was written. Turns are immutable, so there is no "updatedAt".</param>
+             <param name="Action">
+             The suggested follow-up the assistant attached, e.g.
+             <c>{"type":"BOOK_APPOINTMENT"}</c> — passed through verbatim as it was stored, and
+             <c>null</c> for plain answers and for every user turn. Modelled as a raw JSON node rather
+             than a closed record so a new action type can ship without a backend change.
+             </param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.#ctor(System.String,System.String,System.String,System.String,System.DateTime,System.Text.Json.Nodes.JsonNode)">
+             <summary>
+             One persisted Health Chat turn, in the shape the chat view renders:
+             <c>{ id, role, content, sessionId, createdAt, action }</c>.
+            
+             <para>Both routes speak this record — the history endpoint returns an array of them oldest
+             first, and <c>POST /chat</c> returns the single ASSISTANT turn it just wrote. The user turn
+             is not echoed: the client already has it on screen, and sending it back would duplicate the
+             bubble.</para>
+             </summary>
+             <param name="Id">The row id. Stable, so the client can key the list on it.</param>
+             <param name="Role">
+             <c>"user"</c> or <c>"assistant"</c> — the two literals the client switches on when choosing
+             which side of the thread to draw the bubble.
+             </param>
+             <param name="Content">
+             The turn's text. Assistant turns are Markdown and always end with the medical disclaimer;
+             any <c>ACTION:</c> directive the model emitted has already been lifted out into
+             <paramref name="Action"/> and removed from here.
+             </param>
+             <param name="SessionId">
+             The conversation this turn belongs to. The client echoes it back on the next question to
+             stay in the same thread, and omits it to start a new one.
+             </param>
+             <param name="CreatedAt">When the turn was written. Turns are immutable, so there is no "updatedAt".</param>
+             <param name="Action">
+             The suggested follow-up the assistant attached, e.g.
+             <c>{"type":"BOOK_APPOINTMENT"}</c> — passed through verbatim as it was stored, and
+             <c>null</c> for plain answers and for every user turn. Modelled as a raw JSON node rather
+             than a closed record so a new action type can ship without a backend change.
+             </param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.Id">
+            <summary>The row id. Stable, so the client can key the list on it.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.Role">
+            <summary>
+            <c>"user"</c> or <c>"assistant"</c> — the two literals the client switches on when choosing
+            which side of the thread to draw the bubble.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.Content">
+            <summary>
+            The turn's text. Assistant turns are Markdown and always end with the medical disclaimer;
+            any <c>ACTION:</c> directive the model emitted has already been lifted out into
+            <paramref name="Action"/> and removed from here.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.SessionId">
+            <summary>
+            The conversation this turn belongs to. The client echoes it back on the next question to
+            stay in the same thread, and omits it to start a new one.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.CreatedAt">
+            <summary>When the turn was written. Turns are immutable, so there is no "updatedAt".</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ChatMessageResponse.Action">
+            <summary>
+            The suggested follow-up the assistant attached, e.g.
+            <c>{"type":"BOOK_APPOINTMENT"}</c> — passed through verbatim as it was stored, and
+            <c>null</c> for plain answers and for every user turn. Modelled as a raw JSON node rather
+            than a closed record so a new action type can ship without a backend change.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse">
+             <summary>
+             One row of the Reminders tab. The shape is the one documented in
+             <c>docs/patient-area.md</c> and the client reads it at the top level — there is no envelope.
+            
+             <para>The internal columns stay internal: <c>ScheduleKey</c>, <c>PrescriptionId</c> and
+             <c>Notes</c> are writer-side bookkeeping and nothing in the client renders them.</para>
+             </summary>
+             <param name="Id">The reminder id.</param>
+             <param name="Title">What the row says — medication doses carry the pill glyph and the dose
+             number.</param>
+             <param name="Description">The supporting line, null when there is none.</param>
+             <param name="Type">MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER, as a string.</param>
+             <param name="Status">ACTIVE | COMPLETED | DISMISSED | SNOOZED, as a string.</param>
+             <param name="RemindAt">When the reminder is next due.</param>
+             <param name="Recurrence">NONE | DAILY | WEEKLY | MONTHLY.</param>
+             <param name="CompletedAt">The last completion — set on a recurring row too, which keeps its
+             ACTIVE status while rolling forward.</param>
+             <param name="SnoozedUntil">Set only while the row is snoozed.</param>
+             <param name="DrugName">Set on medication-schedule rows; lets the client group doses.</param>
+             <param name="Dosage">Set on medication-schedule rows.</param>
+             <param name="SubprofileId">The family member this reminder belongs to, null for the caller.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.DateTime,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.String,System.String,System.String)">
+             <summary>
+             One row of the Reminders tab. The shape is the one documented in
+             <c>docs/patient-area.md</c> and the client reads it at the top level — there is no envelope.
+            
+             <para>The internal columns stay internal: <c>ScheduleKey</c>, <c>PrescriptionId</c> and
+             <c>Notes</c> are writer-side bookkeeping and nothing in the client renders them.</para>
+             </summary>
+             <param name="Id">The reminder id.</param>
+             <param name="Title">What the row says — medication doses carry the pill glyph and the dose
+             number.</param>
+             <param name="Description">The supporting line, null when there is none.</param>
+             <param name="Type">MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER, as a string.</param>
+             <param name="Status">ACTIVE | COMPLETED | DISMISSED | SNOOZED, as a string.</param>
+             <param name="RemindAt">When the reminder is next due.</param>
+             <param name="Recurrence">NONE | DAILY | WEEKLY | MONTHLY.</param>
+             <param name="CompletedAt">The last completion — set on a recurring row too, which keeps its
+             ACTIVE status while rolling forward.</param>
+             <param name="SnoozedUntil">Set only while the row is snoozed.</param>
+             <param name="DrugName">Set on medication-schedule rows; lets the client group doses.</param>
+             <param name="Dosage">Set on medication-schedule rows.</param>
+             <param name="SubprofileId">The family member this reminder belongs to, null for the caller.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Id">
+            <summary>The reminder id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Title">
+            <summary>What the row says — medication doses carry the pill glyph and the dose
+            number.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Description">
+            <summary>The supporting line, null when there is none.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Type">
+            <summary>MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER, as a string.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Status">
+            <summary>ACTIVE | COMPLETED | DISMISSED | SNOOZED, as a string.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.RemindAt">
+            <summary>When the reminder is next due.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Recurrence">
+            <summary>NONE | DAILY | WEEKLY | MONTHLY.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.CompletedAt">
+            <summary>The last completion — set on a recurring row too, which keeps its
+            ACTIVE status while rolling forward.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.SnoozedUntil">
+            <summary>Set only while the row is snoozed.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.DrugName">
+            <summary>Set on medication-schedule rows; lets the client group doses.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.Dosage">
+            <summary>Set on medication-schedule rows.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderResponse.SubprofileId">
+            <summary>The family member this reminder belongs to, null for the caller.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderMessageResponse">
+            <summary>The <c>{ message }</c> acknowledgement the reminder DELETE answers with.</summary>
+            <param name="Message">The human-readable confirmation.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderMessageResponse.#ctor(System.String)">
+            <summary>The <c>{ message }</c> acknowledgement the reminder DELETE answers with.</summary>
+            <param name="Message">The human-readable confirmation.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderMessageResponse.Message">
+            <summary>The human-readable confirmation.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderMapper">
+            <summary>Entity → wire. One place, so every reminder route answers the same shape.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderMapper.ToResponse(Tebrazi.PatientJourney.Domain.Entities.PatientReminder)">
+            <summary>Projects one reminder onto its wire shape.</summary>
+            <param name="reminder">The persisted row.</param>
+            <returns>The response the client reads.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.ReminderMapper.ToResponses(System.Collections.Generic.IEnumerable{Tebrazi.PatientJourney.Domain.Entities.PatientReminder})">
+            <summary>Projects a list, preserving the store's ordering.</summary>
+            <param name="reminders">The persisted rows.</param>
+            <returns>The responses, in the same order.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse">
+             <summary>
+             One Health Vault document as the patient app reads it.
+            
+             <para><c>FilePath</c> is deliberately ABSENT: the storage-relative path is an internal
+             detail, and publishing it would let a client guess at other people's paths. The only
+             handle the client gets is <see cref="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.FileUrl"/>, which points at the authenticated
+             download route and is therefore still ownership-checked on every hit.</para>
+             </summary>
+             <param name="Id">The document row id.</param>
+             <param name="Title">What the patient called it; falls back to the file name at upload.</param>
+             <param name="Category">LAB_RESULT | IMAGING | PRESCRIPTION | REPORT | VACCINATION | INSURANCE | OTHER.</param>
+             <param name="Description">Free text, or null.</param>
+             <param name="FileName">The name the browser sent, preserved for the download header.</param>
+             <param name="FileUrl"><c>/api/patient/vault/{id}/download</c> — never a storage path.</param>
+             <param name="FileSize">Bytes.</param>
+             <param name="MimeType">The content type recorded at upload.</param>
+             <param name="DocumentDate">When the document was ISSUED, which is not when it was uploaded.</param>
+             <param name="SubprofileId">The family member this document belongs to, or null for the account holder.</param>
+             <param name="Subprofile">
+             That family member's name and relation, resolved for the client — Node carries it as the
+             Prisma relation <c>include: { subprofile: { select: { name, relation } } }</c>
+             (healthVault.js:80). It is NOT redundant with <see cref="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.SubprofileId"/>: the member list the
+             client renders filter chips from (<c>GET /api/patient/family</c>) only returns ACTIVE
+             dependants, so a document tagged to a deactivated one has no name to look up and would render
+             as an unowned, unfilterable card. Resolving it here — through
+             <see cref="M:Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory.GetSubprofilesAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)"/>,
+             which has no <c>IsActive</c> predicate, exactly like the Prisma relation — is what keeps the
+             badge on the card.
+             </param>
+             <param name="VisitId">Set when the upload was attached to a logged visit.</param>
+             <param name="UploadedAt">The row's creation instant.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.Int64,System.String,System.Nullable{System.DateTime},System.String,Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultSubprofileResponse,System.String,System.DateTime)">
+             <summary>
+             One Health Vault document as the patient app reads it.
+            
+             <para><c>FilePath</c> is deliberately ABSENT: the storage-relative path is an internal
+             detail, and publishing it would let a client guess at other people's paths. The only
+             handle the client gets is <see cref="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.FileUrl"/>, which points at the authenticated
+             download route and is therefore still ownership-checked on every hit.</para>
+             </summary>
+             <param name="Id">The document row id.</param>
+             <param name="Title">What the patient called it; falls back to the file name at upload.</param>
+             <param name="Category">LAB_RESULT | IMAGING | PRESCRIPTION | REPORT | VACCINATION | INSURANCE | OTHER.</param>
+             <param name="Description">Free text, or null.</param>
+             <param name="FileName">The name the browser sent, preserved for the download header.</param>
+             <param name="FileUrl"><c>/api/patient/vault/{id}/download</c> — never a storage path.</param>
+             <param name="FileSize">Bytes.</param>
+             <param name="MimeType">The content type recorded at upload.</param>
+             <param name="DocumentDate">When the document was ISSUED, which is not when it was uploaded.</param>
+             <param name="SubprofileId">The family member this document belongs to, or null for the account holder.</param>
+             <param name="Subprofile">
+             That family member's name and relation, resolved for the client — Node carries it as the
+             Prisma relation <c>include: { subprofile: { select: { name, relation } } }</c>
+             (healthVault.js:80). It is NOT redundant with <see cref="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.SubprofileId"/>: the member list the
+             client renders filter chips from (<c>GET /api/patient/family</c>) only returns ACTIVE
+             dependants, so a document tagged to a deactivated one has no name to look up and would render
+             as an unowned, unfilterable card. Resolving it here — through
+             <see cref="M:Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory.GetSubprofilesAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)"/>,
+             which has no <c>IsActive</c> predicate, exactly like the Prisma relation — is what keeps the
+             badge on the card.
+             </param>
+             <param name="VisitId">Set when the upload was attached to a logged visit.</param>
+             <param name="UploadedAt">The row's creation instant.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.Id">
+            <summary>The document row id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.Title">
+            <summary>What the patient called it; falls back to the file name at upload.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.Category">
+            <summary>LAB_RESULT | IMAGING | PRESCRIPTION | REPORT | VACCINATION | INSURANCE | OTHER.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.Description">
+            <summary>Free text, or null.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.FileName">
+            <summary>The name the browser sent, preserved for the download header.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.FileUrl">
+            <summary><c>/api/patient/vault/{id}/download</c> — never a storage path.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.FileSize">
+            <summary>Bytes.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.MimeType">
+            <summary>The content type recorded at upload.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.DocumentDate">
+            <summary>When the document was ISSUED, which is not when it was uploaded.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.SubprofileId">
+            <summary>The family member this document belongs to, or null for the account holder.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.Subprofile">
+            <summary>
+            That family member's name and relation, resolved for the client — Node carries it as the
+            Prisma relation <c>include: { subprofile: { select: { name, relation } } }</c>
+            (healthVault.js:80). It is NOT redundant with <see cref="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.SubprofileId"/>: the member list the
+            client renders filter chips from (<c>GET /api/patient/family</c>) only returns ACTIVE
+            dependants, so a document tagged to a deactivated one has no name to look up and would render
+            as an unowned, unfilterable card. Resolving it here — through
+            <see cref="M:Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory.GetSubprofilesAsync(System.Collections.Generic.IReadOnlyCollection{System.String},System.Threading.CancellationToken)"/>,
+            which has no <c>IsActive</c> predicate, exactly like the Prisma relation — is what keeps the
+            badge on the card.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.VisitId">
+            <summary>Set when the upload was attached to a logged visit.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse.UploadedAt">
+            <summary>The row's creation instant.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultSubprofileResponse">
+            <summary>
+            The dependant a vault document is tagged to, in the two fields Node selects.
+            </summary>
+            <param name="Name">The dependant's display name.</param>
+            <param name="Relation">SELF | SPOUSE | CHILD | PARENT | SIBLING | OTHER.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultSubprofileResponse.#ctor(System.String,System.String)">
+            <summary>
+            The dependant a vault document is tagged to, in the two fields Node selects.
+            </summary>
+            <param name="Name">The dependant's display name.</param>
+            <param name="Relation">SELF | SPOUSE | CHILD | PARENT | SIBLING | OTHER.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultSubprofileResponse.Name">
+            <summary>The dependant's display name.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultSubprofileResponse.Relation">
+            <summary>SELF | SPOUSE | CHILD | PARENT | SIBLING | OTHER.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse">
+            <summary>
+            One row of the merged health timeline.
+            </summary>
+            <param name="Id">The source row's id — unique within its type, not across types.</param>
+            <param name="Type">VISIT | LAB | MEDICATION | DOCUMENT | EXTERNAL_VISIT.</param>
+            <param name="Date">The sort key, descending across the whole list.</param>
+            <param name="Title">The headline the client renders.</param>
+            <param name="Subtitle">The secondary line; never null, empty when there is nothing to say.</param>
+            <param name="Description">Longer free text where the source has it, otherwise null.</param>
+            <param name="Meta">
+            Type-specific extras. A dictionary rather than a union type because the client renders it
+            as a bag of optional chips and the key sets differ per type; it is never null, only empty.
+            </param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.#ctor(System.String,System.String,System.DateTime,System.String,System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>
+            One row of the merged health timeline.
+            </summary>
+            <param name="Id">The source row's id — unique within its type, not across types.</param>
+            <param name="Type">VISIT | LAB | MEDICATION | DOCUMENT | EXTERNAL_VISIT.</param>
+            <param name="Date">The sort key, descending across the whole list.</param>
+            <param name="Title">The headline the client renders.</param>
+            <param name="Subtitle">The secondary line; never null, empty when there is nothing to say.</param>
+            <param name="Description">Longer free text where the source has it, otherwise null.</param>
+            <param name="Meta">
+            Type-specific extras. A dictionary rather than a union type because the client renders it
+            as a bag of optional chips and the key sets differ per type; it is never null, only empty.
+            </param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Id">
+            <summary>The source row's id — unique within its type, not across types.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Type">
+            <summary>VISIT | LAB | MEDICATION | DOCUMENT | EXTERNAL_VISIT.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Date">
+            <summary>The sort key, descending across the whole list.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Title">
+            <summary>The headline the client renders.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Subtitle">
+            <summary>The secondary line; never null, empty when there is nothing to say.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Description">
+            <summary>Longer free text where the source has it, otherwise null.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.TimelineItemResponse.Meta">
+            <summary>
+            Type-specific extras. A dictionary rather than a union type because the client renders it
+            as a bag of optional chips and the key sets differ per type; it is never null, only empty.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse">
+            <summary>
+            The whole health record as one downloadable JSON document — the vault's own documents plus
+            everything the sibling modules hold about the caller.
+            </summary>
+            <param name="ExportedAt">ISO-8601 instant, a STRING so it serializes with millisecond "Z" form.</param>
+            <param name="Format">The export format banner, versioned so a reader can branch on it.</param>
+            <param name="Documents">Every live vault document, newest first.</param>
+            <param name="Visits">
+            The caller's platform visits, in the Visits module's own patient-facing shape (the SOAP note
+            already stripped). Typed <c>object</c> because that is what the module's query returns and
+            System.Text.Json serializes a value by its declared type unless that type is <c>object</c>.
+            </param>
+            <param name="Medications">The reconciled medication list, both sources, same caveat on the element type.</param>
+            <param name="ExternalVisits">Visits the patient logged themselves.</param>
+            <param name="Summary">The counters, so a reader can sanity-check a truncated download.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDocumentResponse},System.Collections.Generic.IReadOnlyList{System.Object},System.Collections.Generic.IReadOnlyList{System.Object},System.Collections.Generic.IReadOnlyList{Tebrazi.Patients.Application.ApiModels.Responses.ExternalVisitResponse},Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary)">
+            <summary>
+            The whole health record as one downloadable JSON document — the vault's own documents plus
+            everything the sibling modules hold about the caller.
+            </summary>
+            <param name="ExportedAt">ISO-8601 instant, a STRING so it serializes with millisecond "Z" form.</param>
+            <param name="Format">The export format banner, versioned so a reader can branch on it.</param>
+            <param name="Documents">Every live vault document, newest first.</param>
+            <param name="Visits">
+            The caller's platform visits, in the Visits module's own patient-facing shape (the SOAP note
+            already stripped). Typed <c>object</c> because that is what the module's query returns and
+            System.Text.Json serializes a value by its declared type unless that type is <c>object</c>.
+            </param>
+            <param name="Medications">The reconciled medication list, both sources, same caveat on the element type.</param>
+            <param name="ExternalVisits">Visits the patient logged themselves.</param>
+            <param name="Summary">The counters, so a reader can sanity-check a truncated download.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.ExportedAt">
+            <summary>ISO-8601 instant, a STRING so it serializes with millisecond "Z" form.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.Format">
+            <summary>The export format banner, versioned so a reader can branch on it.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.Documents">
+            <summary>Every live vault document, newest first.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.Visits">
+            <summary>
+            The caller's platform visits, in the Visits module's own patient-facing shape (the SOAP note
+            already stripped). Typed <c>object</c> because that is what the module's query returns and
+            System.Text.Json serializes a value by its declared type unless that type is <c>object</c>.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.Medications">
+            <summary>The reconciled medication list, both sources, same caveat on the element type.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.ExternalVisits">
+            <summary>Visits the patient logged themselves.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportResponse.Summary">
+            <summary>The counters, so a reader can sanity-check a truncated download.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary">
+            <summary>The export's tallies.</summary>
+            <param name="TotalDocuments">Vault documents included.</param>
+            <param name="TotalVisits">Platform visits included.</param>
+            <param name="TotalMedications">Reconciled medication entries included, both sources.</param>
+            <param name="TotalExternalVisits">Self-logged visits included.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary.#ctor(System.Int32,System.Int32,System.Int32,System.Int32)">
+            <summary>The export's tallies.</summary>
+            <param name="TotalDocuments">Vault documents included.</param>
+            <param name="TotalVisits">Platform visits included.</param>
+            <param name="TotalMedications">Reconciled medication entries included, both sources.</param>
+            <param name="TotalExternalVisits">Self-logged visits included.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary.TotalDocuments">
+            <summary>Vault documents included.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary.TotalVisits">
+            <summary>Platform visits included.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary.TotalMedications">
+            <summary>Reconciled medication entries included, both sources.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultExportSummary.TotalExternalVisits">
+            <summary>Self-logged visits included.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDownloadResponse">
+            <summary>
+            A document's bytes on their way to <c>File(...)</c>. Not an HTTP response shape — it never
+            reaches System.Text.Json; the controller unpacks it into a file result.
+            </summary>
+            <param name="Content">The whole file, buffered. Vault uploads are capped well below the LOH threshold.</param>
+            <param name="FileName">The name to put in the <c>Content-Disposition</c> header.</param>
+            <param name="ContentType">The recorded MIME type.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDownloadResponse.#ctor(System.Byte[],System.String,System.String)">
+            <summary>
+            A document's bytes on their way to <c>File(...)</c>. Not an HTTP response shape — it never
+            reaches System.Text.Json; the controller unpacks it into a file result.
+            </summary>
+            <param name="Content">The whole file, buffered. Vault uploads are capped well below the LOH threshold.</param>
+            <param name="FileName">The name to put in the <c>Content-Disposition</c> header.</param>
+            <param name="ContentType">The recorded MIME type.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDownloadResponse.Content">
+            <summary>The whole file, buffered. Vault uploads are capped well below the LOH threshold.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDownloadResponse.FileName">
+            <summary>The name to put in the <c>Content-Disposition</c> header.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultDownloadResponse.ContentType">
+            <summary>The recorded MIME type.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMessageResponse">
+            <summary>The <c>{ message }</c> acknowledgement the delete route returns.</summary>
+            <param name="Message">Human-readable confirmation.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMessageResponse.#ctor(System.String)">
+            <summary>The <c>{ message }</c> acknowledgement the delete route returns.</summary>
+            <param name="Message">Human-readable confirmation.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMessageResponse.Message">
+            <summary>Human-readable confirmation.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMapper">
+            <summary>
+            Entity to wire shape. One place, so the list, the single read, the upload, the update and
+            the export cannot drift from each other.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMapper.ToResponse(Tebrazi.PatientJourney.Domain.Entities.VaultDocument,Tebrazi.SharedKernel.Abstractions.Directory.SubprofileSummary)">
+            <summary>Projects a stored document onto its JSON shape.</summary>
+            <param name="document">The row to project.</param>
+            <param name="subprofile">
+            The dependant the row is tagged to, already resolved, or null for a document that belongs
+            to the account holder. Deliberately has NO default: every call site has to decide, because
+            a silently-omitted dependant is exactly the bug this parameter exists to stop.
+            </param>
+            <returns>The client-facing document.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMapper.ToResponses(System.Collections.Generic.IEnumerable{Tebrazi.PatientJourney.Domain.Entities.VaultDocument},System.Collections.Generic.IReadOnlyDictionary{System.String,Tebrazi.SharedKernel.Abstractions.Directory.SubprofileSummary})">
+            <summary>Projects a page of documents, looking each dependant up in a pre-batched map.</summary>
+            <param name="documents">The rows to project.</param>
+            <param name="subprofiles">Dependants keyed by id; a missing key simply yields a null badge.</param>
+            <returns>The client-facing documents, in the order given.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.ApiModels.Responses.VaultMapper.DownloadUrl(System.String)">
+            <summary>The authenticated download route for one document.</summary>
+            <param name="documentId">The document row id.</param>
+            <returns>A client-usable, ownership-checked URL.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.Services.MedicationSchedule">
+            <summary>
+            One dose schedule parsed out of a free-text frequency.
+            </summary>
+            <param name="DosesPerDay">How many times a day the drug is taken, clamped to 1–12.</param>
+            <param name="IntervalHours">The gap between doses, <c>round(24 / dosesPerDay)</c>.</param>
+            <param name="AsNeeded">
+            True when the text says PRN / "as needed". The dose count is NOT reduced — the Node util has
+            no PRN branch, so such a prescription still falls through to one daily dose and the port keeps
+            that row count. The flag only lets a caller label the schedule.
+            </param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationSchedule.#ctor(System.Int32,System.Int32,System.Boolean)">
+            <summary>
+            One dose schedule parsed out of a free-text frequency.
+            </summary>
+            <param name="DosesPerDay">How many times a day the drug is taken, clamped to 1–12.</param>
+            <param name="IntervalHours">The gap between doses, <c>round(24 / dosesPerDay)</c>.</param>
+            <param name="AsNeeded">
+            True when the text says PRN / "as needed". The dose count is NOT reduced — the Node util has
+            no PRN branch, so such a prescription still falls through to one daily dose and the port keeps
+            that row count. The flag only lets a caller label the schedule.
+            </param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.Services.MedicationSchedule.DosesPerDay">
+            <summary>How many times a day the drug is taken, clamped to 1–12.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.Services.MedicationSchedule.IntervalHours">
+            <summary>The gap between doses, <c>round(24 / dosesPerDay)</c>.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.Services.MedicationSchedule.AsNeeded">
+            <summary>
+            True when the text says PRN / "as needed". The dose count is NOT reduced — the Node util has
+            no PRN branch, so such a prescription still falls through to one daily dose and the port keeps
+            that row count. The flag only lets a caller label the schedule.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath">
+             <summary>
+             The port of <c>server/src/utils/medicationScheduleUtils.js</c>: free-text frequency →
+             doses per day, and doses per day → the default <c>"HH:mm"</c> dose times.
+            
+             <para>The alternation ORDER is the JS file's and must stay that way: "every N hours" wins over
+             everything, then an explicit "N times a day", then three / twice / four / once. Reordering it
+             changes real answers — "2 times a day" would stop being 2 the moment the numeric branch moved
+             below the word branches.</para>
+            
+             <para>Beyond the JS patterns this adds the British abbreviations the Node util misses —
+             <c>bd</c>, <c>tds</c>, <c>qds</c>, <c>qd</c> — each word-bounded so they cannot fire from
+             inside another word. They are appended to the branch that already carries their US twin
+             (<c>bid</c>, <c>tid</c>, <c>qid</c>, <c>od</c>), so the branch order is untouched and every
+             input the JS file recognised still returns the JS answer.</para>
+            
+             <para>Pure and static: no clock, no store, no I/O. The caller turns an <c>"HH:mm"</c> into a
+             real instant, because only the caller knows which day the dose belongs to.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.ParseFrequency(System.String)">
+            <summary>
+            Reads a frequency string the way <c>parseFrequency</c> does.
+            </summary>
+            <param name="frequency">Free text — "BID", "3 times a day", "every 8 hours", "tds", "PRN".
+            Null, blank or unrecognised text means once daily, which is the JS fallback.</param>
+            <returns>The dose count, the interval between doses, and whether the text reads as PRN.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.GetDefaultDoseTimes(System.Int32)">
+            <summary>
+            The medically sensible default dose times for a dose count — <c>getDefaultDoseTimes</c>.
+            </summary>
+            <param name="dosesPerDay">Doses per day, normally straight from
+            <see cref="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.ParseFrequency(System.String)"/>.</param>
+            <returns>One <c>"HH:mm"</c> per dose, in the order the doses are taken.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.ResolveDoseTimes(System.String,System.String)">
+            <summary>
+            The dose times an actual medication schedule uses: the caller's first dose spaced by the
+            parsed interval when one was given, otherwise the defaults for that dose count.
+            </summary>
+            <param name="frequency">The free-text frequency.</param>
+            <param name="firstDoseTime">An <c>"HH:mm"</c> or an ISO datetime whose time-of-day is
+            taken. Null, blank or unparseable falls back to the default times.</param>
+            <returns>One <c>"HH:mm"</c> per dose, in the order the doses are taken.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.TryParseTimeOfDay(System.String,System.TimeSpan@)">
+            <summary>
+            Reads a dose time. Accepts <c>"HH:mm"</c>, <c>"H:mm"</c> and <c>"HH:mm:ss"</c>, and an ISO
+            datetime, of which only the time-of-day survives — the day a dose belongs to is the
+            caller's decision, never the string's.
+            </summary>
+            <param name="value">The text to read.</param>
+            <param name="timeOfDay">The time of day when this returns true; otherwise
+            <see cref="F:System.TimeSpan.Zero"/>.</param>
+            <returns>True when <paramref name="value"/> carried a usable time of day.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.EvenlySpacedFrom8Am(System.Int32)">
+            <summary>
+            Five or more doses: evenly spaced from 08:00, wrapping past midnight. The minute total is
+            rounded BEFORE it is split into hours and minutes, which is the one deliberate departure
+            from the JS — it floors the hour and rounds the minute independently, so a dose count that
+            does not divide 1440 (7, 11) can print an impossible <c>"HH:60"</c> there.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.JsRound(System.Double)">
+            <summary>JS <c>Math.round</c>: halves go UP, not to even, which is what
+            <c>Math.Round</c> would do.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.ParseNumber(System.ReadOnlySpan{System.Char})">
+            <summary>A digit run too long for a double is impossible; a failed parse means the regex
+            matched nothing useful, and one dose a day is the file's fallback everywhere.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.EveryNHoursPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>every\\s*(\\d+)\\s*h</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match a character in the set [Ee].<br/>
+            ○ Match a character in the set [Vv].<br/>
+            ○ Match a character in the set [Ee].<br/>
+            ○ Match a character in the set [Rr].<br/>
+            ○ Match a character in the set [Yy].<br/>
+            ○ Match a whitespace character atomically any number of times.<br/>
+            ○ 1st capture group.<br/>
+                ○ Match a Unicode digit atomically at least once.<br/>
+            ○ Match a whitespace character atomically any number of times.<br/>
+            ○ Match a character in the set [Hh].<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.TimesPerDayPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>(\\d+)\\s*times?\\s*(?:a\\s*day|daily|/\\s*day)</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ 1st capture group.<br/>
+                ○ Match a Unicode digit atomically at least once.<br/>
+            ○ Match a whitespace character atomically any number of times.<br/>
+            ○ Match a character in the set [Tt].<br/>
+            ○ Match a character in the set [Ii].<br/>
+            ○ Match a character in the set [Mm].<br/>
+            ○ Match a character in the set [Ee].<br/>
+            ○ Match a character in the set [Ss] atomically, optionally.<br/>
+            ○ Match a whitespace character atomically any number of times.<br/>
+            ○ Match with 3 alternative expressions, atomically.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Aa].<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match a character in the set [Aa].<br/>
+                    ○ Match a character in the set [Yy].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match a character in the set [Aa].<br/>
+                    ○ Match a character in the set [Ii].<br/>
+                    ○ Match a character in the set [Ll].<br/>
+                    ○ Match a character in the set [Yy].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match '/'.<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match a character in the set [Aa].<br/>
+                    ○ Match a character in the set [Yy].<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.TimesCountPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>(\\d+)\\s*times?</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ 1st capture group.<br/>
+                ○ Match a Unicode digit atomically at least once.<br/>
+            ○ Match a whitespace character atomically any number of times.<br/>
+            ○ Match a character in the set [Tt].<br/>
+            ○ Match a character in the set [Ii].<br/>
+            ○ Match a character in the set [Mm].<br/>
+            ○ Match a character in the set [Ee].<br/>
+            ○ Match a character in the set [Ss] atomically, optionally.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.ThreeTimesPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>three\\s*times|thrice|t\\.?i\\.?d|\\bt\\.?d\\.?s\\b</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match with 2 alternative expressions, atomically.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Tt].<br/>
+                    ○ Match with 2 alternative expressions, atomically.<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Hh].<br/>
+                            ○ Match a character in the set [Rr].<br/>
+                            ○ Match with 2 alternative expressions, atomically.<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Ee] exactly 2 times.<br/>
+                                    ○ Match a whitespace character atomically any number of times.<br/>
+                                    ○ Match a character in the set [Tt].<br/>
+                                    ○ Match a character in the set [Ii].<br/>
+                                    ○ Match a character in the set [Mm].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                                    ○ Match a character in the set [Ss].<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Ii].<br/>
+                                    ○ Match a character in the set [Cc].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match '.' atomically, optionally.<br/>
+                            ○ Match a character in the set [Ii].<br/>
+                            ○ Match '.' atomically, optionally.<br/>
+                            ○ Match a character in the set [Dd].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match if at a word boundary.<br/>
+                    ○ Match a character in the set [Tt].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Ss].<br/>
+                    ○ Match if at a word boundary.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.TwiceDailyPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>twice|two\\s*times|b\\.?i\\.?d|2\\s*x|\\bb\\.?d\\b</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match with 4 alternative expressions, atomically.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Tt].<br/>
+                    ○ Match a character in the set [Ww].<br/>
+                    ○ Match with 2 alternative expressions, atomically.<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Ii].<br/>
+                            ○ Match a character in the set [Cc].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Oo].<br/>
+                            ○ Match a whitespace character atomically any number of times.<br/>
+                            ○ Match a character in the set [Tt].<br/>
+                            ○ Match a character in the set [Ii].<br/>
+                            ○ Match a character in the set [Mm].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                            ○ Match a character in the set [Ss].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Bb].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Ii].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match '2'.<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match a character in the set [Xx].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match if at a word boundary.<br/>
+                    ○ Match a character in the set [Bb].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match if at a word boundary.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.FourTimesPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>four\\s*times|q\\.?i\\.?d|4\\s*x|\\bq\\.?d\\.?s\\b</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match with 4 alternative expressions, atomically.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Ff].<br/>
+                    ○ Match a character in the set [Oo].<br/>
+                    ○ Match a character in the set [Uu].<br/>
+                    ○ Match a character in the set [Rr].<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match a character in the set [Tt].<br/>
+                    ○ Match a character in the set [Ii].<br/>
+                    ○ Match a character in the set [Mm].<br/>
+                    ○ Match a character in the set [Ee].<br/>
+                    ○ Match a character in the set [Ss].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Qq].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Ii].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match '4'.<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match a character in the set [Xx].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match if at a word boundary.<br/>
+                    ○ Match a character in the set [Qq].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Ss].<br/>
+                    ○ Match if at a word boundary.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.OnceDailyPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>once|one\\s*time|o\\.?d|1\\s*x|\\bq\\.?d\\b</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match with 3 alternative expressions, atomically.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Oo].<br/>
+                    ○ Match with 2 alternative expressions, atomically.<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Nn].<br/>
+                            ○ Match with 2 alternative expressions, atomically.<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Cc].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                                    ○ Match a whitespace character atomically any number of times.<br/>
+                                    ○ Match a character in the set [Tt].<br/>
+                                    ○ Match a character in the set [Ii].<br/>
+                                    ○ Match a character in the set [Mm].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match '.' atomically, optionally.<br/>
+                            ○ Match a character in the set [Dd].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match '1'.<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match a character in the set [Xx].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match if at a word boundary.<br/>
+                    ○ Match a character in the set [Qq].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Dd].<br/>
+                    ○ Match if at a word boundary.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.MedicationScheduleMath.AsNeededPattern">
+            <remarks>
+            Pattern:<br/>
+            <code>\\bp\\.?r\\.?n\\b|as\\s*needed|as\\s*required|when\\s*(?:needed|required|necessary)</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match with 3 alternative expressions, atomically.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match if at a word boundary.<br/>
+                    ○ Match a character in the set [Pp].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Rr].<br/>
+                    ○ Match '.' atomically, optionally.<br/>
+                    ○ Match a character in the set [Nn].<br/>
+                    ○ Match if at a word boundary.<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Aa].<br/>
+                    ○ Match a character in the set [Ss].<br/>
+                    ○ Atomic group.<br/>
+                        ○ Match a whitespace character atomically any number of times.<br/>
+                        ○ Match with 2 alternative expressions, atomically.<br/>
+                            ○ Match a sequence of expressions.<br/>
+                                ○ Match a character in the set [Nn].<br/>
+                                ○ Match a character in the set [Ee] exactly 2 times.<br/>
+                                ○ Match a character in the set [Dd].<br/>
+                                ○ Match a character in the set [Ee].<br/>
+                                ○ Match a character in the set [Dd].<br/>
+                            ○ Match a sequence of expressions.<br/>
+                                ○ Match a character in the set [Rr].<br/>
+                                ○ Match a character in the set [Ee].<br/>
+                                ○ Match a character in the set [Qq].<br/>
+                                ○ Match a character in the set [Uu].<br/>
+                                ○ Match a character in the set [Ii].<br/>
+                                ○ Match a character in the set [Rr].<br/>
+                                ○ Match a character in the set [Ee].<br/>
+                                ○ Match a character in the set [Dd].<br/>
+                ○ Match a sequence of expressions.<br/>
+                    ○ Match a character in the set [Ww].<br/>
+                    ○ Match a character in the set [Hh].<br/>
+                    ○ Match a character in the set [Ee].<br/>
+                    ○ Match a character in the set [Nn].<br/>
+                    ○ Match a whitespace character atomically any number of times.<br/>
+                    ○ Match with 3 alternative expressions, atomically.<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Nn].<br/>
+                            ○ Match a character in the set [Ee] exactly 2 times.<br/>
+                            ○ Match a character in the set [Dd].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                            ○ Match a character in the set [Dd].<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Rr].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                            ○ Match a character in the set [Qq].<br/>
+                            ○ Match a character in the set [Uu].<br/>
+                            ○ Match a character in the set [Ii].<br/>
+                            ○ Match a character in the set [Rr].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                            ○ Match a character in the set [Dd].<br/>
+                        ○ Match a sequence of expressions.<br/>
+                            ○ Match a character in the set [Nn].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                            ○ Match a character in the set [Cc].<br/>
+                            ○ Match a character in the set [Ee].<br/>
+                            ○ Match a character in the set [Ss] exactly 2 times.<br/>
+                            ○ Match a character in the set [Aa].<br/>
+                            ○ Match a character in the set [Rr].<br/>
+                            ○ Match a character in the set [Yy].<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.Services.PatientJourneyErrors">
+            <summary>
+            The patient area's error vocabulary. Bodies match the rest of the API —
+            <c>{"error": "..."}</c> — because the React client reads <c>err.response.data.error</c>
+            everywhere and a ProblemDetails body would render as "undefined".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.Services.PatientJourneyErrors.NotFound(System.String)">
+            <summary>
+            The single 404 used for "no such row" AND "row belongs to someone else". Returning 403
+            for the second case would confirm the id exists, which is exactly what a vault must not
+            do.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryQuery">
+            <summary>
+            The caller's Health Chat transcript, oldest first — what the view replays when the tab
+            opens.
+            </summary>
+            <param name="UserId">The signed-in person. Never a route parameter: the thread is private.</param>
+            <param name="SessionId">
+            One conversation. Null or blank means "every session", which is what the client asks for
+            when it restores the last thread without knowing its id yet.
+            </param>
+            <param name="Limit">
+            How many of the MOST RECENT turns to return, before they are flipped back into reading
+            order. Clamped to 1..200; anything at or below zero falls back to the default 50.
+            </param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryQuery.#ctor(System.String,System.String,System.Int32)">
+            <summary>
+            The caller's Health Chat transcript, oldest first — what the view replays when the tab
+            opens.
+            </summary>
+            <param name="UserId">The signed-in person. Never a route parameter: the thread is private.</param>
+            <param name="SessionId">
+            One conversation. Null or blank means "every session", which is what the client asks for
+            when it restores the last thread without knowing its id yet.
+            </param>
+            <param name="Limit">
+            How many of the MOST RECENT turns to return, before they are flipped back into reading
+            order. Clamped to 1..200; anything at or below zero falls back to the default 50.
+            </param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryQuery.UserId">
+            <summary>The signed-in person. Never a route parameter: the thread is private.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryQuery.SessionId">
+            <summary>
+            One conversation. Null or blank means "every session", which is what the client asks for
+            when it restores the last thread without knowing its id yet.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryQuery.Limit">
+            <summary>
+            How many of the MOST RECENT turns to return, before they are flipped back into reading
+            order. Clamped to 1..200; anything at or below zero falls back to the default 50.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryHandler">
+            <summary>
+            Reads the transcript. No AI involved and no writes — a patient can always read back what was
+            already said, even with no provider configured.
+            </summary>
+            <param name="store">The patient area's own tables.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Reads the transcript. No AI involved and no writes — a patient can always read back what was
+            already said, even with no provider configured.
+            </summary>
+            <param name="store">The patient area's own tables.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.GetChatHistoryQuery,System.Threading.CancellationToken)">
+            <summary>Loads the turns and maps them to the wire shape.</summary>
+            <param name="request">The query.</param>
+            <param name="cancellationToken">The request-abort token.</param>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatCommand">
+            <summary>
+            Asks the Health Assistant a question about the caller's own record and persists the
+            exchange. Port of <c>POST /api/v1/ai/health-chat</c> (ai.js:35-288), minus the Node route's
+            MicroMind fallback — that path forwarded the bare question to a third party, and this area
+            answers 503 instead rather than quietly changing who is answering.
+            </summary>
+            <param name="UserId">The signed-in person; both the subject of the records and the author of the turn.</param>
+            <param name="Question">The question as typed. Blank is a 400, never an empty call to a provider.</param>
+            <param name="SessionId">
+            The thread to continue. Null or blank starts a new one, whose id is minted here and echoed
+            on the response so the client can send it with the next question.
+            </param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatCommand.#ctor(System.String,System.String,System.String)">
+            <summary>
+            Asks the Health Assistant a question about the caller's own record and persists the
+            exchange. Port of <c>POST /api/v1/ai/health-chat</c> (ai.js:35-288), minus the Node route's
+            MicroMind fallback — that path forwarded the bare question to a third party, and this area
+            answers 503 instead rather than quietly changing who is answering.
+            </summary>
+            <param name="UserId">The signed-in person; both the subject of the records and the author of the turn.</param>
+            <param name="Question">The question as typed. Blank is a 400, never an empty call to a provider.</param>
+            <param name="SessionId">
+            The thread to continue. Null or blank starts a new one, whose id is minted here and echoed
+            on the response so the client can send it with the next question.
+            </param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatCommand.UserId">
+            <summary>The signed-in person; both the subject of the records and the author of the turn.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatCommand.Question">
+            <summary>The question as typed. Blank is a 400, never an empty call to a provider.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatCommand.SessionId">
+            <summary>
+            The thread to continue. Null or blank starts a new one, whose id is minted here and echoed
+            on the response so the client can send it with the next question.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatHandler">
+             <summary>
+             The RAG turn: retrieve the caller's record, replay the recent conversation, ask the gateway,
+             then commit BOTH turns together.
+            
+             <para><b>Nothing is written before an answer exists.</b> The user turn and the assistant turn
+             go in as one unit (<see cref="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.AddChatTurnAsync(Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage,Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage,System.Threading.CancellationToken)"/>), so a failed or
+             unconfigured provider leaves no orphan question in the transcript — a thread that replayed a
+             question with no answer would read as if the assistant had ignored the patient.</para>
+            
+             <para><b>An empty record still works.</b> The grounding context is fetched by sending the
+             Patients module's own <see cref="T:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryQuery"/> through the mediator; that
+             query 404s for a patient who has not created a profile yet. A brand-new patient must still be
+             able to ask a question, so a failure there degrades to "no records on file" rather than
+             propagating.</para>
+             </summary>
+             <param name="store">The chat table.</param>
+             <param name="ai">The single door to every model call.</param>
+             <param name="mediator">Used to borrow the Patients module's health summary; never its DbContext.</param>
+             <param name="logger">Records degraded context retrieval and provider failures.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.SharedKernel.Abstractions.IAiGateway,Tebrazi.SharedKernel.Mediation.IMediator,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientJourney.Application.UseCases.AskHealthChatHandler})">
+             <summary>
+             The RAG turn: retrieve the caller's record, replay the recent conversation, ask the gateway,
+             then commit BOTH turns together.
+            
+             <para><b>Nothing is written before an answer exists.</b> The user turn and the assistant turn
+             go in as one unit (<see cref="M:Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore.AddChatTurnAsync(Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage,Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage,System.Threading.CancellationToken)"/>), so a failed or
+             unconfigured provider leaves no orphan question in the transcript — a thread that replayed a
+             question with no answer would read as if the assistant had ignored the patient.</para>
+            
+             <para><b>An empty record still works.</b> The grounding context is fetched by sending the
+             Patients module's own <see cref="T:Tebrazi.Patients.Application.UseCases.GetPatientHealthSummaryQuery"/> through the mediator; that
+             query 404s for a patient who has not created a profile yet. A brand-new patient must still be
+             able to ask a question, so a failure there degrades to "no records on file" rather than
+             propagating.</para>
+             </summary>
+             <param name="store">The chat table.</param>
+             <param name="ai">The single door to every model call.</param>
+             <param name="mediator">Used to borrow the Patients module's health summary; never its DbContext.</param>
+             <param name="logger">Records degraded context retrieval and provider failures.</param>
+        </member>
+        <member name="F:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatHandler.HistoryTurns">
+            <summary>How many earlier turns are replayed to the model (ai.js:184).</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.AskHealthChatCommand,System.Threading.CancellationToken)">
+            <summary>Runs the turn.</summary>
+            <param name="request">The question.</param>
+            <param name="cancellationToken">The request-abort token.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.AskHealthChatHandler.LoadContextAsync(System.Threading.CancellationToken)">
+            <summary>
+            The grounding context: the Patients module's own Markdown health summary, borrowed
+            through the mediator so the chat cannot drift from what <c>GET /health-summary</c>
+            shows. Any failure — no profile yet, a store hiccup — degrades to no context.
+            </summary>
+            <param name="cancellationToken">The request-abort token.</param>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.HealthChat">
+            <summary>
+            Prompt assembly, action extraction and entity-to-wire mapping for the two chat routes.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.PatientJourney.Application.UseCases.HealthChat.DefaultLimit">
+            <summary>The default page of history when the client sends no <c>limit</c>.</summary>
+        </member>
+        <member name="F:Tebrazi.PatientJourney.Application.UseCases.HealthChat.Disclaimer">
+            <summary>
+            The exact line ai.js:218 makes the model end every answer with. Appended here when the
+            model forgets it: a medical answer without the disclaimer must never reach a patient.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.PatientJourney.Application.UseCases.HealthChat.ActionPattern">
+            <summary>
+            ai.js:239's own pattern, including its tolerance for a single flat JSON object only —
+            a nested brace ends the match, and the directive is then left in the text rather than
+            being half-parsed.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.ClampLimit(System.Int32)">
+            <summary>Applies the history endpoint's documented bounds.</summary>
+            <param name="limit">The requested page size.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.ToResponse(Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage)">
+            <summary>Maps a stored turn onto the wire record, parsing the stored action if any.</summary>
+            <param name="message">The persisted turn.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.SplitAction(System.String)">
+            <summary>
+            Lifts the trailing <c>ACTION:{…}</c> directive out of the completion: the patient reads
+            prose, the client reads a button. Also guarantees the disclaimer.
+            </summary>
+            <param name="completion">The gateway's raw text.</param>
+            <returns>The answer to show, and the action JSON to store (null when there is none).</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.BuildSystemPrompt(System.String,System.Collections.Generic.IReadOnlyList{Tebrazi.PatientJourney.Domain.Entities.HealthChatMessage})">
+            <summary>
+            The system prompt — ai.js:198-225, with the Patients module's health summary standing in
+            for the Node route's hand-assembled context block.
+            </summary>
+            <param name="context">The caller's Markdown health summary, or null when there is none.</param>
+            <param name="history">The recent turns, oldest first.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.TryCanonicalize(System.String)">
+            <summary>Re-serializes the directive so only well-formed JSON is ever stored.</summary>
+            <param name="candidate">The matched brace block.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.ParseAction(System.String)">
+            <summary>Parses a stored action back into a node for the response, tolerating junk.</summary>
+            <param name="actionJson">The stored text, or null.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.HealthChat.Truncate(System.String,System.Int32)">
+            <summary>Caps a replayed turn so one long answer cannot crowd out the records.</summary>
+            <param name="value">The turn's text.</param>
+            <param name="max">The character budget.</param>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ServiceUnavailableException">
+             <summary>
+             503 — a dependency the endpoint needs is not available. The kernel models 400/401/403/404/
+             409/410 but not this one, and the patient area needs it for exactly one case: a question
+             asked with no AI provider configured.
+            
+             <para>The error label and the message are deliberately the same string, because
+             <c>ExceptionHandlingMiddleware</c> omits <c>message</c> when it equals <c>error</c> — which
+             is what makes the body the documented <c>{"error":"AI assistant is not configured"}</c>
+             and nothing else.</para>
+             </summary>
+             <param name="message">The label the client displays, used as both <c>error</c> and <c>message</c>.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ServiceUnavailableException.#ctor(System.String)">
+             <summary>
+             503 — a dependency the endpoint needs is not available. The kernel models 400/401/403/404/
+             409/410 but not this one, and the patient area needs it for exactly one case: a question
+             asked with no AI provider configured.
+            
+             <para>The error label and the message are deliberately the same string, because
+             <c>ExceptionHandlingMiddleware</c> omits <c>message</c> when it equals <c>error</c> — which
+             is what makes the body the documented <c>{"error":"AI assistant is not configured"}</c>
+             and nothing else.</para>
+             </summary>
+             <param name="message">The label the client displays, used as both <c>error</c> and <c>message</c>.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ServiceUnavailableException.StatusCode">
+            <summary>Always 503.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ReminderTime">
+            <summary>
+            The window the dashboard strip asks for, and the shared date reading.
+            </summary>
+        </member>
+        <member name="F:Tebrazi.PatientJourney.Application.UseCases.ReminderTime.UpcomingWindowDays">
+            <summary>"Upcoming" is the next seven days (docs/patient-area.md, Reminders).</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ReminderTime.Parse(System.String)">
+            <summary>
+            Reads a client timestamp. An offset-bearing or UTC string keeps its instant; a bare
+            "2026-02-04T08:00" is read as UTC rather than as the server's local time, because the row
+            is stored and compared in UTC and guessing an offset would move every reminder by it.
+            </summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ListRemindersQuery">
+            <summary>The caller's reminders, soonest first, optionally narrowed.</summary>
+            <param name="UserId">The signed-in person.</param>
+            <param name="Type">MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER; null means any.</param>
+            <param name="Status">ACTIVE | COMPLETED | DISMISSED | SNOOZED; null means any.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListRemindersQuery.#ctor(System.String,System.String,System.String)">
+            <summary>The caller's reminders, soonest first, optionally narrowed.</summary>
+            <param name="UserId">The signed-in person.</param>
+            <param name="Type">MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER; null means any.</param>
+            <param name="Status">ACTIVE | COMPLETED | DISMISSED | SNOOZED; null means any.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListRemindersQuery.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListRemindersQuery.Type">
+            <summary>MEDICATION | APPOINTMENT | HEALTH | FOLLOW_UP | OTHER; null means any.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListRemindersQuery.Status">
+            <summary>ACTIVE | COMPLETED | DISMISSED | SNOOZED; null means any.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ListRemindersHandler">
+            <summary>Port of <c>GET /api/reminders</c>. Both filters are optional and absent means
+            "any" — the tab sends neither on first load.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListRemindersHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>Port of <c>GET /api/reminders</c>. Both filters are optional and absent means
+            "any" — the tab sends neither on first load.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListRemindersHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.ListRemindersQuery,System.Threading.CancellationToken)">
+            <summary>Reads the filtered list.</summary>
+            <param name="request">The query.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The reminders, ordered by <c>remindAt</c> ascending.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersQuery">
+            <summary>The dashboard strip: ACTIVE reminders due inside the next seven days.</summary>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersQuery.#ctor(System.String)">
+            <summary>The dashboard strip: ACTIVE reminders due inside the next seven days.</summary>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersQuery.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersHandler">
+            <summary>
+            Port of <c>GET /api/reminders/upcoming</c>. The window has no lower bound: an ACTIVE reminder
+            whose time already passed is still shown, because a missed dose is exactly what the strip
+            exists to surface.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Port of <c>GET /api/reminders/upcoming</c>. The window has no lower bound: an ACTIVE reminder
+            whose time already passed is still shown, because a missed dose is exactly what the strip
+            exists to surface.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.ListUpcomingRemindersQuery,System.Threading.CancellationToken)">
+            <summary>Reads the window.</summary>
+            <param name="request">The query.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The ACTIVE reminders due within seven days, soonest first.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand">
+            <summary>Creates one reminder for the caller.</summary>
+            <param name="UserId">The signed-in person — never a body field, so nobody can write a
+            reminder into another account.</param>
+            <param name="SubprofileId">The family member it belongs to, null for the caller.</param>
+            <param name="Title">Required.</param>
+            <param name="Description">Optional supporting line.</param>
+            <param name="Type">Defaults to OTHER when blank.</param>
+            <param name="RemindAt">Required, as the client's timestamp string.</param>
+            <param name="Recurrence">NONE | DAILY | WEEKLY | MONTHLY; blank means NONE.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>Creates one reminder for the caller.</summary>
+            <param name="UserId">The signed-in person — never a body field, so nobody can write a
+            reminder into another account.</param>
+            <param name="SubprofileId">The family member it belongs to, null for the caller.</param>
+            <param name="Title">Required.</param>
+            <param name="Description">Optional supporting line.</param>
+            <param name="Type">Defaults to OTHER when blank.</param>
+            <param name="RemindAt">Required, as the client's timestamp string.</param>
+            <param name="Recurrence">NONE | DAILY | WEEKLY | MONTHLY; blank means NONE.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.UserId">
+            <summary>The signed-in person — never a body field, so nobody can write a
+            reminder into another account.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.SubprofileId">
+            <summary>The family member it belongs to, null for the caller.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.Title">
+            <summary>Required.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.Description">
+            <summary>Optional supporting line.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.Type">
+            <summary>Defaults to OTHER when blank.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.RemindAt">
+            <summary>Required, as the client's timestamp string.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand.Recurrence">
+            <summary>NONE | DAILY | WEEKLY | MONTHLY; blank means NONE.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.CreateReminderHandler">
+            <summary>
+            Port of <c>POST /api/reminders</c> (reminders.js:179-226). Node's single guard is
+            <c>!title || !remindAt</c>; here the two are reported separately because the client renders
+            the message verbatim and "remindAt is required" is the one a user can act on. An unparseable
+            <c>remindAt</c> is the same failure as a missing one — Node would have stored an Invalid Date
+            and died at Prisma.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CreateReminderHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Port of <c>POST /api/reminders</c> (reminders.js:179-226). Node's single guard is
+            <c>!title || !remindAt</c>; here the two are reported separately because the client renders
+            the message verbatim and "remindAt is required" is the one a user can act on. An unparseable
+            <c>remindAt</c> is the same failure as a missing one — Node would have stored an Invalid Date
+            and died at Prisma.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CreateReminderHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.CreateReminderCommand,System.Threading.CancellationToken)">
+            <summary>Validates and writes the row.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The created reminder.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand">
+            <summary>Partially updates one reminder.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person; a row owned by anyone else is a 404.</param>
+            <param name="Title">Left alone when blank.</param>
+            <param name="Description">An empty string clears it; null leaves it.</param>
+            <param name="Type">Left alone when blank.</param>
+            <param name="RemindAt">Left alone when absent; a non-empty unparseable value is a 400.</param>
+            <param name="Recurrence">Left alone when blank.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>Partially updates one reminder.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person; a row owned by anyone else is a 404.</param>
+            <param name="Title">Left alone when blank.</param>
+            <param name="Description">An empty string clears it; null leaves it.</param>
+            <param name="Type">Left alone when blank.</param>
+            <param name="RemindAt">Left alone when absent; a non-empty unparseable value is a 400.</param>
+            <param name="Recurrence">Left alone when blank.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.Id">
+            <summary>The reminder.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.UserId">
+            <summary>The signed-in person; a row owned by anyone else is a 404.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.Title">
+            <summary>Left alone when blank.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.Description">
+            <summary>An empty string clears it; null leaves it.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.Type">
+            <summary>Left alone when blank.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.RemindAt">
+            <summary>Left alone when absent; a non-empty unparseable value is a 400.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand.Recurrence">
+            <summary>Left alone when blank.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderHandler">
+            <summary>
+            The partial update the Reminders tab's edit dialog sends. Only the fields that arrived move —
+            the entity's <c>ApplyUpdate</c> owns that rule, so "blank means unchanged" cannot drift
+            between this route and the medication writer.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            The partial update the Reminders tab's edit dialog sends. Only the fields that arrived move —
+            the entity's <c>ApplyUpdate</c> owns that rule, so "blank means unchanged" cannot drift
+            between this route and the medication writer.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UpdateReminderHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.UpdateReminderCommand,System.Threading.CancellationToken)">
+            <summary>Applies the supplied fields.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The updated reminder.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderCommand">
+            <summary>Marks a reminder done.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderCommand.#ctor(System.String,System.String)">
+            <summary>Marks a reminder done.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderCommand.Id">
+            <summary>The reminder.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderCommand.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderHandler">
+            <summary>
+            Port of <c>PUT /api/reminders/:id/complete</c>. A RECURRING row rolls its <c>remindAt</c>
+            forward one period and stays ACTIVE — that is what makes a daily dose daily — and a one-off
+            closes as COMPLETED. The entity owns the rule.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Port of <c>PUT /api/reminders/:id/complete</c>. A RECURRING row rolls its <c>remindAt</c>
+            forward one period and stays ACTIVE — that is what makes a daily dose daily — and a one-off
+            closes as COMPLETED. The entity owns the rule.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CompleteReminderHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.CompleteReminderCommand,System.Threading.CancellationToken)">
+            <summary>Completes or rolls the row forward.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The reminder after the transition.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderCommand">
+            <summary>Pushes a reminder out by a number of hours.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+            <param name="Hours">How long to snooze; absent means one hour.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderCommand.#ctor(System.String,System.String,System.Nullable{System.Double})">
+            <summary>Pushes a reminder out by a number of hours.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+            <param name="Hours">How long to snooze; absent means one hour.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderCommand.Id">
+            <summary>The reminder.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderCommand.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderCommand.Hours">
+            <summary>How long to snooze; absent means one hour.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderHandler">
+            <summary>
+            Port of <c>PUT /api/reminders/:id/snooze</c> with the patient area's one-hour default
+            (docs/patient-area.md) rather than the Node route's day. Snoozing moves <c>remindAt</c> as
+            well as the status, so the upcoming strip and the list stay in agreement about when the row
+            is next due.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Port of <c>PUT /api/reminders/:id/snooze</c> with the patient area's one-hour default
+            (docs/patient-area.md) rather than the Node route's day. Snoozing moves <c>remindAt</c> as
+            well as the status, so the upcoming strip and the list stay in agreement about when the row
+            is next due.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.SnoozeReminderCommand,System.Threading.CancellationToken)">
+            <summary>Snoozes the row.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The snoozed reminder.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DismissReminderCommand">
+            <summary>Dismisses a reminder without completing it.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DismissReminderCommand.#ctor(System.String,System.String)">
+            <summary>Dismisses a reminder without completing it.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DismissReminderCommand.Id">
+            <summary>The reminder.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DismissReminderCommand.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DismissReminderHandler">
+            <summary>
+            Port of <c>PUT /api/reminders/:id/dismiss</c>. Dismissal is terminal even for a recurring row:
+            "stop reminding me about this" is the whole point, so the series does not roll forward.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DismissReminderHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Port of <c>PUT /api/reminders/:id/dismiss</c>. Dismissal is terminal even for a recurring row:
+            "stop reminding me about this" is the whole point, so the series does not roll forward.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DismissReminderHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.DismissReminderCommand,System.Threading.CancellationToken)">
+            <summary>Dismisses the row.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The dismissed reminder.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderCommand">
+            <summary>Deletes a reminder outright.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderCommand.#ctor(System.String,System.String)">
+            <summary>Deletes a reminder outright.</summary>
+            <param name="Id">The reminder.</param>
+            <param name="UserId">The signed-in person.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderCommand.Id">
+            <summary>The reminder.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderCommand.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderHandler">
+            <summary>
+            Port of <c>DELETE /api/reminders/:id</c>. A hard delete, as in Node — a reminder carries no
+            clinical history worth retaining, and the tab offers Dismiss for "keep but stop".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+            <summary>
+            Port of <c>DELETE /api/reminders/:id</c>. A hard delete, as in Node — a reminder carries no
+            clinical history worth retaining, and the tab offers Dismiss for "keep but stop".
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DeleteReminderHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.DeleteReminderCommand,System.Threading.CancellationToken)">
+            <summary>Removes the row.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The <c>{ message }</c> acknowledgement.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand">
+            <summary>Expands a prescription's frequency into one daily reminder per dose.</summary>
+            <param name="UserId">The signed-in person.</param>
+            <param name="SubprofileId">The family member taking the drug, null for the caller.</param>
+            <param name="DrugName">Required; also the grouping key for a later re-schedule.</param>
+            <param name="Dosage">Optional, e.g. "20mg".</param>
+            <param name="Frequency">Required free text, e.g. "BID" or "every 8 hours".</param>
+            <param name="FirstDoseTime">Optional "HH:mm"; absent uses the default dose times.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String)">
+            <summary>Expands a prescription's frequency into one daily reminder per dose.</summary>
+            <param name="UserId">The signed-in person.</param>
+            <param name="SubprofileId">The family member taking the drug, null for the caller.</param>
+            <param name="DrugName">Required; also the grouping key for a later re-schedule.</param>
+            <param name="Dosage">Optional, e.g. "20mg".</param>
+            <param name="Frequency">Required free text, e.g. "BID" or "every 8 hours".</param>
+            <param name="FirstDoseTime">Optional "HH:mm"; absent uses the default dose times.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.UserId">
+            <summary>The signed-in person.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.SubprofileId">
+            <summary>The family member taking the drug, null for the caller.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.DrugName">
+            <summary>Required; also the grouping key for a later re-schedule.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.Dosage">
+            <summary>Optional, e.g. "20mg".</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.Frequency">
+            <summary>Required free text, e.g. "BID" or "every 8 hours".</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand.FirstDoseTime">
+            <summary>Optional "HH:mm"; absent uses the default dose times.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleHandler">
+             <summary>
+             Port of <c>POST /api/reminders/medication-schedule</c> (reminders.js:244-335).
+            
+             <para><b>Re-scheduling replaces.</b> The caller's ACTIVE rows for the same drug are dismissed
+             before the new doses are staged, so adjusting a frequency from twice to three times a day
+             leaves three reminders, not five. Node deleted them by title substring; this matches on the
+             <c>DrugName</c> column instead — a drug whose name is a substring of another's no longer
+             takes the other's reminders with it.</para>
+            
+             <para>The dismissals and all the new doses commit in ONE save: a half-applied schedule would
+             leave the patient with doses for two different frequencies at once.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore)">
+             <summary>
+             Port of <c>POST /api/reminders/medication-schedule</c> (reminders.js:244-335).
+            
+             <para><b>Re-scheduling replaces.</b> The caller's ACTIVE rows for the same drug are dismissed
+             before the new doses are staged, so adjusting a frequency from twice to three times a day
+             leaves three reminders, not five. Node deleted them by title substring; this matches on the
+             <c>DrugName</c> column instead — a drug whose name is a substring of another's no longer
+             takes the other's reminders with it.</para>
+            
+             <para>The dismissals and all the new doses commit in ONE save: a half-applied schedule would
+             leave the patient with doses for two different frequencies at once.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.CreateMedicationScheduleCommand,System.Threading.CancellationToken)">
+            <summary>Resolves the dose times and writes one recurring reminder per dose.</summary>
+            <param name="request">The command.</param>
+            <param name="cancellationToken">The request abort token.</param>
+            <returns>The created doses, in dose order.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources">
+             <summary>
+             The four cross-module reads the timeline and the export share, each of them isolated.
+            
+             <para>A timeline is an aggregate of independent sources, and the useful failure mode of an
+             aggregate is partial, not total: one module throwing must cost the patient that module's
+             rows, not their whole history. Every source is therefore wrapped, logged and degraded to an
+             empty list. Cancellation is the one exception — it is the caller going away, not a fault,
+             and swallowing it would turn an abandoned request into four more round trips.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources.VisitsAsync(Tebrazi.SharedKernel.Mediation.IMediator,System.String,System.Action{System.String,System.Exception},System.Threading.CancellationToken)">
+            <summary>The caller's platform visits, in the Visits module's patient-facing shape.</summary>
+            <param name="mediator">The dispatcher.</param>
+            <param name="userId">The subject, always the bearer token's id.</param>
+            <param name="onError">Receives the source label and the fault.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>The visit rows, or an empty list when the Visits module failed.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources.MedicationsAsync(Tebrazi.SharedKernel.Mediation.IMediator,System.Action{System.String,System.Exception},System.Threading.CancellationToken)">
+            <summary>The reconciled medication list — self-reported and prescribed in one array.</summary>
+            <param name="mediator">The dispatcher.</param>
+            <param name="onError">Receives the source label and the fault.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>The reconciled list, or an empty one when the Patients module failed.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources.ExternalVisitsAsync(Tebrazi.SharedKernel.Mediation.IMediator,System.String,System.Action{System.String,System.Exception},System.Threading.CancellationToken)">
+            <summary>Visits the patient logged themselves, outside the platform.</summary>
+            <param name="mediator">The dispatcher.</param>
+            <param name="userId">The subject, always the bearer token's id.</param>
+            <param name="onError">Receives the source label and the fault.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>The external visits, or an empty list when the Patients module failed.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources.DocumentsAsync(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,System.String,System.Action{System.String,System.Exception},System.Threading.CancellationToken)">
+            <summary>The caller's own vault documents — this module's table, read directly.</summary>
+            <param name="store">The patient-journey store.</param>
+            <param name="userId">The subject, always the bearer token's id.</param>
+            <param name="onError">Receives the source label and the fault.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>The live documents, or an empty list when the read failed.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources.SubprofilesAsync(Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,System.Collections.Generic.IReadOnlyList{Tebrazi.PatientJourney.Domain.Entities.VaultDocument},System.Action{System.String,System.Exception},System.Threading.CancellationToken)">
+            <summary>
+            The dependants a page of vault documents is tagged to, keyed by subprofile id.
+            </summary>
+            <param name="patients">The published Patients read port.</param>
+            <param name="documents">The documents whose tags need resolving.</param>
+            <param name="onError">Receives the source label and the fault.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>The dependants, or an empty map when the Patients module failed.</returns>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.PatientRecordSources.EmptyMedications">
+            <summary>An empty reconciled list, so a failed medication read still has a summary object.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineQuery">
+            <summary>
+            Everything that ever happened to the caller, from every source, newest first.
+            </summary>
+            <param name="UserId">The subject — the bearer token's id, never a route parameter.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineQuery.#ctor(System.String)">
+            <summary>
+            Everything that ever happened to the caller, from every source, newest first.
+            </summary>
+            <param name="UserId">The subject — the bearer token's id, never a route parameter.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineQuery.UserId">
+            <summary>The subject — the bearer token's id, never a route parameter.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineHandler">
+             <summary>
+             Port of <c>GET /api/health-vault/timeline</c> (healthVault.js:102-266), re-sourced onto the
+             modules rather than onto Prisma.
+            
+             <para>The Node route paged each source at <c>?limit=</c> and then truncated the merged list,
+             which silently drops old rows from a busy source. This returns the merge in full: the
+             patient's own history is bounded by their own life, and the client renders it virtualized.</para>
+            
+             <para><c>type</c> is the discriminator the client switches on, and <c>meta</c> carries the
+             per-type extras. Node called that key <c>metadata</c>; the contract in
+             <c>docs/patient-area.md</c> names it <c>meta</c> and the contract wins — this area is new,
+             so there is no existing caller to keep compatible with.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineHandler.#ctor(Tebrazi.SharedKernel.Mediation.IMediator,Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineHandler})">
+             <summary>
+             Port of <c>GET /api/health-vault/timeline</c> (healthVault.js:102-266), re-sourced onto the
+             modules rather than onto Prisma.
+            
+             <para>The Node route paged each source at <c>?limit=</c> and then truncated the merged list,
+             which silently drops old rows from a busy source. This returns the merge in full: the
+             patient's own history is bounded by their own life, and the client renders it virtualized.</para>
+            
+             <para><c>type</c> is the discriminator the client switches on, and <c>meta</c> carries the
+             per-type extras. Node called that key <c>metadata</c>; the contract in
+             <c>docs/patient-area.md</c> names it <c>meta</c> and the contract wins — this area is new,
+             so there is no existing caller to keep compatible with.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.GetPatientTimelineQuery,System.Threading.CancellationToken)">
+            <summary>Builds the merged timeline.</summary>
+            <param name="request">The caller's id.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>Every item, sorted by date descending.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.TimelineItems">
+            <summary>
+            Source row to timeline item. Shared by the timeline handler and nothing else today, kept
+            separate so each projection reads as the one-line mapping it is.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.FromVisit(Tebrazi.Visits.Application.ApiModels.Responses.VisitReadPatientListItem)">
+            <summary>A completed platform visit.</summary>
+            <param name="visit">The Visits module's patient-facing row.</param>
+            <returns>The VISIT item.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.FromSelfMedication(Tebrazi.Patients.Application.ApiModels.Responses.ReconciledSelfMedication)">
+            <summary>A medication the patient entered themselves.</summary>
+            <param name="medication">The reconciled self-reported entry.</param>
+            <returns>The MEDICATION item.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.FromPrescribedMedication(Tebrazi.Patients.Application.ApiModels.Responses.ReconciledPrescribedMedication)">
+            <summary>One drug line of a physician's prescription.</summary>
+            <param name="medication">The reconciled prescribed entry.</param>
+            <returns>The MEDICATION item.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.FromExternalVisit(Tebrazi.Patients.Application.ApiModels.Responses.ExternalVisitResponse)">
+            <summary>A visit the patient logged themselves, outside the platform.</summary>
+            <param name="visit">The Patients module's external-visit row.</param>
+            <returns>The EXTERNAL_VISIT item.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.FromDocument(Tebrazi.PatientJourney.Domain.Entities.VaultDocument)">
+            <summary>A file in the caller's vault.</summary>
+            <param name="document">The vault row.</param>
+            <returns>The DOCUMENT item.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.Join(System.String,System.String)">
+            <summary>Joins the present parts with the separator the client's subtitle line expects.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.TimelineItems.Text(System.String)">
+            <summary>Whitespace is absence: an empty column must not render as a blank chip.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsQuery">
+            <summary>The caller's live documents, newest first.</summary>
+            <param name="UserId">The subject — the bearer token's id.</param>
+            <param name="SubprofileId">Optional; narrows to one family member.</param>
+            <param name="Category">Optional; case-insensitive, normalized by the store.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsQuery.#ctor(System.String,System.String,System.String)">
+            <summary>The caller's live documents, newest first.</summary>
+            <param name="UserId">The subject — the bearer token's id.</param>
+            <param name="SubprofileId">Optional; narrows to one family member.</param>
+            <param name="Category">Optional; case-insensitive, normalized by the store.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsQuery.UserId">
+            <summary>The subject — the bearer token's id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsQuery.SubprofileId">
+            <summary>Optional; narrows to one family member.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsQuery.Category">
+            <summary>Optional; case-insensitive, normalized by the store.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsHandler">
+            <summary>Lists the vault.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory)">
+            <summary>Lists the vault.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.ListVaultDocumentsQuery,System.Threading.CancellationToken)">
+            <summary>Reads the filtered document list.</summary>
+            <param name="request">Owner plus the two optional filters.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The documents, newest first.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentQuery">
+            <summary>One document's metadata.</summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The subject — a row owned by anyone else answers 404.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentQuery.#ctor(System.String,System.String)">
+            <summary>One document's metadata.</summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The subject — a row owned by anyone else answers 404.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentQuery.Id">
+            <summary>The document row id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentQuery.UserId">
+            <summary>The subject — a row owned by anyone else answers 404.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentHandler">
+            <summary>Reads one document.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory)">
+            <summary>Reads one document.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.GetVaultDocumentQuery,System.Threading.CancellationToken)">
+            <summary>Reads the document, or 404s.</summary>
+            <param name="request">Document id plus owner.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The document.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand">
+            <summary>
+            Adds a file to the vault.
+            </summary>
+            <param name="UserId">The owner — the bearer token's id.</param>
+            <param name="SubprofileId">Optional; tags the document to a family member.</param>
+            <param name="Title">Required; what the patient calls the document.</param>
+            <param name="Category">Required; normalized upper-case by the entity.</param>
+            <param name="Description">Optional free text.</param>
+            <param name="FileName">The name the browser sent; kept for the download header.</param>
+            <param name="ContentType">The browser's MIME type; defaulted by the entity when blank.</param>
+            <param name="Length">The part's declared length — the empty-upload check.</param>
+            <param name="Content">
+            The whole file, already buffered by the controller. The handler must never hold an
+            <c>IFormFile</c>: that would bind the Application layer to ASP.NET and make the use case
+            untestable outside a request.
+            </param>
+            <param name="DocumentDate">When the document was issued, if the patient said.</param>
+            <param name="VisitId">Set when the upload is attached to a logged visit.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Int64,System.Byte[],System.Nullable{System.DateTime},System.String)">
+            <summary>
+            Adds a file to the vault.
+            </summary>
+            <param name="UserId">The owner — the bearer token's id.</param>
+            <param name="SubprofileId">Optional; tags the document to a family member.</param>
+            <param name="Title">Required; what the patient calls the document.</param>
+            <param name="Category">Required; normalized upper-case by the entity.</param>
+            <param name="Description">Optional free text.</param>
+            <param name="FileName">The name the browser sent; kept for the download header.</param>
+            <param name="ContentType">The browser's MIME type; defaulted by the entity when blank.</param>
+            <param name="Length">The part's declared length — the empty-upload check.</param>
+            <param name="Content">
+            The whole file, already buffered by the controller. The handler must never hold an
+            <c>IFormFile</c>: that would bind the Application layer to ASP.NET and make the use case
+            untestable outside a request.
+            </param>
+            <param name="DocumentDate">When the document was issued, if the patient said.</param>
+            <param name="VisitId">Set when the upload is attached to a logged visit.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.UserId">
+            <summary>The owner — the bearer token's id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.SubprofileId">
+            <summary>Optional; tags the document to a family member.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.Title">
+            <summary>Required; what the patient calls the document.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.Category">
+            <summary>Required; normalized upper-case by the entity.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.Description">
+            <summary>Optional free text.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.FileName">
+            <summary>The name the browser sent; kept for the download header.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.ContentType">
+            <summary>The browser's MIME type; defaulted by the entity when blank.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.Length">
+            <summary>The part's declared length — the empty-upload check.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.Content">
+            <summary>
+            The whole file, already buffered by the controller. The handler must never hold an
+            <c>IFormFile</c>: that would bind the Application layer to ASP.NET and make the use case
+            untestable outside a request.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.DocumentDate">
+            <summary>When the document was issued, if the patient said.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand.VisitId">
+            <summary>Set when the upload is attached to a logged visit.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentHandler">
+             <summary>
+             Port of <c>POST /api/health-vault/upload</c> (healthVault.js:599-657).
+            
+             <para>Stored under <c>health-vault/{userId}/{guid}{ext}</c>: one folder per owner, and a
+             generated name so an uploaded <c>../../appsettings.json</c> cannot steer the write. The
+             patient's original file name survives on the row, not on disk.</para>
+            
+             <para>The file is written BEFORE the row and removed again if the insert fails, which is the
+             orphan that matters — a row pointing at nothing renders as a broken download, whereas a
+             stray file is invisible. Node does the same cleanup.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.Documents.Application.Abstractions.IFileStorageService,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentHandler})">
+             <summary>
+             Port of <c>POST /api/health-vault/upload</c> (healthVault.js:599-657).
+            
+             <para>Stored under <c>health-vault/{userId}/{guid}{ext}</c>: one folder per owner, and a
+             generated name so an uploaded <c>../../appsettings.json</c> cannot steer the write. The
+             patient's original file name survives on the row, not on disk.</para>
+            
+             <para>The file is written BEFORE the row and removed again if the insert fails, which is the
+             orphan that matters — a row pointing at nothing renders as a broken download, whereas a
+             stray file is invisible. Node does the same cleanup.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.UploadVaultDocumentCommand,System.Threading.CancellationToken)">
+            <summary>Stores the bytes and the row.</summary>
+            <param name="request">The upload.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The created document.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand">
+            <summary>
+            Patches one document.
+            </summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The owner — a row owned by anyone else answers 404.</param>
+            <param name="Title">Null means "key absent"; the column is left alone.</param>
+            <param name="Category">Null means "key absent".</param>
+            <param name="Description">Null means "key absent"; an empty string clears it.</param>
+            <param name="DocumentDate">
+            Raw JSON, and NOT <c>JsonElement?</c>. Absence has to stay distinguishable from an explicit
+            <c>null</c> — the Node route branches on <c>!== undefined</c> — and both a
+            <c>DateTime?</c> and a <c>JsonElement?</c> collapse the two, because System.Text.Json binds
+            a JSON <c>null</c> onto a nullable as "no value". A bare <see cref="T:System.Text.Json.JsonElement"/> keeps
+            them apart: an absent key leaves it <see cref="F:System.Text.Json.JsonValueKind.Undefined"/>, a sent null
+            arrives as <see cref="F:System.Text.Json.JsonValueKind.Null"/>.
+            </param>
+            <param name="SubprofileId">Raw JSON, for the same reason: sending <c>null</c> untags the document.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.#ctor(System.String,System.String,System.String,System.String,System.String,System.Text.Json.JsonElement,System.Text.Json.JsonElement)">
+            <summary>
+            Patches one document.
+            </summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The owner — a row owned by anyone else answers 404.</param>
+            <param name="Title">Null means "key absent"; the column is left alone.</param>
+            <param name="Category">Null means "key absent".</param>
+            <param name="Description">Null means "key absent"; an empty string clears it.</param>
+            <param name="DocumentDate">
+            Raw JSON, and NOT <c>JsonElement?</c>. Absence has to stay distinguishable from an explicit
+            <c>null</c> — the Node route branches on <c>!== undefined</c> — and both a
+            <c>DateTime?</c> and a <c>JsonElement?</c> collapse the two, because System.Text.Json binds
+            a JSON <c>null</c> onto a nullable as "no value". A bare <see cref="T:System.Text.Json.JsonElement"/> keeps
+            them apart: an absent key leaves it <see cref="F:System.Text.Json.JsonValueKind.Undefined"/>, a sent null
+            arrives as <see cref="F:System.Text.Json.JsonValueKind.Null"/>.
+            </param>
+            <param name="SubprofileId">Raw JSON, for the same reason: sending <c>null</c> untags the document.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.Id">
+            <summary>The document row id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.UserId">
+            <summary>The owner — a row owned by anyone else answers 404.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.Title">
+            <summary>Null means "key absent"; the column is left alone.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.Category">
+            <summary>Null means "key absent".</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.Description">
+            <summary>Null means "key absent"; an empty string clears it.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.DocumentDate">
+            <summary>
+            Raw JSON, and NOT <c>JsonElement?</c>. Absence has to stay distinguishable from an explicit
+            <c>null</c> — the Node route branches on <c>!== undefined</c> — and both a
+            <c>DateTime?</c> and a <c>JsonElement?</c> collapse the two, because System.Text.Json binds
+            a JSON <c>null</c> onto a nullable as "no value". A bare <see cref="T:System.Text.Json.JsonElement"/> keeps
+            them apart: an absent key leaves it <see cref="F:System.Text.Json.JsonValueKind.Undefined"/>, a sent null
+            arrives as <see cref="F:System.Text.Json.JsonValueKind.Null"/>.
+            </summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand.SubprofileId">
+            <summary>Raw JSON, for the same reason: sending <c>null</c> untags the document.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentHandler">
+            <summary>Port of <c>PUT /api/health-vault/:id</c> (healthVault.js:745-772).</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory)">
+            <summary>Port of <c>PUT /api/health-vault/:id</c> (healthVault.js:745-772).</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.UpdateVaultDocumentCommand,System.Threading.CancellationToken)">
+            <summary>Applies the patch.</summary>
+            <param name="request">The fields the client actually sent.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The updated document.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentCommand">
+            <summary>Soft-deletes a document and removes its file.</summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The owner — a row owned by anyone else answers 404.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentCommand.#ctor(System.String,System.String)">
+            <summary>Soft-deletes a document and removes its file.</summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The owner — a row owned by anyone else answers 404.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentCommand.Id">
+            <summary>The document row id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentCommand.UserId">
+            <summary>The owner — a row owned by anyone else answers 404.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentHandler">
+             <summary>
+             Port of <c>DELETE /api/health-vault/:id</c> (healthVault.js:778-801).
+            
+             <para>The ROW is soft-deleted and the FILE is really removed. That asymmetry is the point:
+             the timeline keeps its history and nothing downstream sees a dangling foreign key, while
+             the bytes — the part a patient means when they say delete — are gone. The row is marked
+             first, so a storage failure cannot leave a visible document whose file is already gone.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.Documents.Application.Abstractions.IFileStorageService,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentHandler})">
+             <summary>
+             Port of <c>DELETE /api/health-vault/:id</c> (healthVault.js:778-801).
+            
+             <para>The ROW is soft-deleted and the FILE is really removed. That asymmetry is the point:
+             the timeline keeps its history and nothing downstream sees a dangling foreign key, while
+             the bytes — the part a patient means when they say delete — are gone. The row is marked
+             first, so a storage failure cannot leave a visible document whose file is already gone.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.DeleteVaultDocumentCommand,System.Threading.CancellationToken)">
+            <summary>Marks the row deleted, then drops the file.</summary>
+            <param name="request">Document id plus owner.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The acknowledgement.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentQuery">
+            <summary>The bytes of one document.</summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The owner — a row owned by anyone else answers 404.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentQuery.#ctor(System.String,System.String)">
+            <summary>The bytes of one document.</summary>
+            <param name="Id">The document row id.</param>
+            <param name="UserId">The owner — a row owned by anyone else answers 404.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentQuery.Id">
+            <summary>The document row id.</summary>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentQuery.UserId">
+            <summary>The owner — a row owned by anyone else answers 404.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentHandler">
+             <summary>
+             Port of <c>GET /api/health-vault/:id/download</c> (healthVault.js:667-711), minus the
+             physician and share branches: this surface has no caller but the owner.
+            
+             <para>A row whose file is missing from storage is a <b>404</b>, not a 500 — Node answers
+             <c>File not found on server</c>, and a storage gap is a missing resource, not a fault the
+             client can do anything about.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentHandler.#ctor(Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.Documents.Application.Abstractions.IFileStorageService)">
+             <summary>
+             Port of <c>GET /api/health-vault/:id/download</c> (healthVault.js:667-711), minus the
+             physician and share branches: this surface has no caller but the owner.
+            
+             <para>A row whose file is missing from storage is a <b>404</b>, not a 500 — Node answers
+             <c>File not found on server</c>, and a storage gap is a missing resource, not a fault the
+             client can do anything about.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.DownloadVaultDocumentQuery,System.Threading.CancellationToken)">
+            <summary>Reads the stored bytes.</summary>
+            <param name="request">Document id plus owner.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The content, its name and its MIME type.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ExportVaultQuery">
+            <summary>The caller's whole health record as one JSON document.</summary>
+            <param name="UserId">The subject — the bearer token's id.</param>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ExportVaultQuery.#ctor(System.String)">
+            <summary>The caller's whole health record as one JSON document.</summary>
+            <param name="UserId">The subject — the bearer token's id.</param>
+        </member>
+        <member name="P:Tebrazi.PatientJourney.Application.UseCases.ExportVaultQuery.UserId">
+            <summary>The subject — the bearer token's id.</summary>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.ExportVaultHandler">
+             <summary>
+             Port of <c>GET /api/health-vault/export</c> (healthVault.js:438-526), composed from the
+             modules instead of from Prisma.
+            
+             <para>Also serves <c>GET /api/patient/health-export</c>: one query, so the two routes cannot
+             produce two different exports of the same record.</para>
+            
+             <para>Like the timeline, every cross-module read is isolated — a half export of a record a
+             patient is trying to take to a new doctor beats a 500.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ExportVaultHandler.#ctor(Tebrazi.SharedKernel.Mediation.IMediator,Tebrazi.PatientJourney.Application.Abstractions.Persistence.IPatientJourneyStore,Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.SharedKernel.Logging.IAppLogger{Tebrazi.PatientJourney.Application.UseCases.ExportVaultHandler})">
+             <summary>
+             Port of <c>GET /api/health-vault/export</c> (healthVault.js:438-526), composed from the
+             modules instead of from Prisma.
+            
+             <para>Also serves <c>GET /api/patient/health-export</c>: one query, so the two routes cannot
+             produce two different exports of the same record.</para>
+            
+             <para>Like the timeline, every cross-module read is isolated — a half export of a record a
+             patient is trying to take to a new doctor beats a 500.</para>
+             </summary>
+        </member>
+        <member name="F:Tebrazi.PatientJourney.Application.UseCases.ExportVaultHandler.ExportFormat">
+            <summary>The export format banner, versioned for whoever reads the file back.</summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.ExportVaultHandler.Handle(Tebrazi.PatientJourney.Application.UseCases.ExportVaultQuery,System.Threading.CancellationToken)">
+            <summary>Gathers every source into one record.</summary>
+            <param name="request">The caller's id.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <returns>The export.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.VaultSubprofiles">
+             <summary>
+             Resolves the dependant a vault document is tagged to, for the five places that project a
+             document onto the wire.
+            
+             <para>This is the port of Prisma's <c>include: { subprofile: { select: { name, relation } } }</c>
+             (healthVault.js:80). It goes through <see cref="T:Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory"/> rather than reading
+             <c>family_subprofiles</c> directly, because Patients owns that table — and the port has the
+             property that matters here: it does NOT filter on <c>IsActive</c>, so a document tagged to a
+             deactivated dependant keeps its name, exactly as the Prisma relation does.</para>
+             </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultSubprofiles.ResolveAsync(Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,System.Collections.Generic.IReadOnlyList{Tebrazi.PatientJourney.Domain.Entities.VaultDocument},System.Threading.CancellationToken)">
+            <summary>Resolves every dependant a page of documents refers to, in one round trip.</summary>
+            <param name="patients">The published Patients read port.</param>
+            <param name="documents">The documents to cover.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>Dependants keyed by id; empty when no document is tagged.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultSubprofiles.ResolveOneAsync(Tebrazi.SharedKernel.Abstractions.Directory.IPatientDirectory,Tebrazi.PatientJourney.Domain.Entities.VaultDocument,System.Threading.CancellationToken)">
+            <summary>Resolves one document's dependant, or null when it belongs to the account holder.</summary>
+            <param name="patients">The published Patients read port.</param>
+            <param name="document">The document to cover.</param>
+            <param name="ct">Request abort token.</param>
+            <returns>The dependant, or null.</returns>
+        </member>
+        <member name="T:Tebrazi.PatientJourney.Application.UseCases.VaultFiles">
+            <summary>
+            The vault's small, sharp edges: storage naming, JSON presence semantics and best-effort
+            file removal.
+            </summary>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultFiles.Extension(System.String)">
+            <summary>
+            The uploaded name's extension, or empty. Rejected unless it is short and alphanumeric —
+            the extension is the only part of a client-supplied name that reaches the storage key,
+            and a sanitized empty string is a better outcome than a clever one.
+            </summary>
+            <param name="fileName">The name the browser sent.</param>
+            <returns>A lower-case extension including the dot, or an empty string.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultFiles.Trimmed(System.String)">
+            <summary>Whitespace is absence, the way an empty form field is.</summary>
+            <param name="value">The raw field.</param>
+            <returns>The trimmed value, or null.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultFiles.Provided(System.Text.Json.JsonElement)">
+            <summary>
+            Whether the client sent the key at all. <see cref="F:System.Text.Json.JsonValueKind.Undefined"/> is the
+            value a parameter that never appeared in the body keeps; everything else, including an
+            explicit <c>null</c>, was sent on purpose.
+            </summary>
+            <param name="value">The raw element.</param>
+            <returns>True when the key was present in the body.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultFiles.AsDate(System.Text.Json.JsonElement)">
+            <summary>Reads a present JSON value as a date; null or malformed counts as cleared.</summary>
+            <param name="value">The raw element.</param>
+            <returns>The date, or null.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultFiles.AsText(System.Text.Json.JsonElement)">
+            <summary>Reads a present JSON value as a string; anything else counts as cleared.</summary>
+            <param name="value">The raw element.</param>
+            <returns>The string, or null.</returns>
+        </member>
+        <member name="M:Tebrazi.PatientJourney.Application.UseCases.VaultFiles.RemoveQuietlyAsync``1(Tebrazi.Documents.Application.Abstractions.IFileStorageService,Tebrazi.SharedKernel.Logging.IAppLogger{``0},System.String,System.Threading.CancellationToken)">
+            <summary>
+            Deletes a stored file without letting storage decide the request's fate. The row is
+            already the record of truth by the time this runs; a failure here leaves bytes behind,
+            which is a cleanup problem, not a client-visible one.
+            </summary>
+            <param name="fileStorage">The storage port.</param>
+            <param name="logger">Where the swallowed fault goes.</param>
+            <param name="relativePath">The storage-relative path.</param>
+            <param name="cancellationToken">Request abort token.</param>
+            <typeparam name="T">The calling handler, the logger's category.</typeparam>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the EveryNHoursPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.EveryNHoursPattern_0.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the TimesPerDayPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesPerDayPattern_1.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TimesCountPattern_2">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the TimesCountPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.TimesCountPattern_2.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesCountPattern_2.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TimesCountPattern_2.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesCountPattern_2.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TimesCountPattern_2.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesCountPattern_2.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesCountPattern_2.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TimesCountPattern_2.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the ThreeTimesPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ThreeTimesPattern_3.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the TwiceDailyPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.TwiceDailyPattern_4.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.FourTimesPattern_5">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the FourTimesPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.FourTimesPattern_5.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.FourTimesPattern_5.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.FourTimesPattern_5.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.FourTimesPattern_5.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.FourTimesPattern_5.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.FourTimesPattern_5.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.FourTimesPattern_5.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.FourTimesPattern_5.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.OnceDailyPattern_6">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the OnceDailyPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.OnceDailyPattern_6.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.AsNeededPattern_7">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the AsNeededPattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.AsNeededPattern_7.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.AsNeededPattern_7.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.AsNeededPattern_7.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.AsNeededPattern_7.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.AsNeededPattern_7.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.AsNeededPattern_7.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.AsNeededPattern_7.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.AsNeededPattern_7.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.Utilities">
+            <summary>Helper methods used by generated <see cref="T:System.Text.RegularExpressions.Regex"/>-derived implementations.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout">
+            <summary>Default timeout value set in <see cref="T:System.AppContext"/>, or <see cref="F:System.Text.RegularExpressions.Regex.InfiniteMatchTimeout"/> if none was set.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_hasTimeout">
+            <summary>Whether <see cref="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout"/> is non-infinite.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.Utilities.IndexOfAnyDigit(System.ReadOnlySpan{System.Char})">
+            <summary>Finds the next index of any character that matches a Unicode digit.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.Utilities.IsBoundaryWordChar(System.Char)">
+            <summary>Determines whether the specified index is a boundary word character.</summary>
+            <remarks>This is the same as \w plus U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER.</remarks>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.Utilities.IsPostWordCharBoundary(System.ReadOnlySpan{System.Char},System.Int32)">
+            <summary>Determines whether the specified index is a boundary.</summary>
+            <remarks>This variant is only employed when the previous character has already been validated as a word character.</remarks>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.Utilities.IsPreWordCharBoundary(System.ReadOnlySpan{System.Char},System.Int32)">
+            <summary>Determines whether the specified index is a boundary.</summary>
+            <remarks>This variant is only employed when the subsequent character will separately be validated as a word character.</remarks>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.WordCategoriesMask">
+            <summary>Provides a mask of Unicode categories that combine to form [\w].</summary>
+        </member>
+        <member name="P:System.Text.RegularExpressions.Generated.Utilities.WordCharBitmap">
+            <summary>Gets a bitmap for whether each character 0 through 127 is in [\w]</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_asciiExceptDigits">
+            <summary>Supports searching for characters in or not in "\0\u0001\u0002\u0003\u0004\u0005\u0006\a\b\t\n\v\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%&amp;'()*+,-./:;&lt;=&gt;?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u007f".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_10004000020040000200">
+            <summary>Supports searching for characters in or not in "4FQfq".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_2000080020000800200">
+            <summary>Supports searching for characters in or not in "1OQoq".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_200810002008100">
+            <summary>Supports searching for characters in or not in "APWapw".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_ascii_4000400100004001000">
+            <summary>Supports searching for characters in or not in "2BTbt".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_every_OrdinalIgnoreCase">
+            <summary>Supports searching for the string "every".</summary>
+        </member>
+    </members>
+</doc>
